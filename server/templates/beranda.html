@@ -1,0 +1,31 @@
+{% extends "dasar.html" %}
+{% block judul %}Beranda{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <h1>Beranda</h1>
+    {% if klien.len() > 1 %}
+    <form class="pagehead-act" action="/">
+      <label class="sr" for="f-klien">Tampilkan klien</label>
+      <select id="f-klien" name="klien" data-autosubmit="0">
+        <option value="">Semua klien</option>
+        {% for k in klien %}<option value="{{ k.klien_id }}"{% if k.klien_id == klien_dipilih %} selected{% endif %}>{{ k.klien }}</option>{% endfor %}
+      </select>
+      <button class="btn js-hide">Terapkan</button>
+    </form>
+    {% endif %}
+  </header>
+  <div class="content">
+    {% if let Some(g) = backup_gagal %}
+    <div class="flash" data-status="warn" role="alert">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg#alert"/></svg>
+      <p>Backup otomatis gagal: {{ g }}. <a href="/backup">Buka halaman backup</a></p>
+    </div>
+    {% endif %}
+    <p class="sr" aria-live="polite" data-refresh-live></p>
+    <p class="err pad" data-refresh-error hidden>Gagal memperbarui. Mencoba lagi dalam 60 detik.</p>
+
+    <div class="stack" data-refresh="60" data-src="/beranda/fragmen?{{ i.query }}">
+{% include "beranda-fragmen.html" %}
+    </div>
+  </div>
+{% endblock %}

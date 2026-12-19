@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Beranda · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="proto.js"></script>
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="index.html">PantauIT</a>
+  <ul>
+    <li><a href="index.html" aria-current="page"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="aset.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="aktivitas.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="klien.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="pengguna.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="audit.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="backup.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#database"/></svg>Backup</a></li>
+    <li class="nav-more"><a href="lainnya.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="akun.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form action="login.html"><button><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+  <header class="pagehead">
+    <h1>Beranda</h1>
+    <form class="pagehead-act" action="index.html">
+      <label class="sr" for="f-klien">Tampilkan klien</label>
+      <select id="f-klien" name="klien" data-autosubmit="0">
+        <option value="">Semua klien</option>
+        <option>Klien A</option>
+        <option>Klien B</option>
+      </select>
+      <button class="btn js-hide">Terapkan</button>
+    </form>
+  </header>
+  <div class="content">
+    <div class="flash" data-status="warn" role="alert">
+      <svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#alert"/></svg>
+      <p>Backup otomatis gagal: disk penuh. <a href="backup.html">Buka halaman backup</a></p>
+    </div>
+    <p class="sr" aria-live="polite" data-refresh-live></p>
+    <p class="err pad" data-refresh-error hidden>Gagal memperbarui. Mencoba lagi dalam 60 detik.</p>
+
+    <div class="stack" data-refresh="60" data-src="beranda-fragmen.html">
+      <section class="panel" aria-label="Ringkasan">
+        <div class="panel-body summary">
+          <div class="stats">
+            <a class="stat" href="aset.html?pantau=bermasalah"><span class="stat-num bad">31</span><span class="led" data-status="bermasalah">Bermasalah</span></a>
+            <a class="stat" href="aset.html?pantau=tidak-melapor"><span class="stat-num">41</span><span class="led" data-status="tidak-melapor">Tidak melapor</span></a>
+            <a class="stat" href="aset.html?pantau=online"><span class="stat-num">588</span><span class="led" data-status="online">Online</span></a>
+            <a class="stat" href="aset.html?pantau=tidak-dipantau"><span class="stat-num">186</span><span class="led" data-status="tidak-dipantau">Tidak dipantau</span></a>
+          </div>
+          <div class="strip" role="img" aria-label="Semua klien: 31 bermasalah, 41 tidak melapor, 588 online, 186 tidak dipantau">
+            <span data-status="bermasalah" style="--n:31"></span><span data-status="tidak-melapor" style="--n:41"></span><span data-status="online" style="--n:588"></span><span data-status="tidak-dipantau" style="--n:186"></span>
+          </div>
+          <p class="small muted">Diperbarui <time data-time="2026-12-18T02:59:48Z">12 detik lalu</time> <a class="js-hide" href="index.html">Muat ulang</a></p>
+        </div>
+      </section>
+
+      <div class="cols-2">
+        <div class="stack">
+        <section class="panel" aria-labelledby="h-bermasalah">
+          <div class="panel-head"><h2 id="h-bermasalah">Bermasalah</h2><a class="btn-text" href="aset.html?pantau=bermasalah">Lihat semua</a></div>
+          <h3 class="group-head"><span>Klien A <span aria-hidden="true">›</span> Tebing Tinggi</span><span class="bad">27</span></h3>
+          <p class="group-note small">Semua 27 agent di cabang ini berhenti melapor sekitar 09:12. Mungkin internet atau listrik cabang putus. <a href="aset.html?cabang=tebing-tinggi&amp;pantau=bermasalah">Lihat 27 aset</a></p>
+          <h3 class="group-head"><span>Klien A <span aria-hidden="true">›</span> Medan</span><span class="bad">3</span></h3>
+          <ul class="rows">
+            <li class="row" data-id="a101" data-status="bermasalah"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">SRV-MDN-01</a></span><time class="row-end" data-time="2026-12-18T02:30:00Z">30 menit lalu</time></li>
+            <li class="row" data-id="a102" data-status="bermasalah"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">KASIR-02</a></span><time class="row-end" data-time="2026-12-18T02:42:00Z">18 menit lalu</time></li>
+            <li class="row" data-id="a103" data-status="bermasalah"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">PC-ADM-05</a></span><time class="row-end" data-time="2026-12-18T02:48:00Z">12 menit lalu</time></li>
+          </ul>
+          <h3 class="group-head"><span>Klien B <span aria-hidden="true">›</span> Pusat</span><span class="bad">1</span></h3>
+          <ul class="rows">
+            <li class="row" data-id="a201" data-status="bermasalah"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">SRV-PST-01</a></span><time class="row-end" data-time="2026-12-18T02:51:00Z">9 menit lalu</time></li>
+          </ul>
+        </section>
+
+        <section class="panel" aria-labelledby="h-dicek">
+          <div class="panel-head"><h2 id="h-dicek">Perlu dicek</h2><a class="btn-text" href="aset.html?perlu_dicek=1">Lihat semua</a></div>
+          <ul class="rows">
+            <li class="row" data-id="w101" data-status="perlu-dicek"><span class="row-name"><a class="row-link" href="aset-detail.html">SRV-MDN-01</a></span><span class="row-end">Medan</span><span class="row-meta warn"><span>Disk WDC WD20EFRX: Windows memprediksi kerusakan</span></span></li>
+            <li class="row" data-id="w105" data-status="perlu-dicek"><span class="row-name"><a class="row-link" href="aset-detail.html">LAPTOP-FIN-03</a></span><span class="row-end">Medan</span><span class="row-meta warn"><span>Drive C: sisa 8%</span></span></li>
+            <li class="row" data-id="w113" data-status="perlu-dicek"><span class="row-name"><a class="row-link" href="aset-detail.html">PC-ADM-02</a></span><span class="row-end">Binjai</span><span class="row-meta warn"><span>Disk ST1000DM010: 61°C</span></span></li>
+            <li class="row" data-id="w205" data-status="perlu-dicek"><span class="row-name"><a class="row-link" href="aset-detail.html">KASIR-PST-05</a></span><span class="row-end">Pusat</span><span class="row-meta warn"><span>Disk KINGSTON SA400S37: aus 93%</span></span></li>
+          </ul>
+        </section>
+        </div>
+
+        <section class="panel" aria-labelledby="h-cabang">
+          <div class="panel-head"><h2 id="h-cabang">Cabang</h2><a class="btn-text" href="klien.html">Semua cabang</a></div>
+          <ul class="rows rows-cabang">
+            <li class="row" data-id="c7" data-status="bermasalah"><span class="row-name"><a class="row-link" href="cabang.html">Tebing Tinggi</a><span class="small muted">Klien A</span></span><span class="strip strip-sm" role="img" aria-label="Tebing Tinggi: 27 bermasalah, 4 tidak dipantau"><span data-status="bermasalah" style="--n:27"></span><span data-status="tidak-dipantau" style="--n:4"></span></span><span class="num r bad">27<span class="sr"> bermasalah</span></span></li>
+            <li class="row" data-id="c1" data-status="bermasalah"><span class="row-name"><a class="row-link" href="cabang.html">Medan</a><span class="small muted">Klien A</span></span><span class="strip strip-sm" role="img" aria-label="Medan: 3 bermasalah, 5 tidak melapor, 62 online, 18 tidak dipantau"><span data-status="bermasalah" style="--n:3"></span><span data-status="tidak-melapor" style="--n:5"></span><span data-status="online" style="--n:62"></span><span data-status="tidak-dipantau" style="--n:18"></span></span><span class="num r bad">3<span class="sr"> bermasalah</span></span></li>
+            <li class="row" data-id="c9" data-status="bermasalah"><span class="row-name"><a class="row-link" href="cabang.html">Pusat</a><span class="small muted">Klien B</span></span><span class="strip strip-sm" role="img" aria-label="Pusat: 1 bermasalah, 8 tidak melapor, 140 online, 40 tidak dipantau"><span data-status="bermasalah" style="--n:1"></span><span data-status="tidak-melapor" style="--n:8"></span><span data-status="online" style="--n:140"></span><span data-status="tidak-dipantau" style="--n:40"></span></span><span class="num r bad">1<span class="sr"> bermasalah</span></span></li>
+            <li class="row" data-id="c2" data-status="online"><span class="row-name"><a class="row-link" href="cabang.html">Binjai</a><span class="small muted">Klien A</span></span><span class="strip strip-sm" role="img" aria-label="Binjai: 4 tidak melapor, 48 online, 12 tidak dipantau"><span data-status="tidak-melapor" style="--n:4"></span><span data-status="online" style="--n:48"></span><span data-status="tidak-dipantau" style="--n:12"></span></span><span class="num r muted">0<span class="sr"> bermasalah</span></span></li>
+            <li class="row" data-id="c11" data-status="online"><span class="row-name"><a class="row-link" href="cabang.html">Denpasar</a><span class="small muted">Klien B</span></span><span class="strip strip-sm" role="img" aria-label="Denpasar: 3 tidak melapor, 41 online, 10 tidak dipantau"><span data-status="tidak-melapor" style="--n:3"></span><span data-status="online" style="--n:41"></span><span data-status="tidak-dipantau" style="--n:10"></span></span><span class="num r muted">0<span class="sr"> bermasalah</span></span></li>
+            <li class="row" data-id="c3" data-status="online"><span class="row-name"><a class="row-link" href="cabang.html">Kisaran</a><span class="small muted">Klien A</span></span><span class="strip strip-sm" role="img" aria-label="Kisaran: 2 tidak melapor, 35 online, 9 tidak dipantau"><span data-status="tidak-melapor" style="--n:2"></span><span data-status="online" style="--n:35"></span><span data-status="tidak-dipantau" style="--n:9"></span></span><span class="num r muted">0<span class="sr"> bermasalah</span></span></li>
+            <li class="row" data-id="c10" data-status="online"><span class="row-name"><a class="row-link" href="cabang.html">Makassar</a><span class="small muted">Klien B</span></span><span class="strip strip-sm" role="img" aria-label="Makassar: 6 tidak melapor, 52 online, 14 tidak dipantau"><span data-status="tidak-melapor" style="--n:6"></span><span data-status="online" style="--n:52"></span><span data-status="tidak-dipantau" style="--n:14"></span></span><span class="num r muted">0<span class="sr"> bermasalah</span></span></li>
+            <li class="row" data-id="c5" data-status="online"><span class="row-name"><a class="row-link" href="cabang.html">Pematangsiantar</a><span class="small muted">Klien A</span></span><span class="strip strip-sm" role="img" aria-label="Pematangsiantar: 3 tidak melapor, 44 online, 11 tidak dipantau"><span data-status="tidak-melapor" style="--n:3"></span><span data-status="online" style="--n:44"></span><span data-status="tidak-dipantau" style="--n:11"></span></span><span class="num r muted">0<span class="sr"> bermasalah</span></span></li>
+          </ul>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="h-akt">
+        <div class="panel-head"><h2 id="h-akt">Aktivitas terbaru</h2><a class="btn-text" href="aktivitas.html">Lihat semua</a></div>
+        <ul class="rows">
+          <li class="row"><span class="row-name"><a class="row-link" href="aset-detail.html">Ganti toner Printer Lt.2</a></span><time class="row-end" data-time="2026-12-18T02:50:00Z">10 menit lalu</time><span class="row-meta"><span>sari</span><span>Medan</span><span>Perbaikan</span></span></li>
+          <li class="row"><span class="row-name"><a class="row-link" href="aset-detail.html">Restart router, ISP gangguan</a></span><time class="row-end" data-time="2026-12-18T01:35:00Z">1 jam lalu</time><span class="row-meta"><span>doni</span><span>Binjai</span><span>Perbaikan</span></span></li>
+          <li class="row"><span class="row-name"><a class="row-link" href="aktivitas.html">Tarik kabel LAN lantai 2</a></span><time class="row-end" data-time="2026-12-17T09:05:00Z">kemarin 16:05</time><span class="row-meta"><span>sari</span><span>Medan</span><span>Instalasi</span></span></li>
+          <li class="row"><span class="row-name"><a class="row-link" href="aset-detail.html">Instal agent PantauIT</a></span><time class="row-end" data-time="2026-12-17T08:12:00Z">kemarin 15:12</time><span class="row-meta"><span>doni</span><span>Binjai</span><span>Instalasi</span></span></li>
+          <li class="row"><span class="row-name"><a class="row-link" href="aset-detail.html">Bersihkan debu dan cek kipas server</a></span><time class="row-end" data-time="2026-12-16T04:20:00Z">16 Des 2026</time><span class="row-meta"><span>budi</span><span>Medan</span><span>Maintenance</span></span></li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</main>
+</body>
+</html>

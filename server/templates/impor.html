@@ -1,0 +1,75 @@
+{% extends "dasar.html" %}
+{% block judul %}Impor aset{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <h1>Impor aset dari Excel</h1>
+  </header>
+  <div class="content">
+    {% if let Some(n) = selesai %}
+    <div class="flash" data-status="ok" role="status"><p>{{ n }} aset diimpor. <a href="/aset">Lihat daftar aset</a></p></div>
+    {% endif %}
+
+    <section class="panel form" aria-label="Langkah impor">
+      <form class="panel-body" method="post" enctype="multipart/form-data" data-once>
+        <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+        <ol class="steps">
+          <li><div>
+            <h2>Unduh template</h2>
+            <p class="small muted">Isinya baris judul kolom saja. Template Excel sudah mengatur semua kolom sebagai Text.</p>
+            <div class="toolbar">
+              <a class="btn" href="/aset/impor/template.xlsx" download><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#download"/></svg>Template Excel (.xlsx)</a>
+              <a class="btn-text" href="/aset/impor/template.csv" download>Template CSV</a>
+            </div>
+          </div></li>
+          <li><div>
+            <h2>Isi di Excel, lalu simpan</h2>
+            <ul class="small">
+              <li>Wajib diisi: klien, cabang, nama, jenis. Nama klien dan cabang harus sama dengan di aplikasi.</li>
+              <li>Jenis: PC, Laptop, Server, Printer, Router, CCTV, HP, atau Lainnya. Status kosong berarti Aktif.</li>
+              <li>Tanggal boleh 31/12/2025 atau 2025-12-31. Harga tanpa sen, contoh 12.500.000.</li>
+              <li>Simpan sebagai .xlsx, atau lewat File, Save As, pilih CSV UTF-8. Maksimal 2.000 baris dan 2 MB.</li>
+            </ul>
+          </div></li>
+          <li><div>
+            <h2>Periksa</h2>
+            <div class="field"><label for="file">File .xlsx atau .csv</label>
+              <input type="file" id="file" name="file" required accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></div>
+            <button class="btn" name="aksi" value="periksa" data-busy="Memeriksa…">Periksa saja</button>
+          </div></li>
+          <li><div>
+            <h2>Impor</h2>
+            <p class="small muted">Semua baris disimpan sekaligus. Jika ada satu error saja, tidak ada yang disimpan.</p>
+            <button class="btn btn-primary" name="aksi" value="impor" data-busy="Mengimpor…"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#upload"/></svg>Impor</button>
+          </div></li>
+        </ol>
+      </form>
+    </section>
+
+    {% if let Some(g) = galat %}
+    <section class="panel" aria-labelledby="h-hasil">
+      <div class="panel-head"><h2 id="h-hasil">Hasil pemeriksaan</h2>{% if !nama_file.is_empty() %}<span class="small muted mono">{{ nama_file }}</span>{% endif %}</div>
+      <div class="flash" data-status="bad" role="alert"><p>{{ g }}</p></div>
+    </section>
+    {% endif %}
+
+    {% if let Some(h) = hasil %}
+    <section class="panel" aria-labelledby="h-hasil">
+      <div class="panel-head"><h2 id="h-hasil">Hasil pemeriksaan</h2><span class="small muted mono">{{ nama_file }}</span></div>
+      {% if h.masalah.is_empty() %}
+      <div class="flash" data-status="ok" role="status"><p>{{ h.diperiksa }} aset siap diimpor ke {{ h.klien }} klien, {{ h.cabang }} cabang. Belum ada yang disimpan. Pilih file yang sama, lalu tekan Impor.</p></div>
+      {% else %}
+      <div class="flash" data-status="bad" role="alert"><p>{{ h.diperiksa }} baris diperiksa, {{ h.baris_bermasalah }} bermasalah. Belum ada yang disimpan. Perbaiki di Excel, simpan ulang, lalu periksa lagi.{% if h.masalah.len() == 100 %} Hanya 100 masalah pertama yang ditampilkan.{% endif %}</p></div>
+      <table class="table">
+        <thead><tr><th class="r" scope="col">Baris</th><th scope="col">Kolom</th><th scope="col">Masalah</th></tr></thead>
+        <tbody>
+          {% for m in h.masalah %}
+          <tr><td class="r num">{{ m.baris }}</td><td class="mono">{{ m.kolom }}</td><td>{{ m.pesan }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+{% endblock %}

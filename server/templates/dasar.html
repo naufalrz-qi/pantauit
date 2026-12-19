@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block judul %}{% endblock %} · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="/static/css/app.css">
+<script src="/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="/">PantauIT</a>
+  <ul>
+    <li><a href="/"{% if menu == "beranda" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="/aset"{% if menu == "aset" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="/aktivitas"{% if menu == "aktivitas" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="/klien"{% if menu == "klien" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#building"/></svg>Klien</a></li>
+    {% if sesi.peran == "superadmin" %}
+    <li class="nav-extra"><a href="/pengguna"{% if menu == "pengguna" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="/audit"{% if menu == "audit" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="/backup"{% if menu == "backup" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#database"/></svg>Backup</a></li>
+    {% endif %}
+    {# Di HP, halaman yang dibuka lewat Lainnya menandai tombol Lainnya #}
+    <li class="nav-more"><a href="/lainnya"{% if menu == "lainnya" %} aria-current="page"{% else if menu != "beranda" && menu != "aset" && menu != "aktivitas" %} class="is-current"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="/akun"{% if menu == "akun" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form method="post" action="/keluar"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"><button><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+{% block isi %}{% endblock %}
+</main>
+</body>
+</html>

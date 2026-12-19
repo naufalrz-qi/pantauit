@@ -1,0 +1,1 @@
+<span class="strip{% if kecil %} strip-sm{% endif %}" role="img" aria-label="{{ nama }}: {{ h.teks() }}">{% for b in h.bagian() %}{% if b.2 > 0 %}<span data-status="{{ b.0 }}" style="--n:{{ b.2 }}"></span>{% endif %}{% endfor %}</span>

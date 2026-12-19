@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aset · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="proto.js"></script>
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="index.html">PantauIT</a>
+  <ul>
+    <li><a href="index.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="aset.html" aria-current="page"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="aktivitas.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="klien.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="pengguna.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="audit.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="backup.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#database"/></svg>Backup</a></li>
+    <li class="nav-more"><a href="lainnya.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="akun.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form action="login.html"><button><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+  <header class="pagehead">
+    <h1>Aset</h1>
+    <div class="pagehead-act">
+      <a class="btn" href="impor.html">Impor CSV</a>
+      <a class="btn btn-primary" href="aset-form.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#plus"/></svg>Tambah aset</a>
+    </div>
+  </header>
+  <div class="content">
+    <section class="panel" aria-label="Daftar aset">
+      <form class="panel-body toolbar" role="search" action="aset.html">
+        <div class="search">
+          <svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#search"/></svg>
+          <input type="search" name="q" aria-label="Cari aset" placeholder="Cari nama, kode, nomor seri, pemakai" data-autosubmit="400">
+        </div>
+        <details class="filters">
+          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#filter"/></svg>Filter (1)</summary>
+          <div class="filters-body">
+            <div class="grid-2">
+              <div class="field"><label for="f-klien">Klien</label>
+                <select id="f-klien" name="klien"><option value="">Semua klien</option><option selected>Klien A</option><option>Klien B</option></select></div>
+              <div class="field"><label for="f-cabang">Cabang</label>
+                <select id="f-cabang" name="cabang"><option value="">Semua cabang</option>
+                  <optgroup label="Klien A"><option>Binjai</option><option>Kisaran</option><option>Lubuk Pakam</option><option>Medan</option><option>Pematangsiantar</option><option>Rantauprapat</option><option>Stabat</option><option>Tebing Tinggi</option></optgroup>
+                  <optgroup label="Klien B"><option>Denpasar</option><option>Jayapura</option><option>Makassar</option><option>Pusat</option></optgroup>
+                </select></div>
+              <div class="field"><label for="f-jenis">Jenis</label>
+                <select id="f-jenis" name="jenis"><option value="">Semua jenis</option><option>PC</option><option>Laptop</option><option>Server</option><option>Printer</option><option>Router</option><option>CCTV</option><option>HP</option><option>Lainnya</option></select></div>
+              <div class="field"><label for="f-status">Status aset</label>
+                <select id="f-status" name="status"><option value="">Semua status</option><option>Aktif</option><option>Rusak</option><option>Dipensiunkan</option></select></div>
+              <div class="field"><label for="f-pantau">Status pantau</label>
+                <select id="f-pantau" name="pantau"><option value="">Semua</option><option>Bermasalah</option><option>Tidak melapor</option><option>Online</option><option>Tidak dipantau</option></select></div>
+            </div>
+            <label class="check"><input type="checkbox" name="perlu_dilengkapi" value="1">Hanya yang perlu dilengkapi</label>
+            <label class="check"><input type="checkbox" name="perlu_dicek" value="1">Hanya yang perlu dicek (disk)</label>
+            <div class="filters-act"><button class="btn">Terapkan filter</button><a class="btn-text" href="aset.html">Hapus filter</a></div>
+          </div>
+        </details>
+      </form>
+
+      <ul class="rows rows-cols rows-aset">
+        <li class="row row-head" aria-hidden="true"><span></span><span class="row-name">Nama</span><span class="row-meta"><span>Jenis</span><span>Cabang</span><span>Klien</span><span class="hide-sm">Pemakai</span></span><span class="row-end">Terakhir melapor</span></li>
+        <li class="row" data-id="a101" data-status="bermasalah"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">SRV-MDN-01</a><span class="badge" data-status="perlu-dicek">Perlu dicek</span></span><span class="row-meta"><span>Server</span><span>Medan</span><span>Klien A</span><span class="hide-sm">Ruang server</span></span><time class="row-end" data-time="2026-12-18T02:30:00Z">30 menit lalu</time></li>
+        <li class="row" data-id="a102" data-status="bermasalah"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">KASIR-02</a></span><span class="row-meta"><span>PC</span><span>Medan</span><span>Klien A</span><span class="hide-sm">Kasir 2</span></span><time class="row-end" data-time="2026-12-18T02:42:00Z">18 menit lalu</time></li>
+        <li class="row" data-id="a103" data-status="bermasalah"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">PC-ADM-05</a></span><span class="row-meta"><span>PC</span><span>Medan</span><span>Klien A</span><span class="hide-sm">Admin gudang</span></span><time class="row-end" data-time="2026-12-18T02:48:00Z">12 menit lalu</time></li>
+        <li class="row" data-id="a104" data-status="online"><span class="led" data-status="online"><span class="sr">Online</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">KASIR-03</a><span class="badge" data-status="perlu-dilengkapi">Perlu dilengkapi</span></span><span class="row-meta"><span>PC</span><span>Binjai</span><span>Klien A</span><span class="hide-sm muted">–</span></span><time class="row-end" data-time="2026-12-18T02:59:30Z">30 detik lalu</time></li>
+        <li class="row" data-id="a105" data-status="online"><span class="led" data-status="online"><span class="sr">Online</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">LAPTOP-FIN-03</a><span class="badge" data-status="perlu-dicek">Perlu dicek</span></span><span class="row-meta"><span>Laptop</span><span>Medan</span><span>Klien A</span><span class="hide-sm">Rina (Keuangan)</span></span><time class="row-end" data-time="2026-12-18T02:59:10Z">50 detik lalu</time></li>
+        <li class="row" data-id="a106" data-status="tidak-melapor"><span class="led" data-status="tidak-melapor"><span class="sr">Tidak melapor</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">LAPTOP-HRD-01</a></span><span class="row-meta"><span>Laptop</span><span>Medan</span><span>Klien A</span><span class="hide-sm">Dewi (HRD)</span></span><time class="row-end" data-time="2026-12-17T10:20:00Z">kemarin 17:20</time></li>
+        <li class="row" data-id="a107" data-status="tidak-melapor"><span class="led" data-status="tidak-melapor"><span class="sr">Tidak melapor</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">PC-GDG-02</a><span class="badge" data-status="rusak">Rusak</span></span><span class="row-meta"><span>PC</span><span>Binjai</span><span>Klien A</span><span class="hide-sm">Gudang</span></span><time class="row-end" data-time="2026-12-12T09:40:00Z">12 Des 2026</time></li>
+        <li class="row" data-id="a108" data-status="tidak-dipantau"><span class="led" data-status="tidak-dipantau"><span class="sr">Tidak dipantau</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">PRN-MDN-LT2</a></span><span class="row-meta"><span>Printer</span><span>Medan</span><span>Klien A</span><span class="hide-sm">Lantai 2</span></span><span class="row-end">Tanpa agent</span></li>
+        <li class="row" data-id="a109" data-status="tidak-dipantau"><span class="led" data-status="tidak-dipantau"><span class="sr">Tidak dipantau</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">RTR-BNJ-01</a></span><span class="row-meta"><span>Router</span><span>Binjai</span><span>Klien A</span><span class="hide-sm">Ruang server</span></span><span class="row-end">Tanpa agent</span></li>
+        <li class="row" data-id="a110" data-status="tidak-dipantau"><span class="led" data-status="tidak-dipantau"><span class="sr">Tidak dipantau</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">CCTV-MDN-04</a></span><span class="row-meta"><span>CCTV</span><span>Medan</span><span>Klien A</span><span class="hide-sm">Pintu depan</span></span><span class="row-end">Tanpa agent</span></li>
+        <li class="row" data-id="a111" data-status="tidak-dipantau"><span class="led" data-status="tidak-dipantau"><span class="sr">Tidak dipantau</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">HP-SALES-07</a></span><span class="row-meta"><span>HP</span><span>Medan</span><span>Klien A</span><span class="hide-sm">Andi (Sales)</span></span><span class="row-end">Tanpa agent</span></li>
+        <li class="row" data-id="a112" data-status="tidak-dipantau"><span class="led" data-status="tidak-dipantau"><span class="sr">Tidak dipantau</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">PC-LAMA-01</a><span class="badge" data-status="dipensiunkan">Dipensiunkan</span></span><span class="row-meta"><span>PC</span><span>Medan</span><span>Klien A</span><span class="hide-sm muted">–</span></span><span class="row-end">Tanpa agent</span></li>
+      </ul>
+      <nav class="pager" aria-label="Halaman">
+        <span class="small muted">1–50 dari 412</span>
+        <a class="btn" aria-disabled="true">Sebelumnya</a>
+        <a class="btn" href="aset.html?hal=2">Berikutnya</a>
+      </nav>
+    </section>
+  </div>
+</main>
+</body>
+</html>

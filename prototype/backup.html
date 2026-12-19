@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Backup · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="proto.js"></script>
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="index.html">PantauIT</a>
+  <ul>
+    <li><a href="index.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="aset.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="aktivitas.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="klien.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="pengguna.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="audit.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="backup.html" aria-current="page"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#database"/></svg>Backup</a></li>
+    <li class="nav-more"><a class="is-current" href="lainnya.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="akun.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form action="login.html"><button><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+  <header class="pagehead">
+    <h1>Backup</h1>
+    <form class="pagehead-act" action="backup.html">
+      <input type="hidden" name="csrf" value="contoh">
+      <button class="btn btn-primary"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#download"/></svg>Unduh backup sekarang</button>
+    </form>
+  </header>
+  <div class="content">
+    <div class="flash" data-status="warn" role="alert">
+      <svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#alert"/></svg>
+      <p>Backup otomatis gagal: disk penuh (18 Des 2026, 02:00 WIB). Kosongkan disk server, lalu tekan Unduh backup sekarang.</p>
+    </div>
+
+    <section class="panel" aria-labelledby="h-status">
+      <div class="panel-head"><h2 id="h-status">Status</h2></div>
+      <dl class="panel-body kv">
+        <dt>Backup otomatis terakhir</dt><dd>Gagal, 18 Des 2026 02:00 WIB</dd>
+        <dt>Terakhir berhasil</dt><dd>17 Des 2026 02:00 WIB</dd>
+        <dt>Jadwal</dt><dd>Setiap hari 02:00 WIB, disimpan 14 terbaru</dd>
+        <dt>Folder</dt><dd class="mono">D:\PantauIT\backup</dd>
+      </dl>
+    </section>
+
+    <section class="panel" aria-labelledby="h-file">
+      <div class="panel-head"><h2 id="h-file">File backup</h2></div>
+      <form id="f-restore" action="login.html" enctype="multipart/form-data" data-once>
+        <input type="hidden" name="csrf" value="contoh">
+        <ul class="rows rows-cols rows-backup">
+          <li class="row row-head" aria-hidden="true"><span class="row-name">Nama file</span><span class="row-meta"><span class="r">Ukuran</span><span>Dibuat</span></span><span></span></li>
+          <li class="row"><span class="row-name"><span class="mono">pantauit-20261217-0200-otomatis.db</span></span><span class="row-meta"><span class="num r">14,2 MB</span><span>17 Des 2026 02:00</span></span><span class="row-act"><a class="btn" href="#">Unduh</a><button class="btn" name="file" value="pantauit-20261217-0200-otomatis.db" data-confirm="#dlg-restore" data-label="backup 17 Des 2026, 02:00 WIB">Pulihkan</button></span></li>
+          <li class="row"><span class="row-name"><span class="mono">pantauit-20261216-0200-otomatis.db</span></span><span class="row-meta"><span class="num r">14,1 MB</span><span>16 Des 2026 02:00</span></span><span class="row-act"><a class="btn" href="#">Unduh</a><button class="btn" name="file" value="pantauit-20261216-0200-otomatis.db" data-confirm="#dlg-restore" data-label="backup 16 Des 2026, 02:00 WIB">Pulihkan</button></span></li>
+          <li class="row"><span class="row-name"><span class="mono">pantauit-20261215-1431-manual.db</span></span><span class="row-meta"><span class="num r">14,0 MB</span><span>15 Des 2026 14:31</span></span><span class="row-act"><a class="btn" href="#">Unduh</a><button class="btn" name="file" value="pantauit-20261215-1431-manual.db" data-confirm="#dlg-restore" data-label="backup 15 Des 2026, 14:31 WIB">Pulihkan</button></span></li>
+          <li class="row"><span class="row-name"><span class="mono">pantauit-20261215-0200-otomatis.db</span></span><span class="row-meta"><span class="num r">14,0 MB</span><span>15 Des 2026 02:00</span></span><span class="row-act"><a class="btn" href="#">Unduh</a><button class="btn" name="file" value="pantauit-20261215-0200-otomatis.db" data-confirm="#dlg-restore" data-label="backup 15 Des 2026, 02:00 WIB">Pulihkan</button></span></li>
+          <li class="row"><span class="row-name"><span class="mono">pantauit-20261210-1105-sebelum-restore.db</span></span><span class="row-meta"><span class="num r">13,6 MB</span><span>10 Des 2026 11:05</span></span><span class="row-act"><a class="btn" href="#">Unduh</a><button class="btn" name="file" value="pantauit-20261210-1105-sebelum-restore.db" data-confirm="#dlg-restore" data-label="backup 10 Des 2026, 11:05 WIB">Pulihkan</button></span></li>
+        </ul>
+      </form>
+    </section>
+
+    <section class="panel form" aria-labelledby="h-unggah">
+      <div class="panel-head"><h2 id="h-unggah">Pulihkan dari file</h2></div>
+      <div class="panel-body fields">
+        <div class="field"><label for="f-file">File backup (.db, maksimal 100 MB)</label><input type="file" id="f-file" name="unggah" accept=".db" form="f-restore" aria-describedby="f-file-hint"></div>
+        <p class="hint" id="f-file-hint">File lebih dari 100 MB: salin ke folder backup di server, lalu pulihkan dari daftar di atas.</p>
+        <div><button class="btn" form="f-restore" name="sumber" value="unggah" data-confirm="#dlg-restore" data-label="file yang diunggah">Pulihkan dari file</button></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="dlg-restore" aria-labelledby="dlg-restore-h">
+  <h2 id="dlg-restore-h">Pulihkan data dari <span data-confirm-label>backup ini</span>?</h2>
+  <p>Data sekarang diganti isi backup. Data sekarang dibackup dulu, lalu semua pengguna harus login ulang.</p>
+  <div class="field">
+    <label for="konfirmasi">Ketik PULIHKAN untuk melanjutkan</label>
+    <input id="konfirmasi" name="konfirmasi" form="f-restore" data-match="PULIHKAN" autocomplete="off" autocapitalize="characters" spellcheck="false">
+  </div>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Pulihkan data</button>
+  </div>
+</dialog>
+</body>
+</html>

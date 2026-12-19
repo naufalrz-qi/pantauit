@@ -1,0 +1,42 @@
+{% extends "dasar.html" %}
+{% block judul %}Akun{% endblock %}
+{% block isi %}
+  <header class="pagehead"><h1>Akun</h1></header>
+  <div class="content">
+    {% if tersimpan %}
+    <div class="flash" data-status="ok" role="status"><p>Password diganti. Sesi di perangkat lain sudah diakhiri.</p></div>
+    {% endif %}
+    <section class="panel form" aria-labelledby="h-profil">
+      <div class="panel-head"><h2 id="h-profil">Profil</h2></div>
+      <dl class="panel-body kv">
+        <dt>Nama</dt><dd>{{ sesi.nama }}</dd>
+        <dt>Username</dt><dd>{{ sesi.username }}</dd>
+        <dt>Peran</dt><dd>{% if sesi.peran == "superadmin" %}Superadmin{% else %}IT{% endif %}</dd>
+      </dl>
+    </section>
+    <form class="form" method="post" action="/akun" data-once>
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      <section class="panel" aria-labelledby="h-pass">
+        <div class="panel-head"><h2 id="h-pass">Ganti password</h2></div>
+        <div class="panel-body fields">
+          <div class="field">
+            <label for="p-lama">Password sekarang</label>
+            <input type="password" id="p-lama" name="lama" autocomplete="current-password" required{% if let Some(e) = err_lama %} aria-invalid="true" aria-describedby="p-lama-err" autofocus{% endif %}>
+            {% if let Some(e) = err_lama %}<p class="err" id="p-lama-err">{{ e }}</p>{% endif %}
+          </div>
+          <div class="field">
+            <label for="p-baru">Password baru</label>
+            <input type="password" id="p-baru" name="baru" autocomplete="new-password" required minlength="10"{% if let Some(e) = err_baru %} aria-invalid="true" aria-describedby="p-baru-err" autofocus{% endif %}>
+            {% if let Some(e) = err_baru %}<p class="err" id="p-baru-err">{{ e }}</p>{% endif %}
+          </div>
+          <div class="field">
+            <label for="p-ulang">Ulangi password baru</label>
+            <input type="password" id="p-ulang" name="ulang" autocomplete="new-password" required{% if let Some(e) = err_ulang %} aria-invalid="true" aria-describedby="p-ulang-err" autofocus{% endif %}>
+            {% if let Some(e) = err_ulang %}<p class="err" id="p-ulang-err">{{ e }}</p>{% endif %}
+          </div>
+        </div>
+      </section>
+      <div class="savebar"><button class="btn btn-primary" data-busy="Menyimpan…">Simpan password</button></div>
+    </form>
+  </div>
+{% endblock %}

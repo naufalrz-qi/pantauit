@@ -1,0 +1,99 @@
+{% extends "dasar.html" %}
+{% block judul %}{{ c.nama }}{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <a class="back" href="/klien" aria-label="Kembali ke klien dan cabang"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <h1>{{ c.nama }}</h1>
+    {% if sesi.peran == "superadmin" %}
+    <div class="pagehead-act"><a class="btn" href="/cabang/{{ c.id }}/ubah">Ubah</a></div>
+    {% endif %}
+  </header>
+  <div class="content">
+    {% if let Some(p) = pesan %}
+    <div class="flash" data-status="ok" role="status"><p>{{ p }}</p></div>
+    {% endif %}
+    <section class="panel" aria-label="Ringkasan cabang">
+      <div class="panel-body summary">
+        <dl class="kv">
+          <dt>Klien</dt><dd>{{ c.klien_nama }}{% if !c.klien_aktif %} <span class="badge" data-status="nonaktif">Nonaktif</span>{% endif %}</dd>
+          <dt>Zona waktu</dt><dd>{{ c.zona }}</dd>
+          {% if let Some(a) = c.alamat %}<dt>Alamat</dt><dd>{{ a }}</dd>{% endif %}
+          <dt>Status</dt><dd>{% if c.aktif %}Aktif{% else %}<span class="badge" data-status="nonaktif">Nonaktif</span>{% endif %}</dd>
+        </dl>
+        {{ h.strip(c.nama, false)|safe }}
+        <p class="small muted">{{ h.teks() }}</p>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-pasang">
+      <div class="panel-head"><h2 id="h-pasang">Pasang agent</h2></div>
+      {% if c.aktif && c.klien_aktif %}
+      <div class="panel-body">
+        <ol class="steps">
+          <li><div><p>Salin <code>pantauit-agent.exe</code> ke PC yang mau dipantau.</p></div></li>
+          <li><div>
+            <p>Buka PowerShell sebagai Administrator di folder file itu, lalu jalankan:</p>
+            <pre class="code" id="cmd">{{ perintah }}</pre>
+            <button type="button" class="btn" data-copy="#cmd"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#copy"/></svg><span>Salin perintah</span></button>
+          </div></li>
+          <li><div>
+            <p>Dalam 2 menit PC tampil Online di cabang ini. Jika nomor serinya cocok dengan aset yang sudah ada, agent ditautkan ke aset itu. Jika tidak, aset baru dibuat dengan label Perlu dilengkapi.</p>
+          </div></li>
+        </ol>
+      </div>
+      <div class="panel-body status-line">
+        <p>Kode pendaftaran <code>{{ c.kode }}</code></p>
+        {% if sesi.peran == "superadmin" %}
+        <button class="btn-text" form="f-kode" data-confirm="#dlg-kode">Buat ulang kode</button>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="panel-body">
+        <div class="flash" data-status="warn"><p>{% if c.aktif %}Klien ini nonaktif{% else %}Cabang ini nonaktif{% endif %}, jadi agent baru tidak bisa mendaftar. Agent yang sudah terpasang tetap melapor.</p></div>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="h-aset">
+      <div class="panel-head"><h2 id="h-aset">Aset bermasalah</h2>{% if c.aset > 0 %}<a class="btn-text" href="/aset?cabang={{ c.id }}">Semua {{ c.aset }} aset</a>{% endif %}</div>
+      {% if c.aset == 0 %}
+      <p class="panel-body muted">Belum ada aset di cabang ini. <a href="/aset/baru?cabang={{ c.id }}">Tambah aset</a></p>
+      {% else if bermasalah.is_empty() %}
+      <p class="panel-body muted">Tidak ada aset bermasalah.</p>
+      {% else %}
+      <ul class="rows">
+        {% for b in bermasalah %}
+        <li class="row"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="/aset/{{ b.id }}">{{ b.nama }}</a></span>{% if let Some(t) = b.terakhir %}<time class="row-end" data-time="{{ t }}">{{ t }}</time>{% else %}<span class="row-end">Belum melapor</span>{% endif %}<span class="row-meta"><span>{{ b.jenis_label }}</span>{% if let Some(p) = b.pemakai %}<span>{{ p }}</span>{% endif %}</span></li>
+        {% endfor %}
+      </ul>
+      {% if h.bermasalah > 10 %}<p class="group-note small"><a href="/aset?cabang={{ c.id }}&amp;pantau=bermasalah">Lihat semua {{ h.bermasalah }} aset bermasalah</a></p>{% endif %}
+      {% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="h-akt">
+      <div class="panel-head"><h2 id="h-akt">Aktivitas cabang</h2><a class="btn btn-primary" href="/aktivitas/baru?cabang={{ c.id }}">Catat aktivitas</a></div>
+      {% if aktivitas.is_empty() %}
+      <p class="panel-body muted">Belum ada aktivitas di cabang ini.</p>
+      {% else %}
+      <ul class="rows">
+        {% for b in aktivitas %}
+        <li class="row"><span class="row-name"><a class="row-link" href="/aktivitas/{{ b.id }}">{{ b.judul() }}</a></span><span class="row-end">{{ b.tgl() }}</span><span class="row-meta"><span>{{ b.jenis() }}</span>{% if let Some(a) = b.aset %}<span class="mono">{{ a }}</span>{% endif %}<span>{{ b.teknisi }}</span></span></li>
+        {% endfor %}
+      </ul>
+      {% if aktivitas.len() == 10 %}<p class="group-note small"><a href="/aktivitas?cabang={{ c.id }}">Semua aktivitas cabang ini</a></p>{% endif %}
+      {% endif %}
+    </section>
+  </div>
+
+{% if sesi.peran == "superadmin" %}
+<form id="f-kode" method="post" action="/cabang/{{ c.id }}/kode"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"></form>
+<dialog id="dlg-kode" aria-labelledby="dlg-kode-h">
+  <h2 id="dlg-kode-h">Buat ulang kode pendaftaran {{ c.nama }}?</h2>
+  <p>Agent baru tidak bisa mendaftar dengan kode lama. Agent yang sudah terpasang tetap melapor.</p>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Buat ulang kode</button>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

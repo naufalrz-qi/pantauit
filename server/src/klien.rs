@@ -1,0 +1,688 @@
+//! FR-03: klien dan cabang. Superadmin mengubah; IT hanya melihat klien sendiri (BR-04).
+
+use askama::Template;
+use axum::{
+    Form,
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Redirect, Response},
+};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use sqlx::SqlitePool;
+
+use crate::aset::{self, Hitung};
+use crate::audit::{self, Audit, beda};
+use crate::aktivitas;
+use crate::auth::{FormCsrf, Sesi};
+use crate::web::{Gagal, QueryTersimpan, gagal_server, halaman, id_url, tak_ada};
+
+/// 12 karakter A–Z dan 2–9 tanpa O, I, 0, 1. 32 huruf → 256 % 32 = 0, jadi tiap huruf sama peluangnya.
+const HURUF_KODE: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+fn kode_baru() -> String {
+    rand::random::<[u8; 12]>().iter().map(|b| HURUF_KODE[(*b % 32) as usize] as char).collect()
+}
+
+pub fn zona(offset_menit: i64) -> &'static str {
+    match offset_menit {
+        480 => "WITA",
+        540 => "WIT",
+        _ => "WIB",
+    }
+}
+
+/// Alamat server untuk perintah pemasang agent, dari `.env`.
+fn url_publik() -> String {
+    std::env::var("URL_PUBLIK").unwrap_or_else(|_| "http://localhost:8080".into())
+}
+
+fn panjang(s: &str) -> usize {
+    s.chars().count()
+}
+
+fn kosong_jadi_null(s: &str) -> Option<&str> {
+    (!s.is_empty()).then_some(s)
+}
+
+// ---------- Daftar klien dan cabang ----------
+
+struct BarisCabang {
+    id: i64,
+    nama: String,
+    zona: &'static str,
+    aktif: bool,
+    h: Hitung,
+}
+
+struct BarisKlien {
+    id: i64,
+    nama: String,
+    aktif: bool,
+    cabang: Vec<BarisCabang>,
+}
+
+#[derive(Template)]
+#[template(path = "klien.html")]
+struct HalamanDaftar {
+    menu: &'static str,
+    sesi: Sesi,
+    klien: Vec<BarisKlien>,
+    tersimpan: bool,
+}
+
+type RowDaftar = (i64, String, bool, Option<i64>, Option<String>, Option<i64>, Option<bool>);
+
+pub async fn daftar(State(db): State<SqlitePool>, sesi: Sesi, Query(q): Query<QueryTersimpan>) -> Response {
+    let hasil: sqlx::Result<Vec<RowDaftar>> = sqlx::query_as(
+        "SELECT k.id, k.nama, k.aktif = 1, c.id, c.nama, c.utc_offset_menit, c.aktif = 1
+         FROM klien k LEFT JOIN cabang c ON c.klien_id = k.id
+         WHERE ?1 IS NULL OR k.id IN (SELECT value FROM json_each(?1))
+         ORDER BY k.aktif DESC, k.nama, c.aktif DESC, c.nama",
+    )
+    .bind(sesi.filter_klien())
+    .fetch_all(&db)
+    .await;
+    let rows = match hasil {
+        Ok(r) => r,
+        Err(e) => return gagal_server(e),
+    };
+    let mut hitung = match aset::cari(&db, &sesi, &aset::Filter::default()).await {
+        Ok(b) => aset::hitung_per_cabang(&b),
+        Err(e) => return gagal_server(e),
+    };
+    let mut klien: Vec<BarisKlien> = Vec::new();
+    for (kid, knama, kaktif, cid, cnama, offset, caktif) in rows {
+        if klien.last().is_none_or(|k| k.id != kid) {
+            klien.push(BarisKlien { id: kid, nama: knama, aktif: kaktif, cabang: Vec::new() });
+        }
+        if let (Some(id), Some(nama), Some(offset), Some(aktif)) = (cid, cnama, offset, caktif) {
+            klien.last_mut().expect("baru saja ditambah").cabang.push(BarisCabang { id, nama, zona: zona(offset), aktif, h: hitung.remove(&id).unwrap_or_default() });
+        }
+    }
+    halaman(StatusCode::OK, HalamanDaftar { menu: "klien", sesi, klien, tersimpan: q.tersimpan.is_some() })
+}
+
+// ---------- Klien ----------
+
+#[derive(Default)]
+pub struct DataKlien {
+    pub nama: String,
+    pub catatan: String,
+    pub aktif: bool,
+}
+
+#[derive(Deserialize)]
+pub struct FormKlien {
+    csrf: String,
+    nama: String,
+    #[serde(default)]
+    catatan: String,
+    status: Option<String>,
+}
+
+impl FormKlien {
+    fn data(&self) -> DataKlien {
+        DataKlien {
+            nama: self.nama.trim().to_owned(),
+            catatan: self.catatan.trim().to_owned(),
+            aktif: self.status.as_deref() != Some("nonaktif"),
+        }
+    }
+}
+
+#[derive(Template)]
+#[template(path = "klien-form.html")]
+struct HalamanKlienForm {
+    menu: &'static str,
+    sesi: Sesi,
+    id: Option<i64>,
+    d: DataKlien,
+    err_kolom: &'static str,
+    err_pesan: &'static str,
+}
+
+fn form_klien(sesi: Sesi, id: Option<i64>, d: DataKlien, err: (&'static str, &'static str)) -> Response {
+    let status = if err.0.is_empty() { StatusCode::OK } else { StatusCode::UNPROCESSABLE_ENTITY };
+    halaman(status, HalamanKlienForm { menu: "klien", sesi, id, d, err_kolom: err.0, err_pesan: err.1 })
+}
+
+pub async fn form_klien_baru(sesi: Sesi) -> Response {
+    if let Err(r) = sesi.wajib_superadmin() {
+        return r;
+    }
+    form_klien(sesi, None, DataKlien { aktif: true, ..Default::default() }, ("", ""))
+}
+
+pub async fn form_klien_ubah(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi) -> Response {
+    if let Err(r) = sesi.wajib_superadmin() {
+        return r;
+    }
+    let Ok(id) = id_url(&id) else { return tak_ada() };
+    let hasil: sqlx::Result<Option<(String, Option<String>, bool)>> =
+        sqlx::query_as("SELECT nama, catatan, aktif = 1 FROM klien WHERE id = ?").bind(id).fetch_optional(&db).await;
+    match hasil {
+        Ok(Some((nama, catatan, aktif))) => form_klien(sesi, Some(id), DataKlien { nama, catatan: catatan.unwrap_or_default(), aktif }, ("", "")),
+        Ok(None) => tak_ada(),
+        Err(e) => gagal_server(e),
+    }
+}
+
+pub async fn tambah_klien(State(db): State<SqlitePool>, sesi: Sesi, Form(f): Form<FormKlien>) -> Response {
+    proses_klien(&db, sesi, None, f).await
+}
+
+pub async fn ubah_klien(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Form(f): Form<FormKlien>) -> Response {
+    match id_url(&id) {
+        Ok(id) => proses_klien(&db, sesi, Some(id), f).await,
+        Err(r) => r,
+    }
+}
+
+async fn proses_klien(db: &SqlitePool, sesi: Sesi, id: Option<i64>, f: FormKlien) -> Response {
+    if let Err(r) = sesi.wajib_superadmin().and_then(|_| sesi.cek_csrf(&f.csrf)) {
+        return r;
+    }
+    let d = f.data();
+    match simpan_klien(db, &sesi, id, &d).await {
+        Ok(_) => Redirect::to("/klien?tersimpan=1").into_response(),
+        Err(Gagal::Isian(k, p)) => form_klien(sesi, id, d, (k, p)),
+        Err(Gagal::TidakAda) => tak_ada(),
+        Err(Gagal::Db(e)) => gagal_server(e),
+    }
+}
+
+/// Tambah (`id` None) atau ubah klien + audit dalam satu transaction.
+pub async fn simpan_klien(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &DataKlien) -> Result<i64, Gagal> {
+    if !(1..=100).contains(&panjang(&d.nama)) {
+        return Err(Gagal::Isian("nama", "Nama wajib diisi, maksimal 100 karakter"));
+    }
+    if panjang(&d.catatan) > 1000 {
+        return Err(Gagal::Isian("catatan", "Catatan maksimal 1.000 karakter"));
+    }
+    let catatan = kosong_jadi_null(&d.catatan);
+    let dupe = |e| Gagal::unik(e, "nama", "Nama klien sudah dipakai");
+
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut detail = Map::new();
+    let (id, aksi) = match id {
+        None => {
+            let id: i64 = sqlx::query_scalar("INSERT INTO klien (nama, catatan) VALUES (?, ?) RETURNING id")
+                .bind(&d.nama)
+                .bind(catatan)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(dupe)?;
+            detail.insert("nama".into(), json!(d.nama));
+            (id, "klien.buat")
+        }
+        Some(id) => {
+            let lama: Option<(String, Option<String>, bool)> =
+                sqlx::query_as("SELECT nama, catatan, aktif = 1 FROM klien WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?;
+            let (nama, catatan_lama, aktif) = lama.ok_or(Gagal::TidakAda)?;
+            sqlx::query(
+                "UPDATE klien SET nama = ?, catatan = ?, aktif = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
+            )
+            .bind(&d.nama)
+            .bind(catatan)
+            .bind(d.aktif)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(dupe)?;
+            beda(&mut detail, "nama", nama.as_str(), &d.nama);
+            beda(&mut detail, "catatan", catatan_lama.as_deref(), catatan);
+            beda(&mut detail, "aktif", aktif, d.aktif);
+            if detail.is_empty() {
+                return Ok(id); // tidak ada yang berubah, tidak perlu audit
+            }
+            (id, "klien.ubah")
+        }
+    };
+    audit::catat(
+        &mut *tx,
+        Audit {
+            pengguna_id: Some(pelaku.pengguna_id),
+            aksi,
+            objek_tipe: Some("klien"),
+            objek_id: Some(id),
+            klien_id: Some(id),
+            detail: Some(Value::Object(detail)),
+            ip: pelaku.ip.as_deref(),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+// ---------- Cabang ----------
+
+pub struct DataCabang {
+    pub nama: String,
+    pub alamat: String,
+    pub offset: i64,
+    pub aktif: bool,
+}
+
+#[derive(Deserialize)]
+pub struct FormCabang {
+    csrf: String,
+    nama: String,
+    #[serde(default)]
+    alamat: String,
+    zona: i64,
+    status: Option<String>,
+}
+
+impl FormCabang {
+    fn data(&self) -> DataCabang {
+        DataCabang {
+            nama: self.nama.trim().to_owned(),
+            alamat: self.alamat.trim().to_owned(),
+            offset: self.zona,
+            aktif: self.status.as_deref() != Some("nonaktif"),
+        }
+    }
+}
+
+#[derive(Template)]
+#[template(path = "cabang-form.html")]
+struct HalamanCabangForm {
+    menu: &'static str,
+    sesi: Sesi,
+    id: Option<i64>,
+    klien_nama: String,
+    d: DataCabang,
+    err_kolom: &'static str,
+    err_pesan: &'static str,
+}
+
+/// Nama klien, jika klien itu ada.
+async fn nama_klien(db: &SqlitePool, klien_id: i64) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT nama FROM klien WHERE id = ?").bind(klien_id).fetch_optional(db).await
+}
+
+pub async fn form_cabang_baru(State(db): State<SqlitePool>, Path(klien_id): Path<String>, sesi: Sesi) -> Response {
+    if let Err(r) = sesi.wajib_superadmin() {
+        return r;
+    }
+    let Ok(klien_id) = id_url(&klien_id) else { return tak_ada() };
+    match nama_klien(&db, klien_id).await {
+        Ok(Some(klien_nama)) => {
+            let d = DataCabang { nama: String::new(), alamat: String::new(), offset: 420, aktif: true };
+            halaman(StatusCode::OK, HalamanCabangForm { menu: "klien", sesi, id: None, klien_nama, d, err_kolom: "", err_pesan: "" })
+        }
+        Ok(None) => tak_ada(),
+        Err(e) => gagal_server(e),
+    }
+}
+
+pub async fn form_cabang_ubah(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi) -> Response {
+    if let Err(r) = sesi.wajib_superadmin() {
+        return r;
+    }
+    let Ok(id) = id_url(&id) else { return tak_ada() };
+    let hasil: sqlx::Result<Option<(String, String, Option<String>, i64, bool)>> = sqlx::query_as(
+        "SELECT k.nama, c.nama, c.alamat, c.utc_offset_menit, c.aktif = 1
+         FROM cabang c JOIN klien k ON k.id = c.klien_id WHERE c.id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&db)
+    .await;
+    match hasil {
+        Ok(Some((klien_nama, nama, alamat, offset, aktif))) => {
+            let d = DataCabang { nama, alamat: alamat.unwrap_or_default(), offset, aktif };
+            halaman(StatusCode::OK, HalamanCabangForm { menu: "klien", sesi, id: Some(id), klien_nama, d, err_kolom: "", err_pesan: "" })
+        }
+        Ok(None) => tak_ada(),
+        Err(e) => gagal_server(e),
+    }
+}
+
+pub async fn tambah_cabang(State(db): State<SqlitePool>, Path(klien_id): Path<String>, sesi: Sesi, Form(f): Form<FormCabang>) -> Response {
+    let Ok(klien_id) = id_url(&klien_id) else { return tak_ada() };
+    proses_cabang(&db, sesi, klien_id, None, f).await
+}
+
+pub async fn ubah_cabang(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Form(f): Form<FormCabang>) -> Response {
+    let Ok(id) = id_url(&id) else { return tak_ada() };
+    let klien_id: sqlx::Result<Option<i64>> = sqlx::query_scalar("SELECT klien_id FROM cabang WHERE id = ?").bind(id).fetch_optional(&db).await;
+    match klien_id {
+        Ok(Some(klien_id)) => proses_cabang(&db, sesi, klien_id, Some(id), f).await,
+        Ok(None) => tak_ada(),
+        Err(e) => gagal_server(e),
+    }
+}
+
+async fn proses_cabang(db: &SqlitePool, sesi: Sesi, klien_id: i64, id: Option<i64>, f: FormCabang) -> Response {
+    if let Err(r) = sesi.wajib_superadmin().and_then(|_| sesi.cek_csrf(&f.csrf)) {
+        return r;
+    }
+    let d = f.data();
+    match simpan_cabang(db, &sesi, klien_id, id, &d).await {
+        Ok(id) => Redirect::to(&format!("/cabang/{id}?tersimpan=1")).into_response(),
+        Err(Gagal::Isian(kolom, pesan)) => match nama_klien(db, klien_id).await {
+            Ok(Some(klien_nama)) => {
+                let h = HalamanCabangForm { menu: "klien", sesi, id, klien_nama, d, err_kolom: kolom, err_pesan: pesan };
+                halaman(StatusCode::UNPROCESSABLE_ENTITY, h)
+            }
+            Ok(None) => tak_ada(),
+            Err(e) => gagal_server(e),
+        },
+        Err(Gagal::TidakAda) => tak_ada(),
+        Err(Gagal::Db(e)) => gagal_server(e),
+    }
+}
+
+/// Tambah (`id` None, kode pendaftaran dibuat otomatis) atau ubah cabang + audit.
+pub async fn simpan_cabang(db: &SqlitePool, pelaku: &Sesi, klien_id: i64, id: Option<i64>, d: &DataCabang) -> Result<i64, Gagal> {
+    if !(1..=100).contains(&panjang(&d.nama)) {
+        return Err(Gagal::Isian("nama", "Nama wajib diisi, maksimal 100 karakter"));
+    }
+    if panjang(&d.alamat) > 500 {
+        return Err(Gagal::Isian("alamat", "Alamat maksimal 500 karakter"));
+    }
+    if ![420, 480, 540].contains(&d.offset) {
+        return Err(Gagal::Isian("umum", "Pilih zona waktu WIB, WITA, atau WIT."));
+    }
+    let alamat = kosong_jadi_null(&d.alamat);
+    let dupe = |e| Gagal::unik(e, "nama", "Nama cabang sudah ada di klien ini");
+
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut detail = Map::new();
+    let (id, aksi) = match id {
+        None => {
+            if nama_klien(db, klien_id).await?.is_none() {
+                return Err(Gagal::TidakAda);
+            }
+            let id: i64 = sqlx::query_scalar(
+                "INSERT INTO cabang (klien_id, nama, alamat, utc_offset_menit, kode_pendaftaran) VALUES (?, ?, ?, ?, ?) RETURNING id",
+            )
+            .bind(klien_id)
+            .bind(&d.nama)
+            .bind(alamat)
+            .bind(d.offset)
+            .bind(kode_baru())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(dupe)?;
+            detail.insert("nama".into(), json!(d.nama));
+            detail.insert("zona".into(), json!(zona(d.offset)));
+            (id, "cabang.buat")
+        }
+        Some(id) => {
+            let lama: Option<(String, Option<String>, i64, bool)> =
+                sqlx::query_as("SELECT nama, alamat, utc_offset_menit, aktif = 1 FROM cabang WHERE id = ?")
+                    .bind(id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            let (nama, alamat_lama, offset, aktif) = lama.ok_or(Gagal::TidakAda)?;
+            sqlx::query(
+                "UPDATE cabang SET nama = ?, alamat = ?, utc_offset_menit = ?, aktif = ?,
+                        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                 WHERE id = ?",
+            )
+            .bind(&d.nama)
+            .bind(alamat)
+            .bind(d.offset)
+            .bind(d.aktif)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(dupe)?;
+            beda(&mut detail, "nama", nama.as_str(), &d.nama);
+            beda(&mut detail, "alamat", alamat_lama.as_deref(), alamat);
+            beda(&mut detail, "zona", zona(offset), zona(d.offset));
+            beda(&mut detail, "aktif", aktif, d.aktif);
+            if detail.is_empty() {
+                return Ok(id);
+            }
+            (id, "cabang.ubah")
+        }
+    };
+    audit::catat(
+        &mut *tx,
+        Audit {
+            pengguna_id: Some(pelaku.pengguna_id),
+            aksi,
+            objek_tipe: Some("cabang"),
+            objek_id: Some(id),
+            klien_id: Some(klien_id),
+            detail: Some(Value::Object(detail)),
+            ip: pelaku.ip.as_deref(),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// AC-03.3: kode lama langsung tidak berlaku. Kodenya tidak dicatat di audit.
+pub async fn ganti_kode(db: &SqlitePool, pelaku: &Sesi, id: i64) -> Result<(), Gagal> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let klien_id: Option<i64> = sqlx::query_scalar(
+        "UPDATE cabang SET kode_pendaftaran = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? RETURNING klien_id",
+    )
+    .bind(kode_baru())
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let klien_id = klien_id.ok_or(Gagal::TidakAda)?;
+    audit::catat(
+        &mut *tx,
+        Audit {
+            pengguna_id: Some(pelaku.pengguna_id),
+            aksi: "cabang.buat_ulang_kode",
+            objek_tipe: Some("cabang"),
+            objek_id: Some(id),
+            klien_id: Some(klien_id),
+            ip: pelaku.ip.as_deref(),
+            ..Default::default()
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn buat_ulang_kode(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Form(f): Form<FormCsrf>) -> Response {
+    if let Err(r) = sesi.wajib_superadmin().and_then(|_| sesi.cek_csrf(&f.csrf)) {
+        return r;
+    }
+    let Ok(id) = id_url(&id) else { return tak_ada() };
+    match ganti_kode(&db, &sesi, id).await {
+        Ok(()) => Redirect::to(&format!("/cabang/{id}?tersimpan=kode")).into_response(),
+        Err(Gagal::Db(e)) => gagal_server(e),
+        Err(_) => tak_ada(),
+    }
+}
+
+// ---------- Detail cabang ----------
+
+struct Cabang {
+    id: i64,
+    klien_nama: String,
+    klien_aktif: bool,
+    nama: String,
+    alamat: Option<String>,
+    zona: &'static str,
+    kode: String,
+    aktif: bool,
+    aset: i64,
+}
+
+#[derive(Template)]
+#[template(path = "cabang.html")]
+struct HalamanCabang {
+    h: Hitung,
+    bermasalah: Vec<aset::Baris>,
+    aktivitas: Vec<aktivitas::Baris>,
+    menu: &'static str,
+    sesi: Sesi,
+    c: Cabang,
+    perintah: String,
+    pesan: Option<&'static str>,
+}
+
+async fn isi_cabang(db: &SqlitePool, sesi: &Sesi, id: i64) -> sqlx::Result<(Hitung, Vec<aset::Baris>, Vec<aktivitas::Baris>)> {
+    let cabang = Some(id.to_string());
+    let mut baris = aset::cari(db, sesi, &aset::Filter { cabang: cabang.clone(), ..Default::default() }).await?;
+    let h = aset::hitung_per_cabang(&baris).remove(&id).unwrap_or_default();
+    baris.retain(|b| b.pantau == "bermasalah");
+    baris.truncate(10);
+    let f = aktivitas::Filter { cabang, ..Default::default() };
+    Ok((h, baris, aktivitas::cari(db, sesi, &f, 10, 0, false).await?))
+}
+
+type RowCabang = (i64, String, bool, String, Option<String>, i64, String, bool, i64);
+
+pub async fn detail_cabang(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Query(q): Query<QueryTersimpan>) -> Response {
+    let Ok(id) = id_url(&id) else { return tak_ada() };
+    let hasil: sqlx::Result<Option<RowCabang>> = sqlx::query_as(
+        "SELECT k.id, k.nama, k.aktif = 1, c.nama, c.alamat, c.utc_offset_menit, c.kode_pendaftaran, c.aktif = 1,
+                (SELECT count(*) FROM aset a WHERE a.cabang_id = c.id)
+         FROM cabang c JOIN klien k ON k.id = c.klien_id WHERE c.id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&db)
+    .await;
+    let (klien_id, klien_nama, klien_aktif, nama, alamat, offset, kode, aktif, aset) = match hasil {
+        Ok(Some(r)) => r,
+        Ok(None) => return tak_ada(),
+        Err(e) => return gagal_server(e),
+    };
+    if !sesi.boleh_klien(klien_id) {
+        return tak_ada(); // EC-13: klien lain = 404, bukan 403
+    }
+    let (h, bermasalah, aktivitas) = match isi_cabang(&db, &sesi, id).await {
+        Ok(x) => x,
+        Err(e) => return gagal_server(e),
+    };
+    let perintah = format!(r".\pantauit-agent.exe install --server {} --kode {kode}", url_publik());
+    let pesan = match q.tersimpan.as_deref() {
+        Some("aktivitas") => Some("Aktivitas dicatat"),
+        Some("kode") => Some("Kode pendaftaran dibuat ulang. Kode lama sudah tidak berlaku."),
+        Some(_) => Some("Cabang disimpan."),
+        None => None,
+    };
+    let c = Cabang { id, klien_nama, klien_aktif, nama, alamat, zona: zona(offset), kode, aktif, aset };
+    halaman(StatusCode::OK, HalamanCabang { h, bermasalah, aktivitas, menu: "klien", sesi, c, perintah, pesan })
+}
+
+#[cfg(test)]
+mod tes {
+    use super::*;
+
+    async fn siapkan() -> (SqlitePool, Sesi) {
+        let db = crate::buka_db("sqlite::memory:").await.unwrap();
+        sqlx::query("INSERT INTO pengguna (id, username, nama, password_hash, peran) VALUES (1, 'admin', 'Admin', 'x', 'superadmin')")
+            .execute(&db)
+            .await
+            .unwrap();
+        let admin = Sesi {
+            id_hash: String::new(),
+            pengguna_id: 1,
+            username: "admin".into(),
+            nama: "Admin".into(),
+            peran: "superadmin".into(),
+            csrf: String::new(),
+            ip: None,
+            klien_boleh: None,
+        };
+        (db, admin)
+    }
+
+    fn klien(nama: &str) -> DataKlien {
+        DataKlien { nama: nama.into(), catatan: String::new(), aktif: true }
+    }
+
+    fn cabang(nama: &str) -> DataCabang {
+        DataCabang { nama: nama.into(), alamat: String::new(), offset: 420, aktif: true }
+    }
+
+    #[tokio::test]
+    async fn nama_kembar() {
+        let (db, admin) = siapkan().await;
+        let a = simpan_klien(&db, &admin, None, &klien("Klien A")).await.unwrap();
+        let b = simpan_klien(&db, &admin, None, &klien("Klien B")).await.unwrap();
+        assert!(matches!(simpan_klien(&db, &admin, None, &klien("klien a")).await, Err(Gagal::Isian("nama", "Nama klien sudah dipakai"))));
+
+        // AC-03.1: " medan" dibaca "medan", kembar dengan "Medan" di klien yang sama
+        simpan_cabang(&db, &admin, a, None, &cabang("Medan")).await.unwrap();
+        let d = FormCabang { csrf: String::new(), nama: " medan".into(), alamat: String::new(), zona: 420, status: None }.data();
+        assert!(matches!(simpan_cabang(&db, &admin, a, None, &d).await, Err(Gagal::Isian("nama", "Nama cabang sudah ada di klien ini"))));
+        simpan_cabang(&db, &admin, b, None, &d).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn kode_pendaftaran() {
+        let (db, admin) = siapkan().await;
+        let a = simpan_klien(&db, &admin, None, &klien("Klien A")).await.unwrap();
+        // AC-03.2: tanpa memilih zona → WIB, kode 12 karakter otomatis
+        let d = FormCabang { csrf: String::new(), nama: "Medan".into(), alamat: String::new(), zona: 420, status: None }.data();
+        let id = simpan_cabang(&db, &admin, a, None, &d).await.unwrap();
+        let ambil = || sqlx::query_as::<_, (i64, String)>("SELECT utc_offset_menit, kode_pendaftaran FROM cabang WHERE id = ?").bind(id).fetch_one(&db);
+        let (offset, kode) = ambil().await.unwrap();
+        assert_eq!(offset, 420);
+        assert_eq!(kode.len(), 12);
+        assert!(kode.bytes().all(|b| HURUF_KODE.contains(&b)));
+
+        // AC-03.3: buat ulang → kode berubah, audit tanpa kode
+        ganti_kode(&db, &admin, id).await.unwrap();
+        let (_, kode_baru) = ambil().await.unwrap();
+        assert_ne!(kode, kode_baru);
+        let bocor: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE detail LIKE '%' || ? || '%' OR detail LIKE '%' || ? || '%'")
+            .bind(&kode)
+            .bind(&kode_baru)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(bocor, 0);
+        assert!(matches!(ganti_kode(&db, &admin, 999).await, Err(Gagal::TidakAda)));
+    }
+
+    #[tokio::test]
+    async fn ubah_dan_nonaktif() {
+        let (db, admin) = siapkan().await;
+        let a = simpan_klien(&db, &admin, None, &klien("Klien A")).await.unwrap();
+        let id = simpan_cabang(&db, &admin, a, None, &cabang("Medan")).await.unwrap();
+        simpan_cabang(&db, &admin, a, Some(id), &DataCabang { offset: 480, aktif: false, ..cabang("Medan") }).await.unwrap();
+        let detail: String = sqlx::query_scalar("SELECT detail FROM audit_log WHERE aksi = 'cabang.ubah'").fetch_one(&db).await.unwrap();
+        assert_eq!(detail, r#"{"aktif":[true,false],"zona":["WIB","WITA"]}"#);
+        // simpan tanpa perubahan → tidak ada audit baru
+        simpan_cabang(&db, &admin, a, Some(id), &DataCabang { offset: 480, aktif: false, ..cabang("Medan") }).await.unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE aksi = 'cabang.ubah'").fetch_one(&db).await.unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn it_dibatasi_klien() {
+        let (db, admin) = siapkan().await;
+        let a = simpan_klien(&db, &admin, None, &klien("Klien A")).await.unwrap();
+        let b = simpan_klien(&db, &admin, None, &klien("Klien B")).await.unwrap();
+        let sari = crate::pengguna::Data {
+            username: "sari".into(),
+            nama: "Sari".into(),
+            peran: "it".into(),
+            aktif: true,
+            password: "password-sari-1".into(),
+            klien: vec![a],
+        };
+        crate::pengguna::simpan(&db, &admin, None, &sari).await.unwrap();
+        let crate::auth::HasilLogin::Masuk { token } = crate::auth::coba_login(&db, "sari", "password-sari-1", None).await.unwrap() else {
+            panic!()
+        };
+        let sesi = crate::auth::cek_sesi(&db, &token).await.unwrap().unwrap();
+        assert_eq!(sesi.klien_boleh, Some(vec![a]));
+        assert!(sesi.boleh_klien(a) && !sesi.boleh_klien(b));
+        let terlihat: Vec<i64> = sqlx::query_scalar("SELECT id FROM klien WHERE ?1 IS NULL OR id IN (SELECT value FROM json_each(?1))")
+            .bind(sesi.filter_klien())
+            .fetch_all(&db)
+            .await
+            .unwrap();
+        assert_eq!(terlihat, vec![a]);
+        // AC-02.2: IT tanpa pembatasan dan Superadmin melihat semua
+        assert_eq!(admin.filter_klien(), None);
+    }
+}

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Log audit · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="proto.js"></script>
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="index.html">PantauIT</a>
+  <ul>
+    <li><a href="index.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="aset.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="aktivitas.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="klien.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="pengguna.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="audit.html" aria-current="page"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="backup.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#database"/></svg>Backup</a></li>
+    <li class="nav-more"><a class="is-current" href="lainnya.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="akun.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form action="login.html"><button><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+  <header class="pagehead"><h1>Log audit</h1></header>
+  <div class="content">
+    <section class="panel" aria-label="Log audit">
+      <form class="panel-body toolbar" action="audit.html">
+        <details class="filters">
+          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#filter"/></svg>Filter</summary>
+          <div class="filters-body">
+            <div class="grid-2">
+              <div class="field"><label for="f-pengguna">Pengguna</label>
+                <select id="f-pengguna" name="pengguna"><option value="">Semua</option><option>admin</option><option>budi</option><option>doni</option><option>sari</option><option>rudi</option><option>Sistem dan agent</option></select></div>
+              <div class="field"><label for="f-aksi">Aksi</label>
+                <select id="f-aksi" name="aksi"><option value="">Semua aksi</option><option>Login</option><option>Ubah aset</option><option>Impor aset</option><option>Daftar agent</option><option>Cabut token</option><option>Backup dan restore</option></select></div>
+              <div class="field"><label for="f-dari">Dari tanggal</label><input type="date" id="f-dari" name="dari"></div>
+              <div class="field"><label for="f-sampai">Sampai tanggal</label><input type="date" id="f-sampai" name="sampai"></div>
+            </div>
+            <div class="filters-act"><button class="btn">Terapkan filter</button><a class="btn-text" href="audit.html">Hapus filter</a></div>
+          </div>
+        </details>
+      </form>
+      <ul class="rows rows-cols rows-audit">
+        <li class="row row-head" aria-hidden="true"><span class="row-name">Aksi</span><span class="row-meta"><span>Pengguna</span><span>Perubahan</span><span>IP</span></span><span class="row-end">Waktu (WIB)</span></li>
+        <li class="row"><span class="row-name"><span>Ubah aset PC-GDG-02</span></span><span class="row-meta"><span>sari</span><span>status: aktif → rusak</span><span class="mono">114.122.8.40</span></span><span class="row-end">18 Des 2026 09:41</span></li>
+        <li class="row"><span class="row-name"><span>Login</span></span><span class="row-meta"><span>budi</span><span class="muted">–</span><span class="mono">103.47.132.9</span></span><span class="row-end">18 Des 2026 09:30</span></li>
+        <li class="row"><span class="row-name"><span>Login gagal</span></span><span class="row-meta"><span>budi</span><span class="muted">–</span><span class="mono">103.47.132.9</span></span><span class="row-end">18 Des 2026 09:29</span></li>
+        <li class="row"><span class="row-name"><span>Backup otomatis gagal</span></span><span class="row-meta"><span>Sistem</span><span>disk penuh</span><span class="muted">–</span></span><span class="row-end">18 Des 2026 02:00</span></li>
+        <li class="row"><span class="row-name"><span>Daftar agent KASIR-03</span></span><span class="row-meta"><span>Agent</span><span>aset baru, perlu dilengkapi</span><span class="mono">180.241.5.77</span></span><span class="row-end">17 Des 2026 15:12</span></li>
+        <li class="row"><span class="row-name"><span>Impor aset</span></span><span class="row-meta"><span>sari</span><span>152 aset</span><span class="mono">114.122.8.40</span></span><span class="row-end">16 Des 2026 13:05</span></li>
+        <li class="row"><span class="row-name"><span>Cabut token PC-LAMA-01</span></span><span class="row-meta"><span>admin</span><span>status: aktif → dipensiunkan</span><span class="mono">103.47.132.2</span></span><span class="row-end">15 Des 2026 10:22</span></li>
+        <li class="row"><span class="row-name"><span>Restore</span></span><span class="row-meta"><span>admin</span><span>dari backup 9 Des 2026 02:00</span><span class="mono">103.47.132.2</span></span><span class="row-end">10 Des 2026 11:05</span></li>
+      </ul>
+      <nav class="pager" aria-label="Halaman">
+        <span class="small muted">1–50 dari 1.240</span>
+        <a class="btn" aria-disabled="true">Sebelumnya</a>
+        <a class="btn" href="audit.html?hal=2">Berikutnya</a>
+      </nav>
+    </section>
+  </div>
+</main>
+</body>
+</html>

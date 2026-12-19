@@ -1,0 +1,197 @@
+use std::fmt::Display;
+
+use askama::Template;
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, Request},
+    http::{HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
+    routing::{get, post},
+};
+use sqlx::SqlitePool;
+use tower_http::services::ServeDir;
+
+use crate::auth::{self, Sesi};
+use crate::{agent, aktivitas, aset, audit, backup, beranda, impor, klien, pengguna};
+
+pub fn router(db: SqlitePool) -> Router {
+    Router::new()
+        .route("/", get(beranda::beranda))
+        .route("/beranda/fragmen", get(beranda::fragmen))
+        .route("/login", get(auth::login_form).post(auth::login))
+        .route("/keluar", post(auth::keluar))
+        .route("/akun", get(auth::akun).post(auth::ganti_password))
+        .route("/lainnya", get(lainnya))
+        .route("/aset", get(aset::daftar))
+        .route("/aset/baru", get(aset::form_baru).post(aset::tambah))
+        .route(
+            "/aset/impor",
+            get(impor::halaman_impor).post(impor::unggah).layer(DefaultBodyLimit::max(impor::BATAS_BODY)),
+        )
+        .route("/aset/impor/template.csv", get(impor::template_csv))
+        .route("/aset/impor/template.xlsx", get(impor::template_xlsx))
+        .route("/aset/{id}", get(aset::detail))
+        .route("/aset/{id}/ubah", get(aset::form_ubah).post(aset::ubah))
+        .route("/aset/{id}/hapus", post(aset::hapus))
+        .route("/aset/{id}/cabut", post(agent::cabut))
+        .route("/aktivitas", get(aktivitas::daftar))
+        .route("/aktivitas/baru", get(aktivitas::form_baru).post(aktivitas::tambah))
+        .route("/aktivitas/{id}", get(aktivitas::form_ubah).post(aktivitas::ubah))
+        .route("/aktivitas/{id}/hapus", post(aktivitas::hapus))
+        .route("/klien", get(klien::daftar))
+        .route("/klien/baru", get(klien::form_klien_baru).post(klien::tambah_klien))
+        .route("/klien/{id}", get(klien::form_klien_ubah).post(klien::ubah_klien))
+        .route("/klien/{id}/cabang-baru", get(klien::form_cabang_baru).post(klien::tambah_cabang))
+        .route("/cabang/{id}", get(klien::detail_cabang))
+        .route("/cabang/{id}/ubah", get(klien::form_cabang_ubah).post(klien::ubah_cabang))
+        .route("/cabang/{id}/kode", post(klien::buat_ulang_kode))
+        .route("/pengguna", get(pengguna::daftar))
+        .route("/pengguna/baru", get(pengguna::form_baru).post(pengguna::tambah))
+        .route("/pengguna/{id}", get(pengguna::form_ubah).post(pengguna::ubah))
+        .route("/audit", get(audit::daftar))
+        .route("/backup", get(backup::daftar).post(backup::unduh_sekarang))
+        .route("/backup/pulihkan", post(backup::restore).layer(DefaultBodyLimit::max(backup::BATAS_BODY)))
+        .route("/backup/{nama}", get(backup::unduh))
+        .route("/api/agent/daftar", post(agent::daftar).layer(DefaultBodyLimit::max(pantauit_shared::BATAS_BODY)))
+        .route("/api/agent/lapor", post(agent::lapor).layer(DefaultBodyLimit::max(pantauit_shared::BATAS_BODY)))
+        .nest_service("/static", ServeDir::new("static"))
+        .fallback(tidak_ditemukan)
+        .layer(middleware::from_fn(keamanan))
+        .with_state(db)
+}
+
+/// Berlaku untuk semua request:
+/// - POST dari situs lain ditolak (header Sec-Fetch-Site dari browser). Melengkapi token CSRF, termasuk untuk form login.
+/// - Halaman tidak disimpan di cache browser, supaya tombol Back setelah keluar tidak menampilkan data.
+/// - Halaman tidak boleh dimuat di dalam frame situs lain.
+async fn keamanan(req: Request, next: Next) -> Response {
+    let lintas_situs = req.method() == Method::POST
+        && req.headers().get("sec-fetch-site").is_some_and(|v| v != "same-origin");
+    if lintas_situs {
+        return galat(StatusCode::FORBIDDEN, "Permintaan ditolak", "Formulir ini harus dikirim dari halaman PantauIT sendiri.");
+    }
+    let statis = req.uri().path().starts_with("/static/");
+    if backup::sedang_pemeliharaan() && !statis {
+        return backup::balasan_pemeliharaan(req.uri().path().starts_with("/api/")); // FR-11, EC-09
+    }
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    // static: boleh disimpan, tapi ditanyakan dulu (304), supaya CSS/JS lama tidak terpakai setelah aplikasi di-update
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static(if statis { "no-cache" } else { "no-store" }));
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    res
+}
+
+/// Hasil gagal dari fungsi simpan: isian salah (form ditampilkan lagi), data tidak ada (404), atau error database (500).
+#[derive(Debug)]
+pub enum Gagal {
+    /// (kolom, pesan untuk pengguna). Kolom "umum" = pesan di atas form.
+    Isian(&'static str, &'static str),
+    TidakAda,
+    Db(sqlx::Error),
+}
+
+impl From<sqlx::Error> for Gagal {
+    fn from(e: sqlx::Error) -> Self {
+        Gagal::Db(e)
+    }
+}
+
+impl Gagal {
+    /// Pelanggaran UNIQUE → pesan isian; error lain tetap error database.
+    pub fn unik(e: sqlx::Error, kolom: &'static str, pesan: &'static str) -> Gagal {
+        match e.as_database_error() {
+            Some(d) if d.is_unique_violation() => Gagal::Isian(kolom, pesan),
+            _ => Gagal::Db(e),
+        }
+    }
+}
+
+/// `?tersimpan=1` setelah simpan berhasil (redirect), untuk menampilkan pesan sukses.
+#[derive(serde::Deserialize)]
+pub struct QueryTersimpan {
+    pub tersimpan: Option<String>,
+}
+
+/// Isi form apa adanya, untuk form yang punya beberapa checkbox bernama sama
+/// (`Form` biasa tidak bisa membaca nama kembar menjadi daftar).
+pub type Isian = Vec<(String, String)>;
+
+pub fn isian<'a>(f: &'a Isian, kunci: &str) -> &'a str {
+    f.iter().find(|(k, _)| k == kunci).map_or("", |(_, v)| v.as_str())
+}
+
+// ---------- Query string filter daftar ----------
+
+/// Nilai filter yang terisi; kosong atau spasi saja dianggap tidak difilter.
+pub fn isi(s: &Option<String>) -> Option<&str> {
+    s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+pub fn angka(s: &Option<String>) -> Option<i64> {
+    isi(s).and_then(|s| s.parse().ok())
+}
+
+/// "kunci=nilai&" untuk filter yang terisi, dipakai tautan halaman berikutnya/sebelumnya.
+pub fn query(pasangan: &[(&str, &Option<String>)]) -> String {
+    let enc = |s: &str| -> String {
+        s.bytes()
+            .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+            .collect()
+    };
+    pasangan.iter().filter_map(|(k, v)| isi(v).map(|v| format!("{k}={}&", enc(v)))).collect()
+}
+
+/// Angka dari URL seperti `/pengguna/12`; selain angka dianggap tidak ditemukan.
+pub fn id_url(s: &str) -> Result<i64, Response> {
+    s.parse().map_err(|_| tak_ada())
+}
+
+pub fn tak_ada() -> Response {
+    galat(StatusCode::NOT_FOUND, "Halaman tidak ditemukan", "Link-nya salah, atau datanya sudah tidak ada.")
+}
+
+/// Render template; kalau gagal, catat di log dan tampilkan halaman error umum (NFR-11).
+pub fn halaman(status: StatusCode, t: impl Template) -> Response {
+    match t.render() {
+        Ok(html) => (status, Html(html)).into_response(),
+        Err(e) => gagal_server(e),
+    }
+}
+
+#[derive(Template)]
+#[template(path = "galat.html")]
+struct Galat {
+    judul: &'static str,
+    pesan: &'static str,
+}
+
+/// Halaman error: satu kalimat penyebab + satu jalan keluar (design.md).
+pub fn galat(status: StatusCode, judul: &'static str, pesan: &'static str) -> Response {
+    match (Galat { judul, pesan }).render() {
+        Ok(html) => (status, Html(html)).into_response(),
+        Err(_) => (status, pesan).into_response(),
+    }
+}
+
+/// Error tak terduga: detail ke log, pesan umum ke pengguna.
+pub fn gagal_server(e: impl Display) -> Response {
+    tracing::error!("{e}");
+    galat(StatusCode::INTERNAL_SERVER_ERROR, "Terjadi kesalahan", "Coba lagi sebentar lagi. Jika terus terjadi, hubungi admin.")
+}
+
+#[derive(Template)]
+#[template(path = "lainnya.html")]
+struct Lainnya {
+    menu: &'static str,
+    sesi: Sesi,
+}
+
+async fn lainnya(sesi: Sesi) -> Response {
+    halaman(StatusCode::OK, Lainnya { menu: "lainnya", sesi })
+}
+
+async fn tidak_ditemukan() -> Response {
+    tak_ada()
+}

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Impor aset dari CSV · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="proto.js"></script>
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="index.html">PantauIT</a>
+  <ul>
+    <li><a href="index.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="aset.html" aria-current="page"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="aktivitas.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="klien.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="pengguna.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="audit.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="backup.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#database"/></svg>Backup</a></li>
+    <li class="nav-more"><a href="lainnya.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="akun.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form action="login.html"><button><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+  <header class="pagehead">
+    <a class="back" href="aset.html" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#back"/></svg></a>
+    <h1>Impor aset dari CSV</h1>
+  </header>
+  <div class="content">
+    <section class="panel form" aria-label="Langkah impor">
+      <form class="panel-body" action="impor.html" enctype="multipart/form-data" data-once>
+        <input type="hidden" name="csrf" value="contoh">
+        <ol class="steps">
+          <li><div>
+            <h2>Unduh template</h2>
+            <p class="small muted">Isinya baris judul kolom saja.</p>
+            <a class="btn" href="#"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#download"/></svg>Unduh template CSV</a>
+          </div></li>
+          <li><div>
+            <h2>Isi di Excel, lalu simpan sebagai CSV UTF-8</h2>
+            <ul class="small">
+              <li>Wajib diisi: klien, cabang, nama, jenis.</li>
+              <li>Ubah format kolom nomor_seri menjadi Text sebelum diisi, supaya Excel tidak mengubahnya jadi angka.</li>
+              <li>Tanggal boleh 31/12/2025 atau 2025-12-31. Harga tanpa sen, contoh 12.500.000.</li>
+              <li>Simpan lewat File, Save As, pilih CSV UTF-8. Maksimal 2.000 baris.</li>
+            </ul>
+          </div></li>
+          <li><div>
+            <h2>Periksa</h2>
+            <div class="field"><label for="file">File CSV</label><input type="file" id="file" name="file" accept=".csv,text/csv"></div>
+            <button class="btn" name="aksi" value="periksa" data-busy="Memeriksa…">Periksa saja</button>
+          </div></li>
+          <li><div>
+            <h2>Impor</h2>
+            <p class="small muted">Semua baris disimpan sekaligus. Jika ada satu error saja, tidak ada yang disimpan.</p>
+            <button class="btn btn-primary" name="aksi" value="impor" data-busy="Mengimpor…"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#upload"/></svg>Impor</button>
+          </div></li>
+        </ol>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="h-hasil">
+      <div class="panel-head"><h2 id="h-hasil">Hasil pemeriksaan</h2><span class="small muted mono">aset-klien-a.csv</span></div>
+      <div class="flash" data-status="bad"><p>152 baris diperiksa, 4 bermasalah. Belum ada yang disimpan. Perbaiki di Excel, simpan ulang, lalu periksa lagi.</p></div>
+      <table class="table">
+        <thead><tr><th class="r" scope="col">Baris</th><th scope="col">Kolom</th><th scope="col">Masalah</th></tr></thead>
+        <tbody>
+          <tr><td class="r">15</td><td class="mono">nomor_seri</td><td>Nomor seri 5CG1234XYZ sudah dipakai aset LAPTOP-FIN-03</td></tr>
+          <tr><td class="r">22</td><td class="mono">harga_beli</td><td>Harga beli harus bilangan bulat Rupiah</td></tr>
+          <tr><td class="r">30</td><td class="mono">tgl_beli</td><td>Tanggal beli tidak valid</td></tr>
+          <tr><td class="r">40</td><td class="mono">nomor_seri</td><td>Nomor seri rusak karena format angka Excel. Ubah format kolom menjadi Text, lalu simpan ulang.</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
+</body>
+</html>

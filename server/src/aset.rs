@@ -1,0 +1,1355 @@
+//! FR-04: aset. Superadmin dan IT (klien sendiri, BR-04); hapus permanen hanya Superadmin (BR-05).
+
+use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use askama::Template;
+use axum::{
+    Form,
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Redirect, Response},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sqlx::{SqliteExecutor, SqlitePool};
+
+use crate::audit::{self, Audit};
+use crate::{agent, aktivitas};
+use crate::auth::{FormCsrf, Sesi};
+use crate::klien::zona;
+use crate::web::{Gagal, Isian, QueryTersimpan, angka, galat, gagal_server, halaman, id_url, isi, isian, query, tak_ada};
+
+pub const JENIS: [(&str, &str); 8] = [
+    ("pc", "PC"),
+    ("laptop", "Laptop"),
+    ("server", "Server"),
+    ("printer", "Printer"),
+    ("router", "Router"),
+    ("cctv", "CCTV"),
+    ("hp", "HP"),
+    ("lainnya", "Lainnya"),
+];
+pub const STATUS: [(&str, &str); 3] = [("aktif", "Aktif"), ("rusak", "Rusak"), ("dipensiunkan", "Dipensiunkan")];
+pub const PANTAU: [(&str, &str); 4] =
+    [("bermasalah", "Bermasalah"), ("tidak-melapor", "Tidak melapor"), ("online", "Online"), ("tidak-dipantau", "Tidak dipantau")];
+const HARI: [&str; 7] = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+pub const PER_HALAMAN: usize = 50;
+const SERI_KEMBAR: &str = "Nomor seri sudah dipakai aset lain";
+pub const DIUBAH_ORANG_LAIN: &str = "Data sudah diubah orang lain. Muat ulang halaman.";
+
+/// Pilihan <option>/checkbox; `on` = terpilih.
+pub struct Opsi {
+    pub kode: &'static str,
+    pub label: &'static str,
+    pub on: bool,
+}
+
+pub fn opsi(daftar: &[(&'static str, &'static str)], dipilih: &str) -> Vec<Opsi> {
+    daftar.iter().map(|&(kode, label)| Opsi { kode, label, on: kode == dipilih }).collect()
+}
+
+fn opsi_hari(hari: i64) -> Vec<Opsi> {
+    const NILAI: [&str; 7] = ["1", "2", "4", "8", "16", "32", "64"];
+    (0..7).map(|i| Opsi { kode: NILAI[i], label: HARI[i], on: hari & (1 << i) != 0 }).collect()
+}
+
+pub fn label(daftar: &[(&'static str, &'static str)], kode: &str) -> &'static str {
+    daftar.iter().find(|(k, _)| *k == kode).map_or("", |(_, l)| l)
+}
+
+pub fn panjang(s: &str) -> usize {
+    s.chars().count()
+}
+
+fn opsional(s: &str) -> Option<String> {
+    (!s.is_empty()).then(|| s.to_owned())
+}
+
+// ---------- Status pantau (BR-02, BR-03) ----------
+
+pub fn sekarang() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// (hari, 0 = Senin; menit sejak 00:00) di zona cabang. 1 Jan 1970 hari Kamis.
+pub fn waktu_lokal(unix: i64, offset_menit: i64) -> (u32, i32) {
+    let t = unix + offset_menit * 60;
+    ((t.div_euclid(86_400) + 3).rem_euclid(7) as u32, (t.rem_euclid(86_400) / 60) as i32)
+}
+
+fn menit(hhmm: &str) -> Option<i32> {
+    let (j, m) = hhmm.split_once(':')?;
+    let (j, m): (i32, i32) = (j.parse().ok()?, m.parse().ok()?);
+    (hhmm.len() == 5 && (0..24).contains(&j) && (0..60).contains(&m)).then_some(j * 60 + m)
+}
+
+/// BR-03: jadwal efektif = [mulai + 15 menit, selesai), dimulai pada hari yang dicentang.
+/// Selesai < mulai berarti lewat tengah malam.
+pub fn dalam_jadwal(hari: i64, mulai: &str, selesai: &str, (hari_ini, kini): (u32, i32)) -> bool {
+    let (Some(m), Some(s)) = (menit(mulai), menit(selesai)) else { return false };
+    let (awal, akhir) = (m + 15, if s > m { s } else { s + 1440 });
+    let dicentang = |h: u32| hari & (1 << h) != 0;
+    // menit sekarang dihitung dari awal hari jadwal dimulai: hari ini, atau kemarin (+1440)
+    (dicentang(hari_ini) && (awal..akhir).contains(&kini)) || (dicentang((hari_ini + 6) % 7) && (awal..akhir).contains(&(kini + 1440)))
+}
+
+/// BR-02. `koneksi` = status_koneksi agent aktif, None jika tanpa agent aktif. Hasil = nilai data-status di CSS.
+pub fn status_pantau(koneksi: Option<&str>, hari: i64, mulai: Option<&str>, selesai: Option<&str>, lokal: (u32, i32)) -> &'static str {
+    match (koneksi, mulai, selesai) {
+        (None, ..) => "tidak-dipantau",
+        (Some("online"), ..) => "online",
+        (_, Some(m), Some(s)) if dalam_jadwal(hari, m, s, lokal) => "bermasalah",
+        _ => "tidak-melapor",
+    }
+}
+
+pub fn ringkas_hari(hari: i64) -> String {
+    if hari & 127 == 127 {
+        return "Setiap hari".into();
+    }
+    let aktif = |i: usize| hari & (1 << i) != 0;
+    let mut bagian = Vec::new();
+    let mut i = 0;
+    while i < 7 {
+        if aktif(i) {
+            let mut j = i;
+            while j < 6 && aktif(j + 1) {
+                j += 1;
+            }
+            bagian.push(if j - i >= 2 { format!("{}–{}", HARI[i], HARI[j]) } else { HARI[i..=j].join(", ") });
+            i = j;
+        }
+        i += 1;
+    }
+    bagian.join(", ")
+}
+
+// ---------- Rupiah dan tanggal (BR-18, NFR-13) ----------
+
+/// "Rp 7.250.000,00" → 7250000. Kosong → None.
+pub fn baca_rupiah(s: &str) -> Result<Option<i64>, &'static str> {
+    const SALAH: &str = "Harga beli harus bilangan bulat Rupiah";
+    let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    let s = if s.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("rp")) { &s[2..] } else { &s[..] };
+    if s.is_empty() {
+        return Ok(None);
+    }
+    if s.starts_with('-') {
+        return Err("Harga beli tidak boleh negatif");
+    }
+    let s = s.strip_suffix(",00").or_else(|| s.strip_suffix(",0")).unwrap_or(s);
+    let angka = |g: &str| !g.is_empty() && g.bytes().all(|b| b.is_ascii_digit());
+    let mut grup = s.split('.');
+    let awal = grup.next().unwrap_or_default();
+    // titik hanya sebagai pemisah ribuan: 1–3 digit, lalu kelompok 3 digit
+    if !angka(awal) || (s.contains('.') && awal.len() > 3) {
+        return Err(SALAH);
+    }
+    let mut utuh = awal.to_owned();
+    for g in grup {
+        if g.len() != 3 || !angka(g) {
+            return Err(SALAH);
+        }
+        utuh.push_str(g);
+    }
+    match utuh.parse::<i64>() {
+        Ok(n) if n <= 10_000_000_000 => Ok(Some(n)),
+        _ => Err("Harga beli maksimal Rp10.000.000.000"),
+    }
+}
+
+/// 12500000 → "12.500.000"
+pub fn ribuan(n: i64) -> String {
+    let s = n.to_string();
+    let mut hasil = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            hasil.push('.');
+        }
+        hasil.push(c);
+    }
+    hasil
+}
+
+/// "2024-03-12" → "12 Mar 2024"
+pub fn tanggal(iso: &str) -> String {
+    const BULAN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+    let bulan = iso.get(5..7).and_then(|m| m.parse::<usize>().ok()).and_then(|m| BULAN.get(m.wrapping_sub(1)));
+    match (iso.get(..4), bulan, iso.get(8..10)) {
+        (Some(t), Some(b), Some(h)) => format!("{} {b} {t}", h.trim_start_matches('0')),
+        _ => iso.to_owned(),
+    }
+}
+
+/// "2026-12-18T09:41" → "18 Des 2026, 09:41"
+pub fn tanggal_jam(iso: &str) -> String {
+    format!("{}, {}", tanggal(iso), iso.get(11..16).unwrap_or_default())
+}
+
+// ---------- Strip status (design.md 5.1) ----------
+
+/// Jumlah aset per status pantau, untuk strip di beranda, klien, dan cabang.
+#[derive(Default)]
+pub struct Hitung {
+    pub bermasalah: i64,
+    pub tidak_melapor: i64,
+    pub online: i64,
+    pub tidak_dipantau: i64,
+}
+
+#[derive(Template)]
+#[template(path = "_strip.html")]
+struct Strip<'a> {
+    h: &'a Hitung,
+    nama: &'a str,
+    kecil: bool,
+}
+
+impl Hitung {
+    /// Aset yang dipensiunkan tidak dihitung.
+    pub fn tambah(&mut self, b: &Baris) {
+        match b.pantau {
+            _ if b.status == "dipensiunkan" => {}
+            "bermasalah" => self.bermasalah += 1,
+            "tidak-melapor" => self.tidak_melapor += 1,
+            "online" => self.online += 1,
+            _ => self.tidak_dipantau += 1,
+        }
+    }
+
+    /// (data-status, label, jumlah), urut dari kiri.
+    fn bagian(&self) -> [(&'static str, &'static str, i64); 4] {
+        [
+            ("bermasalah", "bermasalah", self.bermasalah),
+            ("tidak-melapor", "tidak melapor", self.tidak_melapor),
+            ("online", "online", self.online),
+            ("tidak-dipantau", "tidak dipantau", self.tidak_dipantau),
+        ]
+    }
+
+    /// "3 bermasalah, 62 online"
+    pub fn teks(&self) -> String {
+        let ada: Vec<String> = self.bagian().iter().filter(|b| b.2 > 0).map(|b| format!("{} {}", ribuan(b.2), b.1)).collect();
+        if ada.is_empty() { "belum ada aset".into() } else { ada.join(", ") }
+    }
+
+    /// HTML strip; pakai `|safe` di template (nama sudah di-escape di _strip.html).
+    pub fn strip(&self, nama: &str, kecil: bool) -> String {
+        Strip { h: self, nama, kecil }.render().unwrap_or_default()
+    }
+}
+
+/// Hitungan per cabang.
+pub fn hitung_per_cabang(baris: &[Baris]) -> HashMap<i64, Hitung> {
+    let mut h: HashMap<i64, Hitung> = HashMap::new();
+    for b in baris {
+        h.entry(b.cabang_id).or_default().tambah(b);
+    }
+    h
+}
+
+// ---------- Pilihan cabang (filter dan form) ----------
+
+pub struct Grup {
+    pub klien_id: i64,
+    pub klien: String,
+    pub cabang: Vec<(i64, String)>,
+}
+
+/// Cabang yang boleh dilihat pelaku, dikelompokkan per klien.
+/// `form`: hanya cabang dan klien aktif, ditambah cabang `sertakan` (cabang aset sekarang).
+pub async fn pilihan_cabang(db: &SqlitePool, sesi: &Sesi, form: bool, klien: Option<i64>, sertakan: i64) -> sqlx::Result<Vec<Grup>> {
+    let rows: Vec<(i64, String, i64, String)> = sqlx::query_as(
+        "SELECT k.id, k.nama, c.id, c.nama FROM cabang c JOIN klien k ON k.id = c.klien_id
+         WHERE (?1 IS NULL OR k.id IN (SELECT value FROM json_each(?1)))
+           AND (?2 = 0 OR (c.aktif = 1 AND k.aktif = 1) OR c.id = ?4)
+           AND (?3 IS NULL OR k.id = ?3)
+         ORDER BY k.nama, c.nama",
+    )
+    .bind(sesi.filter_klien())
+    .bind(form)
+    .bind(klien)
+    .bind(sertakan)
+    .fetch_all(db)
+    .await?;
+    let mut grup: Vec<Grup> = Vec::new();
+    for (kid, knama, cid, cnama) in rows {
+        if grup.last().is_none_or(|g| g.klien_id != kid) {
+            grup.push(Grup { klien_id: kid, klien: knama, cabang: Vec::new() });
+        }
+        grup.last_mut().expect("baru saja ditambah").cabang.push((cid, cnama));
+    }
+    Ok(grup)
+}
+
+// ---------- Daftar ----------
+
+#[derive(Deserialize, Default)]
+pub struct Filter {
+    pub q: Option<String>,
+    pub klien: Option<String>,
+    pub cabang: Option<String>,
+    pub jenis: Option<String>,
+    pub status: Option<String>,
+    pub pantau: Option<String>,
+    pub perlu_dilengkapi: Option<String>,
+    pub perlu_dicek: Option<String>,
+    pub hal: Option<String>,
+    pub tersimpan: Option<String>,
+}
+
+impl Filter {
+    /// Query string tanpa `hal`, untuk tautan halaman berikutnya/sebelumnya.
+    fn query(&self) -> String {
+        query(&[
+            ("q", &self.q),
+            ("klien", &self.klien),
+            ("cabang", &self.cabang),
+            ("jenis", &self.jenis),
+            ("status", &self.status),
+            ("pantau", &self.pantau),
+            ("perlu_dilengkapi", &self.perlu_dilengkapi),
+            ("perlu_dicek", &self.perlu_dicek),
+        ])
+    }
+
+    fn jumlah(&self) -> usize {
+        [&self.klien, &self.cabang, &self.jenis, &self.status, &self.pantau, &self.perlu_dilengkapi, &self.perlu_dicek]
+            .iter()
+            .filter(|v| isi(v).is_some())
+            .count()
+    }
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Baris {
+    pub id: i64,
+    pub nama: String,
+    pub jenis: String,
+    pub status: String,
+    pub perlu_dilengkapi: bool,
+    pub pemakai: Option<String>,
+    pub jadwal_hari: i64,
+    pub jadwal_mulai: Option<String>,
+    pub jadwal_selesai: Option<String>,
+    pub cabang_id: i64,
+    pub cabang: String,
+    pub offset: i64,
+    pub klien: String,
+    pub koneksi: Option<String>,
+    pub terakhir: Option<String>,
+    pub terakhir_unix: Option<i64>,
+    pub perlu_dicek: bool,
+    #[sqlx(skip)]
+    pub pantau: &'static str,
+    #[sqlx(skip)]
+    pub pantau_label: &'static str,
+    #[sqlx(skip)]
+    pub jenis_label: &'static str,
+    #[sqlx(skip)]
+    pub status_label: &'static str,
+}
+
+#[derive(Template)]
+#[template(path = "aset.html")]
+struct HalamanDaftar {
+    menu: &'static str,
+    sesi: Sesi,
+    q: String,
+    klien_dipilih: i64,
+    cabang_dipilih: i64,
+    jenis: Vec<Opsi>,
+    status: Vec<Opsi>,
+    pantau: Vec<Opsi>,
+    dilengkapi: bool,
+    dicek: bool,
+    jumlah_filter: usize,
+    grup: Vec<Grup>,
+    baris: Vec<Baris>,
+    total: usize,
+    dari: usize,
+    hal: usize,
+    query: String,
+    pesan: Option<&'static str>,
+}
+
+pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter) -> sqlx::Result<Vec<Baris>> {
+    let q = isi(&f.q).map(|q| format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")));
+    let mut baris: Vec<Baris> = sqlx::query_as(
+        "SELECT a.id, a.nama, a.jenis, a.status, a.perlu_dilengkapi = 1 AS perlu_dilengkapi, a.pemakai,
+                a.jadwal_hari, a.jadwal_mulai, a.jadwal_selesai,
+                c.id AS cabang_id, c.nama AS cabang, c.utc_offset_menit AS offset, k.nama AS klien,
+                g.status_koneksi AS koneksi, g.terakhir_melapor AS terakhir, unixepoch(g.terakhir_melapor) AS terakhir_unix,
+                coalesce(g.perlu_dicek, 0) = 1 AS perlu_dicek
+         FROM aset a
+         JOIN cabang c ON c.id = a.cabang_id
+         JOIN klien k ON k.id = a.klien_id
+         LEFT JOIN agent g ON g.aset_id = a.id AND g.aktif = 1
+         WHERE (?1 IS NULL OR a.klien_id IN (SELECT value FROM json_each(?1)))
+           AND (?2 IS NULL OR a.klien_id = ?2)
+           AND (?3 IS NULL OR a.cabang_id = ?3)
+           AND (?4 IS NULL OR a.jenis = ?4)
+           AND (?5 IS NULL OR a.status = ?5)
+           AND (?6 = 0 OR a.perlu_dilengkapi = 1)
+           AND (?7 = 0 OR g.perlu_dicek = 1)
+           AND (?8 IS NULL OR a.nama LIKE ?8 ESCAPE '\\' OR a.kode_aset LIKE ?8 ESCAPE '\\'
+                OR a.nomor_seri LIKE ?8 ESCAPE '\\' OR a.pemakai LIKE ?8 ESCAPE '\\')
+         ORDER BY a.nama COLLATE NOCASE, a.id",
+    )
+    .bind(sesi.filter_klien())
+    .bind(angka(&f.klien))
+    .bind(angka(&f.cabang))
+    .bind(isi(&f.jenis))
+    .bind(isi(&f.status))
+    .bind(isi(&f.perlu_dilengkapi).is_some())
+    .bind(isi(&f.perlu_dicek).is_some())
+    .bind(q)
+    .fetch_all(db)
+    .await?;
+    // ponytail: status pantau dihitung di Rust untuk semua baris yang cocok, lalu dipotong per halaman.
+    // Cukup untuk ribuan aset (NFR-07); pindah ke SQL jika aset puluhan ribu.
+    let kini = sekarang();
+    for b in &mut baris {
+        let lokal = waktu_lokal(kini, b.offset);
+        b.pantau = status_pantau(b.koneksi.as_deref(), b.jadwal_hari, b.jadwal_mulai.as_deref(), b.jadwal_selesai.as_deref(), lokal);
+        (b.pantau_label, b.jenis_label, b.status_label) = (label(&PANTAU, b.pantau), label(&JENIS, &b.jenis), label(&STATUS, &b.status));
+    }
+    if let Some(p) = isi(&f.pantau) {
+        // aset yang dipensiunkan hanya ikut jika status asetnya memang difilter, supaya sama dengan angka di beranda
+        baris.retain(|b| b.pantau == p && (b.status != "dipensiunkan" || isi(&f.status).is_some()));
+    }
+    // yang bermasalah di atas, sisanya urut nama
+    baris.sort_by_key(|b| b.pantau != "bermasalah");
+    Ok(baris)
+}
+
+pub async fn daftar(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<Filter>) -> Response {
+    let (grup, semua) = match tokio::try_join!(pilihan_cabang(&db, &sesi, false, None, 0), cari(&db, &sesi, &f)) {
+        Ok(x) => x,
+        Err(e) => return gagal_server(e),
+    };
+    let total = semua.len();
+    let hal = (angka(&f.hal).unwrap_or(1).max(1) as usize).min(total.div_ceil(PER_HALAMAN).max(1));
+    let dari = (hal - 1) * PER_HALAMAN;
+    let baris = semua.into_iter().skip(dari).take(PER_HALAMAN).collect();
+    let pesan = match f.tersimpan.as_deref() {
+        Some("hapus") => Some("Aset dihapus."),
+        _ => None,
+    };
+    let h = HalamanDaftar {
+        menu: "aset",
+        sesi,
+        q: isi(&f.q).unwrap_or_default().to_owned(),
+        klien_dipilih: angka(&f.klien).unwrap_or(0),
+        cabang_dipilih: angka(&f.cabang).unwrap_or(0),
+        jenis: opsi(&JENIS, isi(&f.jenis).unwrap_or_default()),
+        status: opsi(&STATUS, isi(&f.status).unwrap_or_default()),
+        pantau: opsi(&PANTAU, isi(&f.pantau).unwrap_or_default()),
+        dilengkapi: isi(&f.perlu_dilengkapi).is_some(),
+        dicek: isi(&f.perlu_dicek).is_some(),
+        jumlah_filter: f.jumlah(),
+        grup,
+        baris,
+        total,
+        dari,
+        hal,
+        query: f.query(),
+        pesan,
+    };
+    halaman(StatusCode::OK, h)
+}
+
+// ---------- Simpan ----------
+
+/// Isian form apa adanya (untuk ditampilkan lagi saat ada error).
+#[derive(Default)]
+pub struct Data {
+    pub nama: String,
+    pub jenis: String,
+    pub status: String,
+    pub merek: String,
+    pub model: String,
+    pub nomor_seri: String,
+    pub cabang_id: i64,
+    pub pemakai: String,
+    pub tgl_beli: String,
+    pub garansi_sampai: String,
+    pub harga: String,
+    pub hari: i64,
+    pub mulai: String,
+    pub selesai: String,
+    pub catatan: String,
+    pub versi: i64,
+}
+
+impl Data {
+    fn dari_isian(f: &Isian) -> Data {
+        let t = |k| isian(f, k).trim().to_owned();
+        Data {
+            nama: t("nama"),
+            jenis: t("jenis"),
+            status: t("status"),
+            merek: t("merek"),
+            model: t("model"),
+            nomor_seri: t("nomor_seri").to_uppercase(), // BR-10
+            cabang_id: t("cabang_id").parse().unwrap_or(0),
+            pemakai: t("pemakai"),
+            tgl_beli: t("tgl_beli"),
+            garansi_sampai: t("garansi_sampai"),
+            harga: t("harga_beli"),
+            hari: f
+                .iter()
+                .filter(|(k, _)| k == "hari")
+                .filter_map(|(_, v)| v.parse::<i64>().ok())
+                .filter(|v| (0..7).any(|i| 1 << i == *v))
+                .fold(0, |a, b| a | b),
+            mulai: t("jadwal_mulai"),
+            selesai: t("jadwal_selesai"),
+            catatan: t("catatan"),
+            versi: t("versi").parse().unwrap_or(0),
+        }
+    }
+}
+
+/// Nilai yang disimpan di tabel aset. Juga dipakai untuk diff audit.
+#[derive(sqlx::FromRow, Serialize, Default)]
+pub struct Nilai {
+    pub cabang_id: i64,
+    pub nama: String,
+    pub jenis: String,
+    pub status: String,
+    pub merek: Option<String>,
+    pub model: Option<String>,
+    pub nomor_seri: Option<String>,
+    pub pemakai: Option<String>,
+    pub tgl_beli: Option<String>,
+    pub garansi_sampai: Option<String>,
+    pub harga_beli: Option<i64>,
+    pub jadwal_hari: i64,
+    pub jadwal_mulai: Option<String>,
+    pub jadwal_selesai: Option<String>,
+    pub catatan: Option<String>,
+}
+
+type Q<'q> = sqlx::query::Query<'q, sqlx::Sqlite, <sqlx::Sqlite as sqlx::Database>::Arguments>;
+
+/// Bind 15 kolom Nilai sesuai urutan kolom di INSERT/UPDATE.
+fn ikat<'q>(q: Q<'q>, n: &Nilai) -> Q<'q> {
+    q.bind(n.cabang_id)
+        .bind(&n.nama)
+        .bind(&n.jenis)
+        .bind(&n.status)
+        .bind(&n.merek)
+        .bind(&n.model)
+        .bind(&n.nomor_seri)
+        .bind(&n.pemakai)
+        .bind(&n.tgl_beli)
+        .bind(&n.garansi_sampai)
+        .bind(n.harga_beli)
+        .bind(n.jadwal_hari)
+        .bind(&n.jadwal_mulai)
+        .bind(&n.jadwal_selesai)
+        .bind(&n.catatan)
+}
+
+/// Aset lain di klien cabang itu yang memakai nomor seri ini (BR-10).
+async fn seri_kembar<'e>(db: impl SqliteExecutor<'e>, cabang_id: i64, seri: &str, kecuali: Option<i64>) -> sqlx::Result<Option<(i64, String)>> {
+    sqlx::query_as("SELECT id, nama FROM aset WHERE klien_id = (SELECT klien_id FROM cabang WHERE id = ?) AND nomor_seri = ? AND id IS NOT ?")
+        .bind(cabang_id)
+        .bind(seri)
+        .bind(kecuali)
+        .fetch_optional(db)
+        .await
+}
+
+/// Cek isian yang tidak butuh database, lalu ubah ke Nilai.
+pub fn periksa(d: &Data) -> Result<Nilai, Gagal> {
+    let batas = [
+        ("merek", &d.merek, 50, "Merek maksimal 50 karakter"),
+        ("model", &d.model, 100, "Model maksimal 100 karakter"),
+        ("nomor_seri", &d.nomor_seri, 100, "Nomor seri maksimal 100 karakter"),
+        ("pemakai", &d.pemakai, 100, "Pemakai maksimal 100 karakter"),
+        ("catatan", &d.catatan, 1000, "Catatan maksimal 1.000 karakter"),
+    ];
+    if !(1..=100).contains(&panjang(&d.nama)) {
+        return Err(Gagal::Isian("nama", "Nama wajib diisi, maksimal 100 karakter"));
+    }
+    if label(&JENIS, &d.jenis).is_empty() {
+        return Err(Gagal::Isian("jenis", "Pilih jenis aset"));
+    }
+    if label(&STATUS, &d.status).is_empty() {
+        return Err(Gagal::Isian("status", "Pilih status aset"));
+    }
+    if let Some(&(kolom, _, _, pesan)) = batas.iter().find(|(_, teks, maks, _)| panjang(teks) > *maks) {
+        return Err(Gagal::Isian(kolom, pesan));
+    }
+    let harga_beli = baca_rupiah(&d.harga).map_err(|p| Gagal::Isian("harga_beli", p))?;
+    let (jadwal_mulai, jadwal_selesai) = if d.hari == 0 {
+        (None, None)
+    } else {
+        match (menit(&d.mulai), menit(&d.selesai)) {
+            (Some(m), Some(s)) if m == s => return Err(Gagal::Isian("jadwal", "Jam mulai dan jam selesai tidak boleh sama")),
+            (Some(_), Some(_)) => (opsional(&d.mulai), opsional(&d.selesai)),
+            _ => return Err(Gagal::Isian("jadwal", "Isi jam mulai dan jam selesai")),
+        }
+    };
+    Ok(Nilai {
+        cabang_id: d.cabang_id,
+        nama: d.nama.clone(),
+        jenis: d.jenis.clone(),
+        status: d.status.clone(),
+        merek: opsional(&d.merek),
+        model: opsional(&d.model),
+        nomor_seri: opsional(&d.nomor_seri),
+        pemakai: opsional(&d.pemakai),
+        tgl_beli: opsional(&d.tgl_beli),
+        garansi_sampai: opsional(&d.garansi_sampai),
+        harga_beli,
+        jadwal_hari: d.hari,
+        jadwal_mulai,
+        jadwal_selesai,
+        catatan: opsional(&d.catatan),
+    })
+}
+
+/// INSERT satu aset (tanpa audit). Dipakai form dan impor.
+pub async fn sisipkan<'e>(db: impl SqliteExecutor<'e>, klien_id: i64, n: &Nilai) -> sqlx::Result<i64> {
+    let q = sqlx::query(
+        "INSERT INTO aset (klien_id, cabang_id, nama, jenis, status, merek, model, nomor_seri, pemakai, tgl_beli,
+                           garansi_sampai, harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    Ok(ikat(q.bind(klien_id), n).execute(db).await?.last_insert_rowid())
+}
+
+/// Tambah (`id` None) atau ubah aset + audit dalam satu transaction.
+pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -> Result<i64, Gagal> {
+    let n = periksa(d)?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+
+    // ubah: aset harus ada dan terlihat oleh pelaku, dicek paling awal (EC-13)
+    let lama: Option<(i64, i64, String)> = match id {
+        Some(id) => sqlx::query_as("SELECT klien_id, versi, status FROM aset WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?,
+        None => None,
+    };
+    if id.is_some() && !lama.as_ref().is_some_and(|(k, ..)| pelaku.boleh_klien(*k)) {
+        return Err(Gagal::TidakAda);
+    }
+
+    // tanggal: format sah, tgl beli ≤ hari ini (pakai WIT supaya tidak ada zona yang "kecepatan"), garansi ≥ tgl beli
+    let (beli_sah, garansi_sah, beli_lewat): (bool, bool, bool) =
+        sqlx::query_as("SELECT ?1 IS NULL OR ?1 IS date(?1), ?2 IS NULL OR ?2 IS date(?2), ?1 > date('now', '+9 hours')")
+            .bind(&n.tgl_beli)
+            .bind(&n.garansi_sampai)
+            .fetch_one(&mut *tx)
+            .await?;
+    if !beli_sah {
+        return Err(Gagal::Isian("tgl_beli", "Tanggal beli tidak valid"));
+    }
+    if beli_lewat {
+        return Err(Gagal::Isian("tgl_beli", "Tanggal beli tidak boleh lewat dari hari ini"));
+    }
+    if !garansi_sah {
+        return Err(Gagal::Isian("garansi_sampai", "Tanggal garansi tidak valid"));
+    }
+    if let (Some(b), Some(g)) = (&n.tgl_beli, &n.garansi_sampai)
+        && g < b
+    {
+        return Err(Gagal::Isian("garansi_sampai", "Garansi sampai tidak boleh sebelum tanggal beli"));
+    }
+
+    // cabang: harus terlihat oleh pelaku (BR-04)
+    let cabang: Option<(i64, bool)> =
+        sqlx::query_as("SELECT c.klien_id, c.aktif = 1 AND k.aktif = 1 FROM cabang c JOIN klien k ON k.id = c.klien_id WHERE c.id = ?")
+            .bind(n.cabang_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((klien_id, cabang_aktif)) = cabang.filter(|(k, _)| pelaku.boleh_klien(*k)) else {
+        return Err(Gagal::Isian("cabang_id", "Pilih cabang"));
+    };
+
+    let mut detail = Map::new();
+    let (id, aksi) = match id {
+        None => {
+            if !cabang_aktif {
+                return Err(Gagal::Isian("cabang_id", "Cabang ini nonaktif. Pilih cabang lain."));
+            }
+            if let Some(seri) = &n.nomor_seri
+                && seri_kembar(&mut *tx, n.cabang_id, seri, None).await?.is_some()
+            {
+                return Err(Gagal::Isian("nomor_seri", SERI_KEMBAR));
+            }
+            let id = sisipkan(&mut *tx, klien_id, &n).await.map_err(|e| Gagal::unik(e, "nomor_seri", SERI_KEMBAR))?;
+            detail = json!(n).as_object().cloned().unwrap_or_default();
+            detail.retain(|_, v| !v.is_null());
+            (id, "aset.buat")
+        }
+        Some(id) => {
+            let (klien_lama, versi, status_lama) = lama.expect("sudah dicek di atas");
+            let nilai_lama: Nilai = sqlx::query_as(
+                "SELECT cabang_id, nama, jenis, status, merek, model, nomor_seri, pemakai, tgl_beli, garansi_sampai,
+                        harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan
+                 FROM aset WHERE id = ?",
+            )
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if versi != d.versi {
+                return Err(Gagal::Isian("umum", DIUBAH_ORANG_LAIN));
+            }
+            if klien_id != klien_lama {
+                return Err(Gagal::Isian("cabang_id", "Aset hanya bisa dipindah ke cabang lain di klien yang sama."));
+            }
+            if !cabang_aktif && n.cabang_id != nilai_lama.cabang_id {
+                return Err(Gagal::Isian("cabang_id", "Cabang ini nonaktif. Pilih cabang lain."));
+            }
+            if let Some(seri) = &n.nomor_seri
+                && seri_kembar(&mut *tx, n.cabang_id, seri, Some(id)).await?.is_some()
+            {
+                return Err(Gagal::Isian("nomor_seri", SERI_KEMBAR));
+            }
+            // EC-12: versi di WHERE menjaga dari simpan bersamaan
+            let hasil = ikat(
+                sqlx::query(
+                    "UPDATE aset SET cabang_id = ?, nama = ?, jenis = ?, status = ?, merek = ?, model = ?, nomor_seri = ?,
+                            pemakai = ?, tgl_beli = ?, garansi_sampai = ?, harga_beli = ?, jadwal_hari = ?, jadwal_mulai = ?,
+                            jadwal_selesai = ?, catatan = ?, perlu_dilengkapi = 0, versi = versi + 1,
+                            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                     WHERE id = ? AND versi = ?",
+                ),
+                &n,
+            )
+            .bind(id)
+            .bind(versi)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| Gagal::unik(e, "nomor_seri", SERI_KEMBAR))?;
+            if hasil.rows_affected() == 0 {
+                return Err(Gagal::Isian("umum", DIUBAH_ORANG_LAIN));
+            }
+            let (lama, baru) = (json!(nilai_lama), json!(n));
+            for (k, v) in baru.as_object().into_iter().flatten() {
+                if lama[k] != *v {
+                    detail.insert(k.clone(), json!([lama[k], v]));
+                }
+            }
+            // BR-15: dipensiunkan → token agent aktif dicabut
+            if n.status == "dipensiunkan" && status_lama != "dipensiunkan" {
+                let dicabut = sqlx::query(
+                    "UPDATE agent SET aktif = 0, dicabut_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE aset_id = ? AND aktif = 1",
+                )
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+                if dicabut.rows_affected() > 0 {
+                    detail.insert("token_agent".into(), json!("dicabut"));
+                }
+            }
+            (id, "aset.ubah")
+        }
+    };
+    audit::catat(
+        &mut *tx,
+        Audit {
+            pengguna_id: Some(pelaku.pengguna_id),
+            aksi,
+            objek_tipe: Some("aset"),
+            objek_id: Some(id),
+            klien_id: Some(klien_id),
+            detail: Some(Value::Object(detail)),
+            ip: pelaku.ip.as_deref(),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// BR-05: hanya aset tanpa aktivitas. Pengecekan Superadmin di handler.
+pub async fn hapus_aset(db: &SqlitePool, pelaku: &Sesi, id: i64) -> Result<(), Gagal> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let aset: Option<(i64, String, String, i64)> = sqlx::query_as(
+        "SELECT klien_id, nama, kode_aset, (SELECT count(*) FROM aktivitas WHERE aset_id = aset.id) FROM aset WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (klien_id, nama, kode, aktivitas) = aset.ok_or(Gagal::TidakAda)?;
+    if aktivitas > 0 {
+        return Err(Gagal::Isian("umum", "Aset punya riwayat aktivitas. Pensiunkan saja."));
+    }
+    sqlx::query("DELETE FROM aset WHERE id = ?").bind(id).execute(&mut *tx).await?;
+    audit::catat(
+        &mut *tx,
+        Audit {
+            pengguna_id: Some(pelaku.pengguna_id),
+            aksi: "aset.hapus",
+            objek_tipe: Some("aset"),
+            objek_id: Some(id),
+            klien_id: Some(klien_id),
+            detail: Some(json!({ "nama": nama, "kode_aset": kode })),
+            ip: pelaku.ip.as_deref(),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+// ---------- Form ----------
+
+#[derive(Template)]
+#[template(path = "aset-form.html")]
+struct HalamanForm {
+    menu: &'static str,
+    sesi: Sesi,
+    id: Option<i64>,
+    d: Data,
+    grup: Vec<Grup>,
+    jenis: Vec<Opsi>,
+    status: Vec<Opsi>,
+    hari: Vec<Opsi>,
+    zona: &'static str,
+    /// jumlah aktivitas, untuk panel hapus (form ubah)
+    aktivitas: i64,
+    kembar: Option<(i64, String)>,
+    err_kolom: &'static str,
+    err_pesan: &'static str,
+}
+
+type IsiForm = (Vec<Grup>, Option<i64>, i64, Option<(i64, String)>);
+
+/// Pilihan cabang, zona cabang terpilih, jumlah aktivitas, dan aset kembar (jika error nomor seri).
+async fn muat_form(db: &SqlitePool, sesi: &Sesi, id: Option<i64>, d: &Data, pesan: &str) -> sqlx::Result<IsiForm> {
+    let klien: Option<i64> = match id {
+        Some(id) => sqlx::query_scalar("SELECT klien_id FROM aset WHERE id = ?").bind(id).fetch_optional(db).await?,
+        None => None,
+    };
+    let grup = pilihan_cabang(db, sesi, true, klien, d.cabang_id).await?;
+    let offset: Option<i64> =
+        sqlx::query_scalar("SELECT utc_offset_menit FROM cabang WHERE id = ?").bind(d.cabang_id).fetch_optional(db).await?;
+    let aktivitas: i64 = sqlx::query_scalar("SELECT count(*) FROM aktivitas WHERE aset_id = ?").bind(id).fetch_one(db).await?;
+    let kembar = if pesan == SERI_KEMBAR { seri_kembar(db, d.cabang_id, &d.nomor_seri, id).await? } else { None };
+    Ok((grup, offset, aktivitas, kembar))
+}
+
+async fn tampil_form(db: &SqlitePool, sesi: Sesi, id: Option<i64>, d: Data, err: (&'static str, &'static str)) -> Response {
+    match muat_form(db, &sesi, id, &d, err.1).await {
+        Ok((grup, offset, aktivitas, kembar)) => {
+            let status = if err.0.is_empty() { StatusCode::OK } else { StatusCode::UNPROCESSABLE_ENTITY };
+            let zona = offset.map_or("waktu cabang", zona);
+            let (jenis, status_aset, hari) = (opsi(&JENIS, &d.jenis), opsi(&STATUS, &d.status), opsi_hari(d.hari));
+            let h = HalamanForm {
+                menu: "aset",
+                sesi,
+                id,
+                d,
+                grup,
+                jenis,
+                status: status_aset,
+                hari,
+                zona,
+                aktivitas,
+                kembar,
+                err_kolom: err.0,
+                err_pesan: err.1,
+            };
+            halaman(status, h)
+        }
+        Err(e) => gagal_server(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct QueryBaru {
+    cabang: Option<i64>,
+}
+
+pub async fn form_baru(State(db): State<SqlitePool>, sesi: Sesi, Query(q): Query<QueryBaru>) -> Response {
+    let d = Data { jenis: "pc".into(), status: "aktif".into(), cabang_id: q.cabang.unwrap_or(0), ..Default::default() };
+    tampil_form(&db, sesi, None, d, ("", "")).await
+}
+
+pub async fn form_ubah(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi) -> Response {
+    let Ok(id) = id_url(&id) else { return tak_ada() };
+    let hasil: sqlx::Result<Option<(i64, i64)>> =
+        sqlx::query_as("SELECT klien_id, versi FROM aset WHERE id = ?").bind(id).fetch_optional(&db).await;
+    let versi = match hasil {
+        Ok(Some((k, v))) if sesi.boleh_klien(k) => v,
+        Ok(_) => return tak_ada(),
+        Err(e) => return gagal_server(e),
+    };
+    let n: Nilai = match sqlx::query_as(
+        "SELECT cabang_id, nama, jenis, status, merek, model, nomor_seri, pemakai, tgl_beli, garansi_sampai,
+                harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan
+         FROM aset WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    {
+        Ok(n) => n,
+        Err(e) => return gagal_server(e),
+    };
+    let d = Data {
+        nama: n.nama,
+        jenis: n.jenis,
+        status: n.status,
+        merek: n.merek.unwrap_or_default(),
+        model: n.model.unwrap_or_default(),
+        nomor_seri: n.nomor_seri.unwrap_or_default(),
+        cabang_id: n.cabang_id,
+        pemakai: n.pemakai.unwrap_or_default(),
+        tgl_beli: n.tgl_beli.unwrap_or_default(),
+        garansi_sampai: n.garansi_sampai.unwrap_or_default(),
+        harga: n.harga_beli.map(ribuan).unwrap_or_default(),
+        hari: n.jadwal_hari,
+        mulai: n.jadwal_mulai.unwrap_or_default(),
+        selesai: n.jadwal_selesai.unwrap_or_default(),
+        catatan: n.catatan.unwrap_or_default(),
+        versi,
+    };
+    tampil_form(&db, sesi, Some(id), d, ("", "")).await
+}
+
+pub async fn tambah(State(db): State<SqlitePool>, sesi: Sesi, Form(f): Form<Isian>) -> Response {
+    proses(&db, sesi, None, f).await
+}
+
+pub async fn ubah(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Form(f): Form<Isian>) -> Response {
+    match id_url(&id) {
+        Ok(id) => proses(&db, sesi, Some(id), f).await,
+        Err(r) => r,
+    }
+}
+
+async fn proses(db: &SqlitePool, sesi: Sesi, id: Option<i64>, f: Isian) -> Response {
+    if let Err(r) = sesi.cek_csrf(isian(&f, "csrf")) {
+        return r;
+    }
+    let d = Data::dari_isian(&f);
+    match simpan(db, &sesi, id, &d).await {
+        Ok(id) => Redirect::to(&format!("/aset/{id}?tersimpan=1")).into_response(),
+        Err(Gagal::Isian(kolom, pesan)) => tampil_form(db, sesi, id, d, (kolom, pesan)).await,
+        Err(Gagal::TidakAda) => tak_ada(),
+        Err(Gagal::Db(e)) => gagal_server(e),
+    }
+}
+
+pub async fn hapus(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Form(f): Form<FormCsrf>) -> Response {
+    if let Err(r) = sesi.wajib_superadmin().and_then(|_| sesi.cek_csrf(&f.csrf)) {
+        return r; // AC-04.4: IT → 403
+    }
+    let Ok(id) = id_url(&id) else { return tak_ada() };
+    match hapus_aset(&db, &sesi, id).await {
+        Ok(()) => Redirect::to("/aset?tersimpan=hapus").into_response(),
+        Err(Gagal::Isian(_, pesan)) => galat(StatusCode::CONFLICT, "Aset tidak bisa dihapus", pesan),
+        Err(Gagal::TidakAda) => tak_ada(),
+        Err(Gagal::Db(e)) => gagal_server(e),
+    }
+}
+
+// ---------- Detail ----------
+
+#[derive(sqlx::FromRow)]
+struct Detail {
+    id: i64,
+    klien_id: i64,
+    kode_aset: String,
+    nama: String,
+    jenis: String,
+    status: String,
+    merek: Option<String>,
+    model: Option<String>,
+    nomor_seri: Option<String>,
+    pemakai: Option<String>,
+    tgl_beli: Option<String>,
+    garansi_sampai: Option<String>,
+    harga_beli: Option<i64>,
+    perlu_dilengkapi: bool,
+    jadwal_hari: i64,
+    jadwal_mulai: Option<String>,
+    jadwal_selesai: Option<String>,
+    catatan: Option<String>,
+    cabang_id: i64,
+    cabang: String,
+    offset: i64,
+    klien: String,
+    koneksi: Option<String>,
+    terakhir: Option<String>,
+    perlu_dicek: bool,
+}
+
+#[derive(Template)]
+#[template(path = "aset-detail.html")]
+struct HalamanDetail {
+    menu: &'static str,
+    sesi: Sesi,
+    a: Detail,
+    pantau: &'static str,
+    agent: Option<agent::Panel>,
+    /// (online?, waktu di zona cabang), 30 terakhir
+    riwayat: Vec<(bool, String)>,
+    aktivitas: Vec<aktivitas::Baris>,
+    pesan: Option<&'static str>,
+}
+
+impl HalamanDetail {
+    fn jenis(&self) -> &'static str {
+        label(&JENIS, &self.a.jenis)
+    }
+    fn status(&self) -> &'static str {
+        label(&STATUS, &self.a.status)
+    }
+    fn label_pantau(&self) -> &'static str {
+        label(&PANTAU, self.pantau)
+    }
+    fn zona(&self) -> &'static str {
+        zona(self.a.offset)
+    }
+    fn tanggal(&self, iso: &str) -> String {
+        tanggal(iso)
+    }
+    fn tanggal_jam(&self, iso: &str) -> String {
+        tanggal_jam(iso)
+    }
+    fn rupiah(&self, n: &i64) -> String {
+        format!("Rp{}", ribuan(*n))
+    }
+    fn hari(&self) -> String {
+        ringkas_hari(self.a.jadwal_hari)
+    }
+    fn hari_on(&self) -> Vec<Opsi> {
+        opsi_hari(self.a.jadwal_hari)
+    }
+    /// Jam mulai + 15 menit: sejak itu aset dianggap bermasalah jika tidak melapor.
+    fn mulai_efektif(&self) -> String {
+        let m = self.a.jadwal_mulai.as_deref().and_then(menit).unwrap_or(0) + 15;
+        format!("{:02}:{:02}", m / 60 % 24, m % 60)
+    }
+}
+
+type IsiDetail = (Option<agent::Panel>, Vec<(bool, String)>, Vec<aktivitas::Baris>);
+
+async fn muat_detail(db: &SqlitePool, sesi: &Sesi, id: i64, offset: i64) -> sqlx::Result<IsiDetail> {
+    let agent = agent::panel(db, id, offset).await?;
+    let riwayat = sqlx::query_as(
+        "SELECT status = 'online', strftime('%Y-%m-%dT%H:%M', waktu, ?2 || ' minutes')
+         FROM riwayat_status WHERE aset_id = ?1 ORDER BY waktu DESC, id DESC LIMIT 30",
+    )
+    .bind(id)
+    .bind(offset)
+    .fetch_all(db)
+    .await?;
+    let f = aktivitas::Filter { aset: Some(id.to_string()), ..Default::default() };
+    Ok((agent, riwayat, aktivitas::cari(db, sesi, &f, 10, 0, false).await?))
+}
+
+pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Query(q): Query<QueryTersimpan>) -> Response {
+    let Ok(id) = id_url(&id) else { return tak_ada() };
+    let hasil: sqlx::Result<Option<Detail>> = sqlx::query_as(
+        "SELECT a.id, a.klien_id, a.kode_aset, a.nama, a.jenis, a.status, a.merek, a.model, a.nomor_seri, a.pemakai,
+                a.tgl_beli, a.garansi_sampai, a.harga_beli, a.perlu_dilengkapi = 1 AS perlu_dilengkapi,
+                a.jadwal_hari, a.jadwal_mulai, a.jadwal_selesai, a.catatan,
+                c.id AS cabang_id, c.nama AS cabang, c.utc_offset_menit AS offset, k.nama AS klien,
+                g.status_koneksi AS koneksi, g.terakhir_melapor AS terakhir, coalesce(g.perlu_dicek, 0) = 1 AS perlu_dicek
+         FROM aset a
+         JOIN cabang c ON c.id = a.cabang_id
+         JOIN klien k ON k.id = a.klien_id
+         LEFT JOIN agent g ON g.aset_id = a.id AND g.aktif = 1
+         WHERE a.id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&db)
+    .await;
+    let a = match hasil {
+        Ok(Some(a)) if sesi.boleh_klien(a.klien_id) => a,
+        Ok(_) => return tak_ada(), // EC-13
+        Err(e) => return gagal_server(e),
+    };
+    let lokal = waktu_lokal(sekarang(), a.offset);
+    let pantau = status_pantau(a.koneksi.as_deref(), a.jadwal_hari, a.jadwal_mulai.as_deref(), a.jadwal_selesai.as_deref(), lokal);
+    let (agent, riwayat, aktivitas) = match muat_detail(&db, &sesi, id, a.offset).await {
+        Ok(x) => x,
+        Err(e) => return gagal_server(e),
+    };
+    let pesan = q.tersimpan.as_deref().map(|t| match t {
+        "aktivitas" => "Aktivitas dicatat",
+        "cabut" => "Token agent dicabut",
+        _ => "Aset disimpan",
+    });
+    halaman(StatusCode::OK, HalamanDetail { menu: "aset", sesi, a, pantau, agent, riwayat, aktivitas, pesan })
+}
+
+#[cfg(test)]
+pub mod tes {
+    use super::*;
+    use crate::klien::{DataCabang, DataKlien, simpan_cabang, simpan_klien};
+
+    pub struct Uji {
+        pub db: SqlitePool,
+        pub admin: Sesi,
+        pub medan: i64,
+        pub binjai: i64,
+        pub denpasar: i64,
+    }
+
+    /// Klien A (id 1): Medan, Binjai. Klien B (id 2): Denpasar.
+    pub async fn siapkan() -> Uji {
+        isi(crate::buka_db("sqlite::memory:").await.unwrap()).await
+    }
+
+    pub async fn isi(db: SqlitePool) -> Uji {
+        sqlx::query("INSERT INTO pengguna (id, username, nama, password_hash, peran) VALUES (1, 'admin', 'Admin', 'x', 'superadmin')")
+            .execute(&db)
+            .await
+            .unwrap();
+        let admin = Sesi {
+            id_hash: String::new(),
+            pengguna_id: 1,
+            username: "admin".into(),
+            nama: "Admin".into(),
+            peran: "superadmin".into(),
+            csrf: String::new(),
+            ip: None,
+            klien_boleh: None,
+        };
+        let klien = |nama: &str| DataKlien { nama: nama.into(), catatan: String::new(), aktif: true };
+        let cabang = |nama: &str| DataCabang { nama: nama.into(), alamat: String::new(), offset: 420, aktif: true };
+        let a = simpan_klien(&db, &admin, None, &klien("Klien A")).await.unwrap();
+        let b = simpan_klien(&db, &admin, None, &klien("Klien B")).await.unwrap();
+        let medan = simpan_cabang(&db, &admin, a, None, &cabang("Medan")).await.unwrap();
+        let binjai = simpan_cabang(&db, &admin, a, None, &cabang("Binjai")).await.unwrap();
+        let denpasar = simpan_cabang(&db, &admin, b, None, &cabang("Denpasar")).await.unwrap();
+        Uji { db, admin, medan, binjai, denpasar }
+    }
+
+    pub async fn pengguna_it(u: &Uji, id: i64, username: &str, klien: Option<i64>) -> Sesi {
+        sqlx::query("INSERT INTO pengguna (id, username, nama, password_hash, peran) VALUES (?1, ?2, ?2, 'x', 'it')")
+            .bind(id)
+            .bind(username)
+            .execute(&u.db)
+            .await
+            .unwrap();
+        Sesi { peran: "it".into(), pengguna_id: id, username: username.into(), klien_boleh: klien.map(|k| vec![k]), ..u.admin.clone() }
+    }
+
+    pub fn data(nama: &str, cabang_id: i64) -> Data {
+        Data { nama: nama.into(), jenis: "laptop".into(), status: "aktif".into(), cabang_id, ..Default::default() }
+    }
+
+    fn isian_gagal(r: Result<i64, Gagal>) -> (&'static str, &'static str) {
+        match r {
+            Err(Gagal::Isian(k, p)) => (k, p),
+            Err(e) => panic!("{e:?}"),
+            Ok(_) => panic!("harusnya ditolak"),
+        }
+    }
+
+    #[test]
+    fn harga_beli() {
+        // AC-04.8, BR-18
+        assert_eq!(baca_rupiah("12.500.000"), Ok(Some(12_500_000)));
+        assert_eq!(baca_rupiah("Rp 7.250.000,00"), Ok(Some(7_250_000)));
+        assert_eq!(baca_rupiah("rp7250000,0"), Ok(Some(7_250_000)));
+        assert_eq!(baca_rupiah(" "), Ok(None));
+        assert_eq!(baca_rupiah("0"), Ok(Some(0)));
+        assert_eq!(baca_rupiah("-5000"), Err("Harga beli tidak boleh negatif"));
+        assert_eq!(baca_rupiah("1.250,50"), Err("Harga beli harus bilangan bulat Rupiah"));
+        assert_eq!(baca_rupiah("1.5"), Err("Harga beli harus bilangan bulat Rupiah"));
+        assert_eq!(baca_rupiah("1250.000"), Err("Harga beli harus bilangan bulat Rupiah"));
+        assert_eq!(baca_rupiah("12,5"), Err("Harga beli harus bilangan bulat Rupiah"));
+        assert_eq!(baca_rupiah("10.000.000.000"), Ok(Some(10_000_000_000)));
+        assert_eq!(baca_rupiah("10.000.000.001"), Err("Harga beli maksimal Rp10.000.000.000"));
+        assert_eq!(ribuan(12_500_000), "12.500.000");
+        assert_eq!(ribuan(500), "500");
+        assert_eq!(tanggal("2024-03-12"), "12 Mar 2024");
+    }
+
+    #[test]
+    fn jadwal_pantau() {
+        const SEN_SAB: i64 = 63;
+        let jam = |h: i32, m: i32| h * 60 + m;
+        let st = |hari: i64, mulai: &str, selesai: &str, lokal: (u32, i32)| status_pantau(Some("offline"), hari, Some(mulai), Some(selesai), lokal);
+        // AC-07.1, 07.2: Senin 09:30 merah, 17:00 abu-abu
+        assert_eq!(st(SEN_SAB, "08:00", "16:00", (0, jam(9, 30))), "bermasalah");
+        assert_eq!(st(SEN_SAB, "08:00", "16:00", (0, jam(17, 0))), "tidak-melapor");
+        // AC-07.3: 08:10 belum, 08:16 sudah
+        assert_eq!(st(SEN_SAB, "08:00", "16:00", (0, jam(8, 10))), "tidak-melapor");
+        assert_eq!(st(SEN_SAB, "08:00", "16:00", (0, jam(8, 16))), "bermasalah");
+        // AC-07.4: Senin 06:00–02:00 → Selasa 01:30 merah, 02:30 abu-abu
+        assert_eq!(st(1, "06:00", "02:00", (1, jam(1, 30))), "bermasalah");
+        assert_eq!(st(1, "06:00", "02:00", (1, jam(2, 30))), "tidak-melapor");
+        // Minggu tidak dicentang
+        assert_eq!(st(SEN_SAB, "08:00", "16:00", (6, jam(9, 0))), "tidak-melapor");
+        // mulai 23:50 → efektif 00:05 hari berikutnya
+        assert_eq!(st(1, "23:50", "02:00", (0, jam(23, 55))), "tidak-melapor");
+        assert_eq!(st(1, "23:50", "02:00", (1, jam(0, 10))), "bermasalah");
+        assert_eq!(status_pantau(None, SEN_SAB, Some("08:00"), Some("16:00"), (0, jam(9, 0))), "tidak-dipantau");
+        assert_eq!(status_pantau(Some("online"), 0, None, None, (0, 0)), "online");
+        assert_eq!(status_pantau(Some("offline"), 0, None, None, (0, 0)), "tidak-melapor");
+        // AC-07.5: Senin 07:30 WIB = 08:30 WITA. 5 Jan 1970 hari Senin.
+        let senin_0030_utc = 4 * 86_400 + 30 * 60;
+        assert_eq!(waktu_lokal(senin_0030_utc, 480), (0, jam(8, 30)));
+        assert_eq!(waktu_lokal(senin_0030_utc, 420), (0, jam(7, 30)));
+        assert_eq!(st(1, "08:00", "16:00", waktu_lokal(senin_0030_utc, 480)), "bermasalah");
+        assert_eq!(st(1, "08:00", "16:00", waktu_lokal(senin_0030_utc, 420)), "tidak-melapor");
+        assert_eq!(ringkas_hari(SEN_SAB), "Sen–Sab");
+        assert_eq!(ringkas_hari(1 | 4 | 16), "Sen, Rab, Jum");
+        assert_eq!(ringkas_hari(1 | 2 | 64), "Sen, Sel, Min");
+        assert_eq!(ringkas_hari(127), "Setiap hari");
+    }
+
+    #[tokio::test]
+    async fn nomor_seri_unik_per_klien() {
+        let u = siapkan().await;
+        let fin = Data { nomor_seri: "5CG1234XYZ".into(), ..data("LAPTOP-FIN-03", u.medan) };
+        let fin = simpan(&u.db, &u.admin, None, &fin).await.unwrap();
+        // AC-04.1: "5cg1234xyz " di klien yang sama (cabang lain) ditolak
+        let f = Data::dari_isian(&vec![
+            ("nama".into(), "LAPTOP-LAIN".into()),
+            ("jenis".into(), "laptop".into()),
+            ("status".into(), "aktif".into()),
+            ("cabang_id".into(), u.binjai.to_string()),
+            ("nomor_seri".into(), "5cg1234xyz ".into()),
+        ]);
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &f).await), ("nomor_seri", SERI_KEMBAR));
+        assert_eq!(seri_kembar(&u.db, u.binjai, &f.nomor_seri, None).await.unwrap(), Some((fin, "LAPTOP-FIN-03".into())));
+        // di klien B boleh
+        simpan(&u.db, &u.admin, None, &Data { cabang_id: u.denpasar, ..f }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn isian_aset() {
+        let u = siapkan().await;
+        let dengan = |f: fn(&mut Data)| {
+            let mut d = data("PC-01", u.medan);
+            f(&mut d);
+            d
+        };
+        // AC-04.2
+        let d = dengan(|d| (d.hari, d.mulai, d.selesai) = (63, "08:00".into(), "16:00".into()));
+        simpan(&u.db, &u.admin, None, &d).await.unwrap();
+        let d = dengan(|d| (d.hari, d.mulai, d.selesai) = (63, "08:00".into(), "08:00".into()));
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &d).await).1, "Jam mulai dan jam selesai tidak boleh sama");
+        let d = dengan(|d| d.hari = 1);
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &d).await).1, "Isi jam mulai dan jam selesai");
+        // tanpa hari → jam diabaikan
+        let id = simpan(&u.db, &u.admin, None, &dengan(|d| d.mulai = "08:00".into())).await.unwrap();
+        let jam: Option<String> = sqlx::query_scalar("SELECT jadwal_mulai FROM aset WHERE id = ?").bind(id).fetch_one(&u.db).await.unwrap();
+        assert_eq!(jam, None);
+        // tanggal
+        let d = dengan(|d| d.tgl_beli = "2024-02-30".into());
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &d).await).0, "tgl_beli");
+        let d = dengan(|d| d.tgl_beli = "2999-01-01".into());
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &d).await).1, "Tanggal beli tidak boleh lewat dari hari ini");
+        let d = dengan(|d| (d.tgl_beli, d.garansi_sampai) = ("2024-03-12".into(), "2024-03-11".into()));
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &d).await).0, "garansi_sampai");
+        // harga tersimpan sebagai INTEGER
+        let id = simpan(&u.db, &u.admin, None, &dengan(|d| d.harga = "12.500.000".into())).await.unwrap();
+        let harga: i64 = sqlx::query_scalar("SELECT harga_beli FROM aset WHERE id = ?").bind(id).fetch_one(&u.db).await.unwrap();
+        assert_eq!(harga, 12_500_000);
+        let d = dengan(|d| d.jenis = "kulkas".into());
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &d).await).0, "jenis");
+    }
+
+    #[tokio::test]
+    async fn ubah_bersamaan_dan_pindah_cabang() {
+        let u = siapkan().await;
+        let id = simpan(&u.db, &u.admin, None, &data("LAPTOP-FIN-03", u.medan)).await.unwrap();
+        // AC-04.6: IT1 dan IT2 membuka versi 1, IT1 menyimpan duluan
+        let it1 = Data { pemakai: "Rina".into(), versi: 1, ..data("LAPTOP-FIN-03", u.medan) };
+        let it2 = Data { pemakai: "Dewi".into(), versi: 1, ..data("LAPTOP-FIN-03", u.medan) };
+        simpan(&u.db, &u.admin, Some(id), &it1).await.unwrap();
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, Some(id), &it2).await), ("umum", DIUBAH_ORANG_LAIN));
+        let pemakai: String = sqlx::query_scalar("SELECT pemakai FROM aset WHERE id = ?").bind(id).fetch_one(&u.db).await.unwrap();
+        assert_eq!(pemakai, "Rina");
+        // BR-16 / EC-15: pindah ke cabang klien yang sama boleh, ke klien lain ditolak
+        let pindah = Data { cabang_id: u.binjai, pemakai: "Rina".into(), versi: 2, ..data("LAPTOP-FIN-03", u.medan) };
+        simpan(&u.db, &u.admin, Some(id), &pindah).await.unwrap();
+        let ke_b = Data { cabang_id: u.denpasar, versi: 3, ..pindah };
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, Some(id), &ke_b).await).0, "cabang_id");
+        let detail: String = sqlx::query_scalar("SELECT detail FROM audit_log WHERE aksi = 'aset.ubah' ORDER BY id DESC LIMIT 1")
+            .fetch_one(&u.db)
+            .await
+            .unwrap();
+        assert_eq!(detail, format!(r#"{{"cabang_id":[{},{}]}}"#, u.medan, u.binjai));
+    }
+
+    #[tokio::test]
+    async fn pensiun_mencabut_token() {
+        let u = siapkan().await;
+        let id = simpan(&u.db, &u.admin, None, &data("PC-01", u.medan)).await.unwrap();
+        sqlx::query("INSERT INTO agent (aset_id, token_hash, aktif, hostname, os, versi_agent) VALUES (?, 'x', 1, 'PC-01', 'Windows 11', '1.0.0')")
+            .bind(id)
+            .execute(&u.db)
+            .await
+            .unwrap();
+        // AC-04.7
+        simpan(&u.db, &u.admin, Some(id), &Data { status: "dipensiunkan".into(), versi: 1, ..data("PC-01", u.medan) }).await.unwrap();
+        let aktif: i64 = sqlx::query_scalar("SELECT count(*) FROM agent WHERE aktif = 1").fetch_one(&u.db).await.unwrap();
+        assert_eq!(aktif, 0);
+        let detail: String =
+            sqlx::query_scalar("SELECT detail FROM audit_log WHERE aksi = 'aset.ubah'").fetch_one(&u.db).await.unwrap();
+        assert!(detail.contains(r#""token_agent":"dicabut""#), "{detail}");
+    }
+
+    #[tokio::test]
+    async fn hapus_hanya_tanpa_aktivitas() {
+        let u = siapkan().await;
+        let kosong = simpan(&u.db, &u.admin, None, &data("PC-01", u.medan)).await.unwrap();
+        let sibuk = simpan(&u.db, &u.admin, None, &data("PC-02", u.medan)).await.unwrap();
+        for _ in 0..2 {
+            sqlx::query(
+                "INSERT INTO aktivitas (cabang_id, aset_id, jenis, tgl_kerja, keterangan, dibuat_oleh)
+                 VALUES (?, ?, 'perbaikan', '2026-12-01', 'Ganti keyboard', 1)",
+            )
+            .bind(u.medan)
+            .bind(sibuk)
+            .execute(&u.db)
+            .await
+            .unwrap();
+        }
+        // AC-04.3
+        hapus_aset(&u.db, &u.admin, kosong).await.unwrap();
+        assert!(matches!(
+            hapus_aset(&u.db, &u.admin, sibuk).await,
+            Err(Gagal::Isian("umum", "Aset punya riwayat aktivitas. Pensiunkan saja."))
+        ));
+        let sisa: Vec<i64> = sqlx::query_scalar("SELECT id FROM aset").fetch_all(&u.db).await.unwrap();
+        assert_eq!(sisa, vec![sibuk]);
+        assert!(matches!(hapus_aset(&u.db, &u.admin, kosong).await, Err(Gagal::TidakAda)));
+    }
+
+    #[tokio::test]
+    async fn kode_aset_tidak_dipakai_ulang() {
+        let u = siapkan().await;
+        let lama = simpan(&u.db, &u.admin, None, &data("PC-01", u.medan)).await.unwrap();
+        hapus_aset(&u.db, &u.admin, lama).await.unwrap();
+        // label AST-000001 bisa sudah tertempel di perangkat, dan log audit masih menyebutnya
+        let baru = simpan(&u.db, &u.admin, None, &data("PC-02", u.medan)).await.unwrap();
+        let kode: String = sqlx::query_scalar("SELECT kode_aset FROM aset WHERE id = ?").bind(baru).fetch_one(&u.db).await.unwrap();
+        assert_eq!(kode, "AST-000002");
+    }
+
+    #[tokio::test]
+    async fn it_dibatasi_klien() {
+        let u = siapkan().await;
+        let klien_a: i64 = sqlx::query_scalar("SELECT klien_id FROM cabang WHERE id = ?").bind(u.medan).fetch_one(&u.db).await.unwrap();
+        let sari = Sesi { peran: "it".into(), pengguna_id: 1, klien_boleh: Some(vec![klien_a]), ..u.admin.clone() };
+        let di_b = simpan(&u.db, &u.admin, None, &data("SRV-DPS-01", u.denpasar)).await.unwrap();
+        simpan(&u.db, &sari, None, &data("PC-MDN-01", u.medan)).await.unwrap();
+        // tambah di cabang klien lain → seperti cabang tidak ada; ubah aset klien lain → 404
+        assert_eq!(isian_gagal(simpan(&u.db, &sari, None, &data("X", u.denpasar)).await), ("cabang_id", "Pilih cabang"));
+        let ubah = Data { versi: 1, ..data("X", u.denpasar) };
+        assert!(matches!(simpan(&u.db, &sari, Some(di_b), &ubah).await, Err(Gagal::TidakAda)));
+        // daftar hanya aset klien A
+        let semua = cari(&u.db, &sari, &Filter::default()).await.unwrap();
+        assert_eq!(semua.iter().map(|b| b.nama.as_str()).collect::<Vec<_>>(), ["PC-MDN-01"]);
+        let fin = cari(&u.db, &u.admin, &Filter { q: Some("dps".into()), ..Default::default() }).await.unwrap();
+        assert_eq!(fin.len(), 1);
+        let pantau = cari(&u.db, &u.admin, &Filter { pantau: Some("online".into()), ..Default::default() }).await.unwrap();
+        assert!(pantau.is_empty());
+    }
+}

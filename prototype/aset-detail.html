@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LAPTOP-FIN-03 · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="proto.js"></script>
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="index.html">PantauIT</a>
+  <ul>
+    <li><a href="index.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="aset.html" aria-current="page"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="aktivitas.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="klien.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="pengguna.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="audit.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="backup.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#database"/></svg>Backup</a></li>
+    <li class="nav-more"><a href="lainnya.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="akun.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form action="login.html"><button><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+  <header class="pagehead">
+    <a class="back" href="aset.html" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#back"/></svg></a>
+    <h1>LAPTOP-FIN-03</h1>
+    <div class="pagehead-act"><a class="btn" href="aset-form.html">Ubah</a></div>
+  </header>
+  <div class="content">
+    <div class="flash" data-status="ok" role="status">
+      <p>Aset disimpan</p>
+      <button type="button" class="flash-close" data-close aria-label="Tutup pesan"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#x"/></svg></button>
+    </div>
+
+    <div class="detail">
+      <section class="panel" id="p-status" aria-label="Status">
+        <div class="panel-body status-line">
+          <span class="led" data-status="online">Online, melapor <time data-time="2026-12-18T02:59:10Z">50 detik lalu</time></span>
+          <span class="row-name"><span class="badge" data-status="perlu-dicek">Perlu dicek</span><span class="mono small muted">AST-000123</span></span>
+        </div>
+      </section>
+
+      <div class="detail-col">
+        <section class="panel" id="p-data" aria-labelledby="h-data">
+          <div class="panel-head"><h2 id="h-data">Data aset</h2></div>
+          <dl class="panel-body kv">
+            <dt>Jenis</dt><dd>Laptop</dd>
+            <dt>Klien</dt><dd>Klien A</dd>
+            <dt>Cabang</dt><dd><a href="cabang.html">Medan</a></dd>
+            <dt>Pemakai</dt><dd>Rina (Keuangan)</dd>
+            <dt>Merek dan model</dt><dd>HP ProBook 440 G9</dd>
+            <dt>Nomor seri</dt><dd class="mono">5CG1234XYZ</dd>
+            <dt>Tanggal beli</dt><dd>12 Mar 2024</dd>
+            <dt>Garansi sampai</dt><dd>12 Mar 2027</dd>
+            <dt>Harga beli</dt><dd class="num">Rp12.500.000</dd>
+            <dt>Status</dt><dd>Aktif</dd>
+            <dt>Catatan</dt><dd>Charger diganti Agu 2025.</dd>
+          </dl>
+        </section>
+        <section class="panel" id="p-jadwal" aria-labelledby="h-jadwal">
+          <div class="panel-head"><h2 id="h-jadwal">Jadwal pantau</h2></div>
+          <div class="panel-body">
+            <ul class="days-view" aria-hidden="true"><li class="on">Sen</li><li class="on">Sel</li><li class="on">Rab</li><li class="on">Kam</li><li class="on">Jum</li><li class="on">Sab</li><li>Min</li></ul>
+            <p>Sen–Sab, 08:00–16:00 WIB</p>
+            <p class="small muted">Dianggap bermasalah jika tidak melapor mulai 08:15.</p>
+          </div>
+        </section>
+      </div>
+
+      <div class="detail-col">
+        <section class="panel" id="p-kondisi" aria-labelledby="h-kondisi">
+          <div class="panel-head"><h2 id="h-kondisi">Kondisi PC</h2><span class="small muted">dari laporan <time data-time="2026-12-18T02:59:10Z">50 detik lalu</time></span></div>
+          <dl class="panel-body kv">
+            <dt>CPU</dt><dd class="meter"><span class="num">37%</span><span class="bar" style="--p:37%"></span></dd>
+            <dt>RAM</dt><dd class="meter"><span class="num">81% dari 16 GB</span><span class="bar" style="--p:81%"></span></dd>
+            <dt>Drive C:</dt><dd class="meter"><span class="num warn">Sisa 8% dari 476 GB</span><span class="bar" data-status="warn" style="--p:92%"></span></dd>
+            <dt>Disk SSD</dt><dd><span class="mono small">SAMSUNG MZVL2512HCJQ</span><br>Sehat, 41°C, aus 12%</dd>
+          </dl>
+        </section>
+        <section class="panel" id="p-agent" aria-labelledby="h-agent">
+          <div class="panel-head"><h2 id="h-agent">Agent</h2><button class="btn-text" form="f-cabut" data-confirm="#dlg-cabut">Cabut token</button></div>
+          <dl class="panel-body kv">
+            <dt>Hostname</dt><dd class="mono">LAPTOP-FIN-03</dd>
+            <dt>IP lokal</dt><dd class="mono">192.168.1.23</dd>
+            <dt>IP publik</dt><dd class="mono">103.47.132.18</dd>
+            <dt>Windows</dt><dd>11 Pro 23H2</dd>
+            <dt>Uptime</dt><dd>3 hari 4 jam</dd>
+            <dt>Versi agent</dt><dd class="mono">1.0.0</dd>
+            <dt>Didaftarkan</dt><dd>2 Des 2026, 14:20 WIB</dd>
+          </dl>
+        </section>
+        <section class="panel" id="p-riwayat" aria-labelledby="h-riwayat">
+          <div class="panel-head"><h2 id="h-riwayat">Riwayat status</h2><span class="small muted">30 terakhir</span></div>
+          <ul class="rows">
+            <li class="row"><span class="row-name"><span class="led" data-status="online">Mulai melapor</span></span><span class="row-end">18 Des, 07:52 WIB</span></li>
+            <li class="row"><span class="row-name"><span class="led" data-status="tidak-melapor">Berhenti melapor</span></span><span class="row-end">17 Des, 16:05 WIB</span></li>
+            <li class="row"><span class="row-name"><span class="led" data-status="online">Mulai melapor</span></span><span class="row-end">17 Des, 07:48 WIB</span></li>
+            <li class="row"><span class="row-name"><span class="led" data-status="tidak-melapor">Berhenti melapor</span></span><span class="row-end">16 Des, 16:10 WIB</span></li>
+            <li class="row"><span class="row-name"><span class="led" data-status="online">Mulai melapor</span></span><span class="row-end">16 Des, 08:31 WIB</span></li>
+          </ul>
+        </section>
+      </div>
+
+      <section class="panel" id="p-akt" aria-labelledby="h-akt">
+        <div class="panel-head"><h2 id="h-akt">Aktivitas</h2><a class="btn btn-primary" href="aktivitas-form.html">Catat aktivitas</a></div>
+        <ul class="rows">
+          <li class="row"><span class="row-name"><a class="row-link" href="aktivitas.html">Ganti keyboard, tombol Enter macet</a></span><span class="row-end">3 Des 2026</span><span class="row-meta"><span>Perbaikan</span><span>sari</span></span></li>
+          <li class="row"><span class="row-name"><a class="row-link" href="aktivitas.html">Instal agent PantauIT</a></span><span class="row-end">2 Des 2026</span><span class="row-meta"><span>Instalasi</span><span>budi</span></span></li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</main>
+
+<form id="f-cabut" action="aset-detail.html"><input type="hidden" name="csrf" value="contoh"></form>
+<dialog id="dlg-cabut" aria-labelledby="dlg-cabut-h">
+  <h2 id="dlg-cabut-h">Cabut token agent LAPTOP-FIN-03?</h2>
+  <p>Server berhenti menerima laporan dari komputer ini. Agent harus didaftarkan ulang supaya terpantau lagi.</p>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Cabut token</button>
+  </div>
+</dialog>
+</body>
+</html>

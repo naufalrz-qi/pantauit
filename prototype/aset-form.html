@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ubah aset · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="proto.js"></script>
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="index.html">PantauIT</a>
+  <ul>
+    <li><a href="index.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="aset.html" aria-current="page"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="aktivitas.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="klien.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="pengguna.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="audit.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="backup.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#database"/></svg>Backup</a></li>
+    <li class="nav-more"><a href="lainnya.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="akun.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form action="login.html"><button><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+  <header class="pagehead">
+    <a class="back" href="aset-detail.html" aria-label="Kembali ke detail aset"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#back"/></svg></a>
+    <h1>Ubah LAPTOP-FIN-03</h1>
+  </header>
+  <div class="content">
+    <form class="form" action="aset-detail.html" data-once>
+      <input type="hidden" name="csrf" value="contoh">
+      <input type="hidden" name="versi" value="7">
+
+      <section class="panel" aria-labelledby="g-identitas">
+        <div class="panel-head"><h2 id="g-identitas">Identitas</h2></div>
+        <div class="panel-body fields">
+          <div class="field"><label for="nama">Nama</label><input id="nama" name="nama" required maxlength="100" value="LAPTOP-FIN-03"></div>
+          <div class="grid-2">
+            <div class="field"><label for="jenis">Jenis</label>
+              <select id="jenis" name="jenis"><option>PC</option><option selected>Laptop</option><option>Server</option><option>Printer</option><option>Router</option><option>CCTV</option><option>HP</option><option>Lainnya</option></select></div>
+            <div class="field"><label for="status">Status</label>
+              <select id="status" name="status" aria-describedby="status-hint"><option selected>Aktif</option><option>Rusak</option><option>Dipensiunkan</option></select>
+              <p class="hint" id="status-hint">Dipensiunkan otomatis mencabut token agent.</p></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label for="merek">Merek <span class="opt">(opsional)</span></label><input id="merek" name="merek" maxlength="50" value="HP"></div>
+            <div class="field"><label for="model">Model <span class="opt">(opsional)</span></label><input id="model" name="model" maxlength="100" value="ProBook 440 G9"></div>
+          </div>
+          <div class="field"><label for="seri">Nomor seri <span class="opt">(opsional)</span></label><input class="mono" id="seri" name="nomor_seri" value="5CG1234XYZ" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="g-lokasi">
+        <div class="panel-head"><h2 id="g-lokasi">Lokasi dan pemakai</h2></div>
+        <div class="panel-body fields">
+          <div class="field"><span class="label">Klien</span><p>Klien A</p></div>
+          <div class="field"><label for="cabang">Cabang</label>
+            <select id="cabang" name="cabang_id" aria-describedby="cabang-hint"><option>Binjai</option><option>Kisaran</option><option>Lubuk Pakam</option><option selected>Medan</option><option>Pematangsiantar</option><option>Rantauprapat</option><option>Stabat</option><option>Tebing Tinggi</option></select>
+            <p class="hint" id="cabang-hint">Aset hanya bisa dipindah ke cabang lain di klien yang sama.</p></div>
+          <div class="field"><label for="pemakai">Pemakai <span class="opt">(opsional)</span></label><input id="pemakai" name="pemakai" maxlength="100" value="Rina (Keuangan)" aria-describedby="pemakai-hint"><p class="hint" id="pemakai-hint">Nama orang atau bagian.</p></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="g-beli">
+        <div class="panel-head"><h2 id="g-beli">Pembelian</h2></div>
+        <div class="panel-body fields">
+          <div class="grid-2">
+            <div class="field"><label for="tgl-beli">Tanggal beli <span class="opt">(opsional)</span></label><input type="date" id="tgl-beli" name="tgl_beli" value="2024-03-12" max="2026-12-18"></div>
+            <div class="field"><label for="garansi">Garansi sampai <span class="opt">(opsional)</span></label><input type="date" id="garansi" name="garansi_sampai" value="2027-03-12"></div>
+          </div>
+          <div class="field"><label for="harga">Harga beli <span class="opt">(opsional)</span></label>
+            <div class="affix"><span>Rp</span><input id="harga" name="harga_beli" inputmode="numeric" value="12.500.000" data-rupiah></div></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="g-jadwal">
+        <div class="panel-head"><h2 id="g-jadwal">Jadwal pantau</h2></div>
+        <div class="panel-body fields" data-jadwal="WIB">
+          <fieldset>
+            <legend class="label">Hari</legend>
+            <div class="chips chips-days">
+              <label class="chip"><input type="checkbox" name="hari" value="1" checked><span>Sen</span></label>
+              <label class="chip"><input type="checkbox" name="hari" value="2" checked><span>Sel</span></label>
+              <label class="chip"><input type="checkbox" name="hari" value="4" checked><span>Rab</span></label>
+              <label class="chip"><input type="checkbox" name="hari" value="8" checked><span>Kam</span></label>
+              <label class="chip"><input type="checkbox" name="hari" value="16" checked><span>Jum</span></label>
+              <label class="chip"><input type="checkbox" name="hari" value="32" checked><span>Sab</span></label>
+              <label class="chip"><input type="checkbox" name="hari" value="64"><span>Min</span></label>
+            </div>
+          </fieldset>
+          <div class="grid-2">
+            <div class="field"><label for="mulai">Jam mulai</label><input type="time" id="mulai" name="jadwal_mulai" value="08:00"></div>
+            <div class="field"><label for="selesai">Jam selesai</label><input type="time" id="selesai" name="jadwal_selesai" value="16:00"></div>
+          </div>
+          <div>
+            <output data-jadwal-out>Dipantau Sen–Sab, 08:00–16:00 WIB.</output>
+            <p class="hint">Aset dianggap bermasalah jika tidak melapor mulai 15 menit setelah jam mulai. Kosongkan semua hari jika aset tidak punya jadwal tetap.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="g-catatan">
+        <div class="panel-head"><h2 id="g-catatan">Catatan</h2></div>
+        <div class="panel-body field">
+          <label class="sr" for="catatan">Catatan</label>
+          <textarea id="catatan" name="catatan" maxlength="1000" rows="3">Charger diganti Agu 2025.</textarea>
+        </div>
+      </section>
+
+      <div class="savebar">
+        <a class="btn" href="aset-detail.html">Batal</a>
+        <button class="btn btn-primary">Simpan aset</button>
+      </div>
+    </form>
+
+    <section class="panel form" aria-labelledby="g-hapus">
+      <div class="panel-body">
+        <h2 id="g-hapus">Hapus aset</h2>
+        <p class="small muted">Aset ini punya 2 aktivitas, jadi tidak bisa dihapus. Pensiunkan saja lewat Status di atas.</p>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

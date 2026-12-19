@@ -1,0 +1,45 @@
+{% extends "dasar.html" %}
+{% block judul %}Log audit{% endblock %}
+{% block isi %}
+  <header class="pagehead"><h1>Log audit</h1></header>
+  <div class="content">
+    <section class="panel" aria-label="Log audit">
+      <form class="panel-body toolbar" action="/audit">
+        <details class="filters">
+          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#filter"/></svg>Filter{% if jumlah_filter > 0 %} ({{ jumlah_filter }}){% endif %}</summary>
+          <div class="filters-body">
+            <div class="grid-2">
+              <div class="field"><label for="f-pengguna">Pengguna</label>
+                <select id="f-pengguna" name="pengguna"><option value="">Semua</option>
+                  {% for p in pengguna %}<option value="{{ p.0 }}"{% if p.2 %} selected{% endif %}>{{ p.1 }}</option>{% endfor %}
+                  <option value="sistem"{% if sistem %} selected{% endif %}>Sistem dan agent</option>
+                </select></div>
+              <div class="field"><label for="f-aksi">Aksi</label>
+                <select id="f-aksi" name="aksi"><option value="">Semua aksi</option>
+                  {% for o in aksi %}<option value="{{ o.kode }}"{% if o.on %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+                </select></div>
+              <div class="field"><label for="f-dari">Dari tanggal</label><input type="date" id="f-dari" name="dari" value="{{ dari_tgl }}"></div>
+              <div class="field"><label for="f-sampai">Sampai tanggal</label><input type="date" id="f-sampai" name="sampai" value="{{ sampai_tgl }}"></div>
+            </div>
+            <div class="filters-act"><button class="btn">Terapkan filter</button><a class="btn-text" href="/audit">Hapus filter</a></div>
+          </div>
+        </details>
+      </form>
+      {% if baris.is_empty() %}
+      <p class="panel-body">Tidak ada catatan yang cocok. <a href="/audit">Hapus filter</a></p>
+      {% else %}
+      <ul class="rows rows-cols rows-audit">
+        <li class="row row-head" aria-hidden="true"><span class="row-name">Aksi</span><span class="row-meta"><span>Pengguna</span><span>Perubahan</span><span>IP</span></span><span class="row-end">Waktu (WIB)</span></li>
+        {% for b in baris %}
+        <li class="row"><span class="row-name"><span>{{ b.aksi() }}</span></span><span class="row-meta"><span>{{ b.siapa() }}</span>{% if let Some(p) = b.perubahan() %}<span title="{{ p }}">{{ p }}</span>{% else %}<span class="muted">–</span>{% endif %}{% if let Some(i) = b.ip %}<span class="mono">{{ i }}</span>{% else %}<span class="muted">–</span>{% endif %}</span><span class="row-end">{{ b.waktu() }}</span></li>
+        {% endfor %}
+      </ul>
+      <nav class="pager" aria-label="Halaman">
+        <span class="small muted">{{ dari + 1 }}–{{ sampai }} dari {{ total }}</span>
+        {% if hal > 1 %}<a class="btn" href="/audit?{{ query }}hal={{ hal - 1 }}">Sebelumnya</a>{% else %}<a class="btn" aria-disabled="true">Sebelumnya</a>{% endif %}
+        {% if sampai < total %}<a class="btn" href="/audit?{{ query }}hal={{ hal + 1 }}">Berikutnya</a>{% else %}<a class="btn" aria-disabled="true">Berikutnya</a>{% endif %}
+      </nav>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

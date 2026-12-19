@@ -1,0 +1,164 @@
+{% extends "dasar.html" %}
+{% block judul %}{% if id.is_some() %}Ubah aset{% else %}Tambah aset{% endif %}{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    {% if let Some(id) = id %}
+    <a class="back" href="/aset/{{ id }}" aria-label="Kembali ke detail aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <h1>Ubah {{ d.nama }}</h1>
+    {% else %}
+    <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <h1>Tambah aset</h1>
+    {% endif %}
+  </header>
+  <div class="content">
+    <form class="form" method="post" data-once>
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      <input type="hidden" name="versi" value="{{ d.versi }}">
+      {% if err_kolom == "umum" %}
+      <div class="flash" data-status="bad" role="alert"><p>{{ err_pesan }}</p></div>
+      {% endif %}
+
+      <section class="panel" aria-labelledby="g-identitas">
+        <div class="panel-head"><h2 id="g-identitas">Identitas</h2></div>
+        <div class="panel-body fields">
+          <div class="field">
+            <label for="nama">Nama</label>
+            <input id="nama" name="nama" required maxlength="100" value="{{ d.nama }}" autocomplete="off"{% if err_kolom == "nama" %} aria-invalid="true" aria-describedby="nama-err" autofocus{% endif %}>
+            {% if err_kolom == "nama" %}<p class="err" id="nama-err">{{ err_pesan }}</p>{% endif %}
+          </div>
+          <div class="grid-2">
+            <div class="field"><label for="jenis">Jenis</label>
+              <select id="jenis" name="jenis"{% if err_kolom == "jenis" %} aria-invalid="true" aria-describedby="jenis-err"{% endif %}>
+                {% for o in jenis %}<option value="{{ o.kode }}"{% if o.on %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+              </select>
+              {% if err_kolom == "jenis" %}<p class="err" id="jenis-err">{{ err_pesan }}</p>{% endif %}
+            </div>
+            <div class="field"><label for="status">Status</label>
+              <select id="status" name="status" aria-describedby="status-hint">
+                {% for o in status %}<option value="{{ o.kode }}"{% if o.on %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+              </select>
+              <p class="hint" id="status-hint">Dipensiunkan otomatis mencabut token agent.</p>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label for="merek">Merek <span class="opt">(opsional)</span></label>
+              <input id="merek" name="merek" maxlength="50" value="{{ d.merek }}"{% if err_kolom == "merek" %} aria-invalid="true" aria-describedby="merek-err"{% endif %}>
+              {% if err_kolom == "merek" %}<p class="err" id="merek-err">{{ err_pesan }}</p>{% endif %}</div>
+            <div class="field"><label for="model">Model <span class="opt">(opsional)</span></label>
+              <input id="model" name="model" maxlength="100" value="{{ d.model }}"{% if err_kolom == "model" %} aria-invalid="true" aria-describedby="model-err"{% endif %}>
+              {% if err_kolom == "model" %}<p class="err" id="model-err">{{ err_pesan }}</p>{% endif %}</div>
+          </div>
+          <div class="field"><label for="seri">Nomor seri <span class="opt">(opsional)</span></label>
+            <input class="mono" id="seri" name="nomor_seri" maxlength="100" value="{{ d.nomor_seri }}" autocapitalize="characters" autocomplete="off" spellcheck="false"{% if err_kolom == "nomor_seri" %} aria-invalid="true" aria-describedby="seri-err" autofocus{% endif %}>
+            {% if err_kolom == "nomor_seri" %}
+            <p class="err" id="seri-err">{% if let Some(k) = kembar %}Nomor seri sudah dipakai aset <a href="/aset/{{ k.0 }}">{{ k.1 }}</a>. Periksa lagi nomor serinya atau buka aset itu.{% else %}{{ err_pesan }}{% endif %}</p>
+            {% endif %}
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="g-lokasi">
+        <div class="panel-head"><h2 id="g-lokasi">Lokasi dan pemakai</h2></div>
+        <div class="panel-body fields">
+          {% if grup.len() == 1 %}
+          <div class="field"><span class="label">Klien</span><p>{{ grup[0].klien }}</p></div>
+          {% endif %}
+          <div class="field"><label for="cabang">Cabang</label>
+            <select id="cabang" name="cabang_id" required aria-describedby="{% if err_kolom == "cabang_id" %}cabang-err {% endif %}cabang-hint"{% if err_kolom == "cabang_id" %} aria-invalid="true"{% endif %}>
+              {% if d.cabang_id == 0 %}<option value="">Pilih cabang</option>{% endif %}
+              {% if grup.len() == 1 %}
+              {% for c in grup[0].cabang %}<option value="{{ c.0 }}"{% if c.0 == d.cabang_id %} selected{% endif %}>{{ c.1 }}</option>{% endfor %}
+              {% else %}
+              {% for g in grup %}<optgroup label="{{ g.klien }}">{% for c in g.cabang %}<option value="{{ c.0 }}"{% if c.0 == d.cabang_id %} selected{% endif %}>{{ c.1 }}</option>{% endfor %}</optgroup>{% endfor %}
+              {% endif %}
+            </select>
+            {% if err_kolom == "cabang_id" %}<p class="err" id="cabang-err">{{ err_pesan }}</p>{% endif %}
+            <p class="hint" id="cabang-hint">{% if id.is_some() %}Aset hanya bisa dipindah ke cabang lain di klien yang sama.{% else %}Klien aset mengikuti cabang yang dipilih.{% endif %}</p>
+          </div>
+          <div class="field"><label for="pemakai">Pemakai <span class="opt">(opsional)</span></label>
+            <input id="pemakai" name="pemakai" maxlength="100" value="{{ d.pemakai }}" aria-describedby="pemakai-hint"{% if err_kolom == "pemakai" %} aria-invalid="true"{% endif %}>
+            {% if err_kolom == "pemakai" %}<p class="err">{{ err_pesan }}</p>{% endif %}
+            <p class="hint" id="pemakai-hint">Nama orang atau bagian.</p></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="g-beli">
+        <div class="panel-head"><h2 id="g-beli">Pembelian</h2></div>
+        <div class="panel-body fields">
+          <div class="grid-2">
+            <div class="field"><label for="tgl-beli">Tanggal beli <span class="opt">(opsional)</span></label>
+              <input type="date" id="tgl-beli" name="tgl_beli" value="{{ d.tgl_beli }}"{% if err_kolom == "tgl_beli" %} aria-invalid="true" aria-describedby="tgl-err"{% endif %}>
+              {% if err_kolom == "tgl_beli" %}<p class="err" id="tgl-err">{{ err_pesan }}</p>{% endif %}</div>
+            <div class="field"><label for="garansi">Garansi sampai <span class="opt">(opsional)</span></label>
+              <input type="date" id="garansi" name="garansi_sampai" value="{{ d.garansi_sampai }}"{% if err_kolom == "garansi_sampai" %} aria-invalid="true" aria-describedby="garansi-err"{% endif %}>
+              {% if err_kolom == "garansi_sampai" %}<p class="err" id="garansi-err">{{ err_pesan }}</p>{% endif %}</div>
+          </div>
+          <div class="field"><label for="harga">Harga beli <span class="opt">(opsional)</span></label>
+            <div class="affix"><span>Rp</span><input id="harga" name="harga_beli" inputmode="numeric" value="{{ d.harga }}" data-rupiah{% if err_kolom == "harga_beli" %} aria-invalid="true" aria-describedby="harga-err"{% endif %}></div>
+            {% if err_kolom == "harga_beli" %}<p class="err" id="harga-err">{{ err_pesan }}</p>{% endif %}</div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="g-jadwal">
+        <div class="panel-head"><h2 id="g-jadwal">Jadwal pantau</h2></div>
+        <div class="panel-body fields" data-jadwal="{{ zona }}">
+          <fieldset>
+            <legend class="label">Hari</legend>
+            <div class="chips chips-days">
+              {% for o in hari %}<label class="chip"><input type="checkbox" name="hari" value="{{ o.kode }}"{% if o.on %} checked{% endif %}><span>{{ o.label }}</span></label>{% endfor %}
+            </div>
+          </fieldset>
+          <div class="grid-2">
+            <div class="field"><label for="mulai">Jam mulai</label><input type="time" id="mulai" name="jadwal_mulai" value="{{ d.mulai }}"{% if err_kolom == "jadwal" %} aria-invalid="true" aria-describedby="jadwal-err"{% endif %}></div>
+            <div class="field"><label for="selesai">Jam selesai</label><input type="time" id="selesai" name="jadwal_selesai" value="{{ d.selesai }}"{% if err_kolom == "jadwal" %} aria-invalid="true" aria-describedby="jadwal-err"{% endif %}></div>
+          </div>
+          {% if err_kolom == "jadwal" %}<p class="err" id="jadwal-err">{{ err_pesan }}</p>{% endif %}
+          <div>
+            <output data-jadwal-out>{% if d.hari == 0 %}Tanpa jadwal: aset ini tidak akan tampil merah saat mati.{% endif %}</output>
+            <p class="hint">Aset dianggap bermasalah jika tidak melapor mulai 15 menit setelah jam mulai. Kosongkan semua hari jika aset tidak punya jadwal tetap.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="g-catatan">
+        <div class="panel-head"><h2 id="g-catatan">Catatan</h2></div>
+        <div class="panel-body field">
+          <label class="sr" for="catatan">Catatan</label>
+          <textarea id="catatan" name="catatan" maxlength="1000" rows="3"{% if err_kolom == "catatan" %} aria-invalid="true" aria-describedby="catatan-err"{% endif %}>{{ d.catatan }}</textarea>
+          {% if err_kolom == "catatan" %}<p class="err" id="catatan-err">{{ err_pesan }}</p>{% endif %}
+        </div>
+      </section>
+
+      <div class="savebar">
+        <a class="btn" href="{% if let Some(id) = id %}/aset/{{ id }}{% else %}/aset{% endif %}">Batal</a>
+        <button class="btn btn-primary" data-busy="Menyimpan…">Simpan aset</button>
+      </div>
+    </form>
+
+    {% if let Some(id) = id %}{% if sesi.peran == "superadmin" %}
+    <section class="panel form" aria-labelledby="g-hapus">
+      <div class="panel-body">
+        <h2 id="g-hapus">Hapus aset</h2>
+        {% if aktivitas > 0 %}
+        <p class="small muted">Aset ini punya {{ aktivitas }} aktivitas, jadi tidak bisa dihapus. Pensiunkan saja lewat Status di atas.</p>
+        {% else %}
+        <p class="small muted">Hapus permanen hanya untuk aset yang salah input. Aset yang sudah tidak dipakai sebaiknya dipensiunkan.</p>
+        <form method="post" action="/aset/{{ id }}/hapus" id="f-hapus"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"></form>
+        <button class="btn btn-danger" form="f-hapus" data-confirm="#dlg-hapus">Hapus aset</button>
+        {% endif %}
+      </div>
+    </section>
+    {% endif %}{% endif %}
+  </div>
+
+{% if id.is_some() && sesi.peran == "superadmin" && aktivitas == 0 %}
+<dialog id="dlg-hapus" aria-labelledby="dlg-hapus-h">
+  <h2 id="dlg-hapus-h">Hapus {{ d.nama }}?</h2>
+  <p>Aset dihapus permanen dan tidak bisa dikembalikan.</p>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Hapus aset</button>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Akun · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="proto.js"></script>
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="index.html">PantauIT</a>
+  <ul>
+    <li><a href="index.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="aset.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="aktivitas.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="klien.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="pengguna.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="audit.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="backup.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#database"/></svg>Backup</a></li>
+    <li class="nav-more"><a class="is-current" href="lainnya.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="akun.html" aria-current="page"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form action="login.html"><button><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+  <header class="pagehead"><h1>Akun</h1></header>
+  <div class="content">
+    <section class="panel form" aria-labelledby="h-profil">
+      <div class="panel-head"><h2 id="h-profil">Profil</h2></div>
+      <dl class="panel-body kv">
+        <dt>Nama</dt><dd>Admin Utama</dd>
+        <dt>Username</dt><dd>admin</dd>
+        <dt>Peran</dt><dd>Superadmin</dd>
+      </dl>
+    </section>
+    <!-- Contoh state error AC-01.6. Password tanpa name di prototipe supaya tidak masuk URL. -->
+    <form class="form" action="akun.html" data-once>
+      <input type="hidden" name="csrf" value="contoh">
+      <section class="panel" aria-labelledby="h-pass">
+        <div class="panel-head"><h2 id="h-pass">Ganti password</h2></div>
+        <div class="panel-body fields">
+          <div class="field"><label for="p-lama">Password sekarang</label><input type="password" id="p-lama" autocomplete="current-password" required></div>
+          <div class="field"><label for="p-baru">Password baru</label><input type="password" id="p-baru" autocomplete="new-password" required minlength="10" aria-invalid="true" aria-describedby="p-baru-err"><p class="err" id="p-baru-err">Password minimal 10 karakter</p></div>
+          <div class="field"><label for="p-ulang">Ulangi password baru</label><input type="password" id="p-ulang" autocomplete="new-password" required></div>
+        </div>
+      </section>
+      <div class="savebar"><button class="btn btn-primary">Simpan password</button></div>
+    </form>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,61 @@
+{% extends "dasar.html" %}
+{% block judul %}{% if id.is_some() %}Ubah cabang{% else %}Tambah cabang{% endif %}{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    {% if let Some(id) = id %}
+    <a class="back" href="/cabang/{{ id }}" aria-label="Kembali ke cabang"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <h1>Ubah {{ d.nama }}</h1>
+    {% else %}
+    <a class="back" href="/klien" aria-label="Kembali ke klien dan cabang"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <h1>Tambah cabang</h1>
+    {% endif %}
+  </header>
+  <div class="content">
+    <form class="form" method="post" data-once>
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      {% if err_kolom == "umum" %}
+      <div class="flash" data-status="bad" role="alert"><p>{{ err_pesan }}</p></div>
+      {% endif %}
+      <section class="panel" aria-label="Data cabang">
+        <div class="panel-body fields">
+          <div class="field"><span class="label">Klien</span><p>{{ klien_nama }}</p></div>
+          <div class="field">
+            <label for="nama">Nama cabang</label>
+            <input id="nama" name="nama" value="{{ d.nama }}" required maxlength="100" autocomplete="off"{% if err_kolom == "nama" %} aria-invalid="true" aria-describedby="nama-err" autofocus{% endif %}>
+            {% if err_kolom == "nama" %}<p class="err" id="nama-err">{{ err_pesan }}</p>{% endif %}
+          </div>
+          <div class="field">
+            <label for="alamat">Alamat <span class="opt">(opsional)</span></label>
+            <textarea id="alamat" name="alamat" maxlength="500"{% if err_kolom == "alamat" %} aria-invalid="true" aria-describedby="alamat-err"{% endif %}>{{ d.alamat }}</textarea>
+            {% if err_kolom == "alamat" %}<p class="err" id="alamat-err">{{ err_pesan }}</p>{% endif %}
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="zona">Zona waktu</label>
+              <select id="zona" name="zona" aria-describedby="zona-hint">
+                <option value="420"{% if d.offset == 420 %} selected{% endif %}>WIB (UTC+7)</option>
+                <option value="480"{% if d.offset == 480 %} selected{% endif %}>WITA (UTC+8)</option>
+                <option value="540"{% if d.offset == 540 %} selected{% endif %}>WIT (UTC+9)</option>
+              </select>
+              <p class="hint" id="zona-hint">Dipakai untuk jadwal pantau dan jam di detail aset.</p>
+            </div>
+            {% if id.is_some() %}
+            <div class="field">
+              <label for="status">Status</label>
+              <select id="status" name="status" aria-describedby="status-hint">
+                <option value="aktif"{% if d.aktif %} selected{% endif %}>Aktif</option>
+                <option value="nonaktif"{% if !d.aktif %} selected{% endif %}>Nonaktif</option>
+              </select>
+              <p class="hint" id="status-hint">Nonaktif: agent baru tidak bisa mendaftar. Aset tetap ada.</p>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </section>
+      <div class="savebar">
+        <a class="btn" href="{% if let Some(id) = id %}/cabang/{{ id }}{% else %}/klien{% endif %}">Batal</a>
+        <button class="btn btn-primary" data-busy="Menyimpan…">Simpan cabang</button>
+      </div>
+    </form>
+  </div>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends "dasar.html" %}
+{% block judul %}{% if id.is_some() %}Ubah klien{% else %}Tambah klien{% endif %}{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <a class="back" href="/klien" aria-label="Kembali ke klien dan cabang"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <h1>{% if id.is_some() %}Ubah {{ d.nama }}{% else %}Tambah klien{% endif %}</h1>
+  </header>
+  <div class="content">
+    <form class="form" method="post" data-once>
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      <section class="panel" aria-label="Data klien">
+        <div class="panel-body fields">
+          <div class="field">
+            <label for="nama">Nama klien</label>
+            <input id="nama" name="nama" value="{{ d.nama }}" required maxlength="100" autocomplete="off"{% if err_kolom == "nama" %} aria-invalid="true" aria-describedby="nama-err" autofocus{% endif %}>
+            {% if err_kolom == "nama" %}<p class="err" id="nama-err">{{ err_pesan }}</p>{% endif %}
+          </div>
+          <div class="field">
+            <label for="catatan">Catatan <span class="opt">(opsional)</span></label>
+            <textarea id="catatan" name="catatan" maxlength="1000"{% if err_kolom == "catatan" %} aria-invalid="true" aria-describedby="catatan-err"{% endif %}>{{ d.catatan }}</textarea>
+            {% if err_kolom == "catatan" %}<p class="err" id="catatan-err">{{ err_pesan }}</p>{% endif %}
+          </div>
+          {% if id.is_some() %}
+          <div class="field">
+            <label for="status">Status</label>
+            <select id="status" name="status" aria-describedby="status-hint">
+              <option value="aktif"{% if d.aktif %} selected{% endif %}>Aktif</option>
+              <option value="nonaktif"{% if !d.aktif %} selected{% endif %}>Nonaktif</option>
+            </select>
+            <p class="hint" id="status-hint">Klien nonaktif tidak bisa dipilih untuk aset baru. Datanya tetap ada.</p>
+          </div>
+          {% endif %}
+        </div>
+      </section>
+      <div class="savebar">
+        <a class="btn" href="/klien">Batal</a>
+        <button class="btn btn-primary" data-busy="Menyimpan…">Simpan klien</button>
+      </div>
+    </form>
+  </div>
+{% endblock %}

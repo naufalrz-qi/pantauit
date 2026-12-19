@@ -1,0 +1,88 @@
+{% extends "dasar.html" %}
+{% block judul %}{% if id.is_some() %}Ubah pengguna{% else %}Tambah pengguna{% endif %}{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <a class="back" href="/pengguna" aria-label="Kembali ke daftar pengguna"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <h1>{% if id.is_some() %}Ubah {{ d.nama }}{% else %}Tambah pengguna{% endif %}</h1>
+  </header>
+  <div class="content">
+    <form class="form" method="post" data-once>
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      {% if err_kolom == "umum" %}
+      <div class="flash" data-status="bad" role="alert"><p>{{ err_pesan }}</p></div>
+      {% endif %}
+
+      <section class="panel" aria-labelledby="g-akun">
+        <div class="panel-head"><h2 id="g-akun">Akun</h2></div>
+        <div class="panel-body fields">
+          <div class="field">
+            <label for="nama">Nama</label>
+            <input id="nama" name="nama" value="{{ d.nama }}" required maxlength="100" autocomplete="off"{% if err_kolom == "nama" %} aria-invalid="true" aria-describedby="nama-err" autofocus{% endif %}>
+            {% if err_kolom == "nama" %}<p class="err" id="nama-err">{{ err_pesan }}</p>{% endif %}
+          </div>
+          <div class="field">
+            <label for="username">Username</label>
+            {% if id.is_some() %}
+            <input class="mono" id="username" name="username" value="{{ d.username }}" readonly aria-describedby="username-hint">
+            <p class="hint" id="username-hint">Username tidak bisa diubah.</p>
+            {% else %}
+            <input class="mono" id="username" name="username" value="{{ d.username }}" required minlength="3" maxlength="30" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="username-hint"{% if err_kolom == "username" %} aria-invalid="true" autofocus{% endif %}>
+            {% if err_kolom == "username" %}<p class="err">{{ err_pesan }}</p>{% endif %}
+            <p class="hint" id="username-hint">Huruf kecil, angka, titik, atau garis bawah.</p>
+            {% endif %}
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="peran">Peran</label>
+              <select id="peran" name="peran">
+                <option value="it"{% if d.peran == "it" %} selected{% endif %}>IT</option>
+                <option value="superadmin"{% if d.peran == "superadmin" %} selected{% endif %}>Superadmin</option>
+              </select>
+            </div>
+            {% if id.is_some() %}
+            <div class="field">
+              <label for="status">Status</label>
+              <select id="status" name="status" aria-describedby="status-hint">
+                <option value="aktif"{% if d.aktif %} selected{% endif %}>Aktif</option>
+                <option value="nonaktif"{% if !d.aktif %} selected{% endif %}>Nonaktif</option>
+              </select>
+              <p class="hint" id="status-hint">Nonaktif langsung mengeluarkan pengguna ini.</p>
+            </div>
+            {% endif %}
+          </div>
+          <div class="field">
+            {% if id.is_some() %}
+            <label for="password">Reset password <span class="opt">(opsional)</span></label>
+            <input type="password" id="password" name="password" minlength="10" autocomplete="new-password" aria-describedby="password-hint"{% if err_kolom == "password" %} aria-invalid="true" autofocus{% endif %}>
+            {% if err_kolom == "password" %}<p class="err">{{ err_pesan }}</p>{% endif %}
+            <p class="hint" id="password-hint">Kosongkan jika tidak diganti. Setelah direset, pengguna harus login ulang.</p>
+            {% else %}
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" required minlength="10" autocomplete="new-password" aria-describedby="password-hint"{% if err_kolom == "password" %} aria-invalid="true" autofocus{% endif %}>
+            {% if err_kolom == "password" %}<p class="err">{{ err_pesan }}</p>{% endif %}
+            <p class="hint" id="password-hint">Minimal 10 karakter. Berikan ke pengguna, lalu minta ia menggantinya di halaman Akun.</p>
+            {% endif %}
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="g-klien">
+        <div class="panel-head"><h2 id="g-klien">Akses klien</h2></div>
+        <fieldset class="panel-body fields" aria-describedby="klien-hint">
+          <legend class="sr">Klien yang boleh diakses</legend>
+          <p class="hint" id="klien-hint">Hanya untuk peran IT. Tidak memilih apa pun berarti boleh semua klien.</p>
+          {% for k in klien %}
+          <label class="check"><input type="checkbox" name="klien" value="{{ k.id }}"{% if k.dipilih %} checked{% endif %}>{{ k.nama }}{% if !k.aktif %} <span class="muted">(nonaktif)</span>{% endif %}</label>
+          {% else %}
+          <p class="muted">Belum ada klien.</p>
+          {% endfor %}
+        </fieldset>
+      </section>
+
+      <div class="savebar">
+        <a class="btn" href="/pengguna">Batal</a>
+        <button class="btn btn-primary" data-busy="Menyimpan…">Simpan pengguna</button>
+      </div>
+    </form>
+  </div>
+{% endblock %}

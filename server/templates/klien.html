@@ -1,0 +1,43 @@
+{% extends "dasar.html" %}
+{% block judul %}Klien dan cabang{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <h1>Klien dan cabang</h1>
+    {% if sesi.peran == "superadmin" %}
+    <div class="pagehead-act"><a class="btn btn-primary" href="/klien/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg>Tambah klien</a></div>
+    {% endif %}
+  </header>
+  <div class="content">
+    {% if tersimpan %}
+    <div class="flash" data-status="ok" role="status"><p>Klien disimpan.</p></div>
+    {% endif %}
+    {% for k in klien %}
+    <section class="panel" aria-labelledby="k-{{ k.id }}">
+      <div class="panel-head">
+        <h2 id="k-{{ k.id }}">{{ k.nama }}{% if !k.aktif %} <span class="badge" data-status="nonaktif">Nonaktif</span>{% endif %}</h2>
+        {% if sesi.peran == "superadmin" %}
+        <span>
+          <a class="btn-text" href="/klien/{{ k.id }}" aria-label="Ubah {{ k.nama }}">Ubah</a>
+          <a class="btn-text" href="/klien/{{ k.id }}/cabang-baru">Tambah cabang</a>
+        </span>
+        {% endif %}
+      </div>
+      {% if k.cabang.is_empty() %}
+      <p class="panel-body muted">Belum ada cabang.</p>
+      {% else %}
+      <ul class="rows rows-cabang">
+        {% for c in k.cabang %}
+        <li class="row">
+          <span class="row-name"><a class="row-link" href="/cabang/{{ c.id }}">{{ c.nama }}</a><span class="small muted">{{ c.zona }}</span>{% if !c.aktif %}<span class="badge" data-status="nonaktif">Nonaktif</span>{% endif %}</span>
+          {{ c.h.strip(c.nama, true)|safe }}
+          <span class="num r {% if c.h.bermasalah > 0 %}bad{% else %}muted{% endif %}">{{ c.h.bermasalah }}<span class="sr"> bermasalah</span></span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+    {% else %}
+    <section class="panel"><p class="panel-body">{% if sesi.peran == "superadmin" %}Belum ada klien. Mulai dengan Tambah klien.{% else %}Belum ada klien yang bisa kamu akses.{% endif %}</p></section>
+    {% endfor %}
+  </div>
+{% endblock %}

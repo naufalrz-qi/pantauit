@@ -1,0 +1,2 @@
+# sqlx mencocokkan checksum migration; akhiran baris tidak boleh berubah
+*.sql text eol=lf

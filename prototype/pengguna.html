@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pengguna · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="proto.js"></script>
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="index.html">PantauIT</a>
+  <ul>
+    <li><a href="index.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="aset.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="aktivitas.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="klien.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="pengguna.html" aria-current="page"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="audit.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="backup.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#database"/></svg>Backup</a></li>
+    <li class="nav-more"><a class="is-current" href="lainnya.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="akun.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form action="login.html"><button><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+  <header class="pagehead">
+    <h1>Pengguna</h1>
+    <div class="pagehead-act"><a class="btn btn-primary" href="#"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#plus"/></svg>Tambah pengguna</a></div>
+  </header>
+  <div class="content">
+    <section class="panel" aria-label="Daftar pengguna">
+      <ul class="rows rows-cols rows-pengguna">
+        <li class="row row-head" aria-hidden="true"><span class="row-name">Nama</span><span class="row-meta"><span>Username</span><span>Peran</span><span>Akses klien</span></span><span class="row-end">Status</span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="#">Admin Utama</a></span><span class="row-meta"><span>admin</span><span>Superadmin</span><span>Semua klien</span></span><span class="row-end">Aktif</span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="#">Budi Santoso</a></span><span class="row-meta"><span>budi</span><span>IT</span><span>Semua klien</span></span><span class="row-end">Aktif</span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="#">Doni Pratama</a></span><span class="row-meta"><span>doni</span><span>IT</span><span>Semua klien</span></span><span class="row-end">Aktif</span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="#">Sari Lestari</a></span><span class="row-meta"><span>sari</span><span>IT</span><span>Klien A</span></span><span class="row-end">Aktif</span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="#">Rudi Hartono</a></span><span class="row-meta"><span>rudi</span><span>IT</span><span>Klien B</span></span><span class="row-end"><span class="badge" data-status="nonaktif">Nonaktif</span></span></li>
+      </ul>
+    </section>
+  </div>
+</main>
+</body>
+</html>

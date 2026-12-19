@@ -1,0 +1,72 @@
+{% extends "dasar.html" %}
+{% block judul %}Backup{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <h1>Backup</h1>
+    <form class="pagehead-act" method="post" action="/backup">
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      <button class="btn btn-primary"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#download"/></svg>Unduh backup sekarang</button>
+    </form>
+  </header>
+  <div class="content">
+    {% if let Some(g) = galat %}
+    <div class="flash" data-status="bad" role="alert"><p>{{ g }}</p></div>
+    {% endif %}
+    {% if let Some(g) = info.gagal %}
+    <div class="flash" data-status="warn" role="alert">
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg#alert"/></svg>
+      <p>Backup otomatis gagal: {{ g }}{% if let Some(t) = info.terakhir %} ({{ t }} WIB){% endif %}. {% if g == "disk penuh" %}Kosongkan disk server. {% endif %}Backup otomatis dicoba lagi setiap jam.</p>
+    </div>
+    {% endif %}
+
+    <section class="panel" aria-labelledby="h-status">
+      <div class="panel-head"><h2 id="h-status">Status</h2></div>
+      <dl class="panel-body kv">
+        <dt>Backup otomatis terakhir</dt><dd>{% if let Some(t) = info.terakhir %}{% if info.gagal.is_some() %}Gagal{% else %}Berhasil{% endif %}, {{ t }} WIB{% else %}Belum pernah{% endif %}</dd>
+        {% if info.gagal.is_some() %}<dt>Terakhir berhasil</dt><dd>{% if let Some(t) = info.berhasil %}{{ t }} WIB{% else %}Belum pernah{% endif %}</dd>{% endif %}
+        <dt>Jadwal</dt><dd>Setiap hari {{ jam }} WIB, disimpan 14 terbaru</dd>
+        <dt>Folder</dt><dd class="mono">{{ folder }}</dd>
+      </dl>
+    </section>
+
+    <section class="panel" aria-labelledby="h-file">
+      <div class="panel-head"><h2 id="h-file">File backup</h2></div>
+      <form id="f-restore" method="post" action="/backup/pulihkan" enctype="multipart/form-data" data-once>
+        {# csrf harus paling atas: server menolak file sebelum token ini cocok #}
+        <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+        {% if berkas.is_empty() %}
+        <p class="panel-body muted">Belum ada file backup.</p>
+        {% else %}
+        <ul class="rows rows-cols rows-backup">
+          <li class="row row-head" aria-hidden="true"><span class="row-name">Nama file</span><span class="row-meta"><span class="r">Ukuran</span><span>Dibuat (WIB)</span></span><span></span></li>
+          {% for b in berkas %}
+          <li class="row"><span class="row-name"><span class="mono">{{ b.nama }}</span></span><span class="row-meta"><span class="num r">{{ b.ukuran() }}</span><span>{{ b.waktu() }}</span></span><span class="row-act"><a class="btn" href="/backup/{{ b.nama|urlencode }}">Unduh</a><button class="btn" name="file" value="{{ b.nama }}" data-confirm="#dlg-restore" data-label="backup {{ b.waktu() }} WIB" data-busy="Memulihkan…">Pulihkan</button></span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </form>
+    </section>
+
+    <section class="panel form" aria-labelledby="h-unggah">
+      <div class="panel-head"><h2 id="h-unggah">Pulihkan dari file</h2></div>
+      <div class="panel-body fields">
+        <div class="field"><label for="f-file">File backup (.db, maksimal 100 MB)</label><input type="file" id="f-file" name="unggah" accept=".db" form="f-restore" aria-describedby="f-file-hint"></div>
+        <p class="hint" id="f-file-hint">File lebih dari 100 MB: salin ke folder backup di server, lalu pulihkan dari daftar di atas.</p>
+        <div><button class="btn" form="f-restore" data-confirm="#dlg-restore" data-label="file yang diunggah" data-busy="Memulihkan…">Pulihkan dari file</button></div>
+      </div>
+    </section>
+  </div>
+
+<dialog id="dlg-restore" aria-labelledby="dlg-restore-h">
+  <h2 id="dlg-restore-h">Pulihkan data dari <span data-confirm-label>backup ini</span>?</h2>
+  <p>Data sekarang diganti isi backup. Data sekarang dibackup dulu, lalu semua pengguna harus login ulang.</p>
+  <div class="field">
+    <label for="konfirmasi">Ketik PULIHKAN untuk melanjutkan</label>
+    <input id="konfirmasi" name="konfirmasi" form="f-restore" data-match="PULIHKAN" autocomplete="off" autocapitalize="characters" spellcheck="false">
+  </div>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Pulihkan data</button>
+  </div>
+</dialog>
+{% endblock %}

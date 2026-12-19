@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Masuk · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="/static/css/app.css">
+<script src="/static/js/app.js" defer></script>
+</head>
+<body>
+<main id="isi" class="login">
+  <h1>PantauIT</h1>
+  {% if let Some(pesan) = pesan %}
+  <div class="flash" data-status="bad" role="alert"><p>{{ pesan }}</p></div>
+  {% endif %}
+  {% if pulih %}<div class="flash" data-status="ok" role="status"><p>Data dipulihkan dari backup. Semua pengguna harus login ulang.</p></div>
+  {% endif %}<form class="fields" method="post" action="/login" data-once>
+    <div class="field"><label for="u">Username</label><input id="u" name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" spellcheck="false" required{% if username.is_empty() %} autofocus{% endif %}></div>
+    <div class="field"><label for="p">Password</label><input type="password" id="p" name="password" autocomplete="current-password" required{% if !username.is_empty() %} autofocus{% endif %}></div>
+    <button class="btn btn-primary btn-block" data-busy="Masuk…">Masuk</button>
+  </form>
+</main>
+</body>
+</html>

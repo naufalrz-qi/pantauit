@@ -1,0 +1,104 @@
+{% extends "dasar.html" %}
+{% block judul %}{% if id.is_none() %}Catat aktivitas{% else if baca.is_some() %}Aktivitas{% else %}Ubah aktivitas{% endif %}{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <a class="back" href="{{ kembali() }}" aria-label="Kembali"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <h1>{% if id.is_none() %}Catat aktivitas{% else if baca.is_some() %}Aktivitas{% else %}Ubah aktivitas{% endif %}</h1>
+  </header>
+  <div class="content">
+  {% if let Some(t) = tempat %}
+    {% if let Some(b) = baca %}
+    <section class="panel form" aria-label="Aktivitas">
+      <dl class="panel-body kv">
+        {% if let Some(a) = t.aset %}<dt>Aset</dt><dd><a href="/aset/{{ d.aset_id }}">{{ a }}</a></dd>{% endif %}
+        <dt>Cabang</dt><dd><a href="/cabang/{{ t.cabang_id }}">{{ t.cabang }}</a>, {{ t.klien }}</dd>
+        <dt>Jenis</dt><dd>{{ label_jenis() }}</dd>
+        <dt>Tanggal kerja</dt><dd>{{ tanggal() }}</dd>
+        <dt>Keterangan</dt><dd class="pre">{{ d.keterangan }}</dd>
+        <dt>Teknisi</dt><dd>{{ b.0 }}</dd>
+        <dt>Dicatat</dt><dd><time data-time="{{ b.1 }}">{{ b.1 }}</time></dd>
+      </dl>
+    </section>
+    {% else %}
+    <form class="form" method="post" data-once>
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      <input type="hidden" name="versi" value="{{ d.versi }}">
+      {% if err_kolom == "umum" %}
+      <div class="flash" data-status="bad" role="alert"><p>{{ err_pesan }}</p></div>
+      {% endif %}
+      <section class="panel" aria-label="Aktivitas">
+        <div class="panel-body fields">
+          {% if let Some(a) = t.aset %}
+          <input type="hidden" name="aset_id" value="{{ d.aset_id }}">
+          <p class="muted">Aset <a class="mono" href="/aset/{{ d.aset_id }}">{{ a }}</a> di {{ t.cabang }}, {{ t.klien }}</p>
+          {% else %}
+          <input type="hidden" name="cabang_id" value="{{ t.cabang_id }}">
+          <p class="muted">Cabang {{ t.cabang }}, {{ t.klien }}</p>
+          {% if id.is_none() %}
+          <div class="field"><label for="aset">Aset <span class="opt">(opsional)</span></label>
+            <select id="aset" name="aset_id"><option value="">Tanpa aset</option>
+              {% for a in aset %}<option value="{{ a.0 }}"{% if a.2 %} selected{% endif %}>{{ a.1 }}</option>{% endfor %}
+            </select></div>
+          {% endif %}
+          {% endif %}
+          <fieldset>
+            <legend class="label">Jenis</legend>
+            <div class="chips">
+              {% for o in jenis %}<label class="chip"><input type="radio" name="jenis" value="{{ o.kode }}"{% if o.on %} checked{% endif %}><span>{{ o.label }}</span></label>{% endfor %}
+            </div>
+            {% if err_kolom == "jenis" %}<p class="err">{{ err_pesan }}</p>{% endif %}
+          </fieldset>
+          <div class="field"><label for="tgl">Tanggal kerja</label>
+            <input type="date" id="tgl" name="tgl_kerja" value="{{ d.tgl_kerja }}" max="{{ t.hari_ini }}" required{% if err_kolom == "tgl_kerja" %} aria-invalid="true" aria-describedby="tgl-err" autofocus{% endif %}>
+            {% if err_kolom == "tgl_kerja" %}<p class="err" id="tgl-err">{{ err_pesan }}</p>{% endif %}</div>
+          <div class="field"><label for="ket">Keterangan</label>
+            <textarea id="ket" name="keterangan" required minlength="5" maxlength="2000" rows="4" placeholder="Contoh: Ganti toner, printer sudah normal"{% if err_kolom == "keterangan" %} aria-invalid="true" aria-describedby="ket-err" autofocus{% endif %}>{{ d.keterangan }}</textarea>
+            {% if err_kolom == "keterangan" %}<p class="err" id="ket-err">{{ err_pesan }}</p>{% endif %}</div>
+        </div>
+      </section>
+      <div class="savebar">
+        <a class="btn" href="{{ kembali() }}">Batal</a>
+        <button class="btn btn-primary" data-busy="Menyimpan…">{% if id.is_none() %}Catat aktivitas{% else %}Simpan aktivitas{% endif %}</button>
+      </div>
+    </form>
+
+    {% if let Some(id) = id %}{% if sesi.peran == "superadmin" %}
+    <section class="panel form" aria-labelledby="g-hapus">
+      <div class="panel-body">
+        <h2 id="g-hapus">Hapus aktivitas</h2>
+        <p class="small muted">Untuk aktivitas yang salah catat. Isinya tetap tersimpan di log audit.</p>
+        <form method="post" action="/aktivitas/{{ id }}/hapus" id="f-hapus"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"></form>
+        <button class="btn btn-danger" form="f-hapus" data-confirm="#dlg-hapus">Hapus aktivitas</button>
+      </div>
+    </section>
+    {% endif %}{% endif %}
+    {% endif %}
+  {% else %}
+    <form class="form" action="/aktivitas/baru">
+      <section class="panel" aria-label="Pilih cabang">
+        <div class="panel-body fields">
+          <div class="field"><label for="cabang">Cabang tempat kerja</label>
+            <select id="cabang" name="cabang" required><option value="">Pilih cabang</option>
+              {% for g in grup %}<optgroup label="{{ g.klien }}">{% for c in g.cabang %}<option value="{{ c.0 }}">{{ c.1 }}</option>{% endfor %}</optgroup>{% endfor %}
+            </select></div>
+        </div>
+      </section>
+      <div class="savebar">
+        <a class="btn" href="/aktivitas">Batal</a>
+        <button class="btn btn-primary">Lanjut</button>
+      </div>
+    </form>
+  {% endif %}
+  </div>
+
+{% if id.is_some() && sesi.peran == "superadmin" %}
+<dialog id="dlg-hapus" aria-labelledby="dlg-hapus-h">
+  <h2 id="dlg-hapus-h">Hapus aktivitas ini?</h2>
+  <p>Aktivitas hilang dari riwayat aset dan cabang, dan tidak bisa dikembalikan.</p>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Hapus aktivitas</button>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

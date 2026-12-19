@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Medan · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="proto.js"></script>
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<nav class="nav" aria-label="Menu utama">
+  <a class="brand" href="index.html">PantauIT</a>
+  <ul>
+    <li><a href="index.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#home"/></svg>Beranda</a></li>
+    <li><a href="aset.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#monitor"/></svg>Aset</a></li>
+    <li><a href="aktivitas.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#wrench"/></svg>Aktivitas</a></li>
+    <li class="nav-extra"><a href="klien.html" aria-current="page"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="pengguna.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#users"/></svg>Pengguna</a></li>
+    <li class="nav-extra"><a href="audit.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#file"/></svg>Log audit</a></li>
+    <li class="nav-extra"><a href="backup.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#database"/></svg>Backup</a></li>
+    <li class="nav-more"><a class="is-current" href="lainnya.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#more"/></svg>Lainnya</a></li>
+    <li class="nav-extra nav-end"><a href="akun.html"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#user"/></svg>Akun</a></li>
+    <li class="nav-extra"><form action="login.html"><button><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+  </ul>
+</nav>
+<main id="isi" class="page">
+  <header class="pagehead">
+    <a class="back" href="klien.html" aria-label="Kembali ke klien dan cabang"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#back"/></svg></a>
+    <h1>Medan</h1>
+    <div class="pagehead-act"><a class="btn" href="#">Ubah</a></div>
+  </header>
+  <div class="content">
+    <section class="panel" aria-label="Ringkasan cabang">
+      <div class="panel-body summary">
+        <dl class="kv">
+          <dt>Klien</dt><dd>Klien A</dd>
+          <dt>Zona waktu</dt><dd>WIB</dd>
+          <dt>Alamat</dt><dd>Jl. Gatot Subroto No. 12, Medan</dd>
+        </dl>
+        <div class="strip" role="img" aria-label="Medan: 3 bermasalah, 5 tidak melapor, 62 online, 18 tidak dipantau"><span data-status="bermasalah" style="--n:3"></span><span data-status="tidak-melapor" style="--n:5"></span><span data-status="online" style="--n:62"></span><span data-status="tidak-dipantau" style="--n:18"></span></div>
+        <p class="small muted">3 bermasalah, 5 tidak melapor, 62 online, 18 tidak dipantau</p>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-pasang">
+      <div class="panel-head"><h2 id="h-pasang">Pasang agent</h2></div>
+      <div class="panel-body">
+        <ol class="steps">
+          <li><div>
+            <p>Unduh agent ke PC yang mau dipantau.</p>
+            <a class="btn" href="#"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#download"/></svg>Unduh pantauit-agent.exe</a>
+          </div></li>
+          <li><div>
+            <p>Buka PowerShell sebagai Administrator di folder file itu, lalu jalankan:</p>
+            <pre class="code" id="cmd">.\pantauit-agent.exe install --server https://it.domainmu.com --kode ABCD2345EFGH</pre>
+            <button type="button" class="btn" data-copy="#cmd"><svg class="ico" aria-hidden="true"><use href="../server/static/icons.svg#copy"/></svg><span>Salin perintah</span></button>
+          </div></li>
+          <li><div>
+            <p>Dalam 2 menit PC tampil Online di cabang ini. Jika nomor serinya cocok dengan aset yang sudah ada, agent ditautkan ke aset itu. Jika tidak, aset baru dibuat dengan label Perlu dilengkapi.</p>
+          </div></li>
+        </ol>
+      </div>
+      <div class="panel-body status-line">
+        <p>Kode pendaftaran <code>ABCD2345EFGH</code></p>
+        <button class="btn-text" form="f-kode" data-confirm="#dlg-kode">Buat ulang kode</button>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-aset">
+      <div class="panel-head"><h2 id="h-aset">Aset bermasalah</h2><a class="btn-text" href="aset.html">Semua 88 aset</a></div>
+      <ul class="rows">
+        <li class="row"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">SRV-MDN-01</a></span><time class="row-end" data-time="2026-12-18T02:30:00Z">30 menit lalu</time><span class="row-meta"><span>Server</span><span>Ruang server</span></span></li>
+        <li class="row"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">KASIR-02</a></span><time class="row-end" data-time="2026-12-18T02:42:00Z">18 menit lalu</time><span class="row-meta"><span>PC</span><span>Kasir 2</span></span></li>
+        <li class="row"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="aset-detail.html">PC-ADM-05</a></span><time class="row-end" data-time="2026-12-18T02:48:00Z">12 menit lalu</time><span class="row-meta"><span>PC</span><span>Admin gudang</span></span></li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="h-akt">
+      <div class="panel-head"><h2 id="h-akt">Aktivitas cabang</h2><a class="btn btn-primary" href="aktivitas-form.html">Catat aktivitas</a></div>
+      <ul class="rows">
+        <li class="row"><span class="row-name"><a class="row-link" href="aset-detail.html">Ganti toner Printer Lt.2</a></span><span class="row-end">18 Des 2026</span><span class="row-meta"><span>Perbaikan</span><span>sari</span></span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="aktivitas.html">Tarik kabel LAN lantai 2</a></span><span class="row-end">17 Des 2026</span><span class="row-meta"><span>Instalasi</span><span>sari</span></span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="aset-detail.html">Bersihkan debu dan cek kipas server</a></span><span class="row-end">16 Des 2026</span><span class="row-meta"><span>Maintenance</span><span>budi</span></span></li>
+      </ul>
+    </section>
+  </div>
+</main>
+
+<form id="f-kode" action="cabang.html"><input type="hidden" name="csrf" value="contoh"></form>
+<dialog id="dlg-kode" aria-labelledby="dlg-kode-h">
+  <h2 id="dlg-kode-h">Buat ulang kode pendaftaran Medan?</h2>
+  <p>Agent baru tidak bisa mendaftar dengan kode lama. Agent yang sudah terpasang tetap melapor.</p>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Buat ulang kode</button>
+  </div>
+</dialog>
+</body>
+</html>

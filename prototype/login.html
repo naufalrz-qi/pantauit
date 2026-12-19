@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Masuk · PantauIT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="../server/static/css/app.css">
+<script src="../server/static/js/app.js" defer></script>
+</head>
+<body>
+<main id="isi" class="login">
+  <h1>PantauIT</h1>
+  <!-- Password tanpa name di prototipe supaya tidak masuk URL. Di app: method="post" + csrf. -->
+  <form class="fields" action="index.html" data-once>
+    <div class="field"><label for="u">Username</label><input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+    <div class="field"><label for="p">Password</label><input type="password" id="p" autocomplete="current-password" required></div>
+    <button class="btn btn-primary btn-block" data-busy="Masuk…">Masuk</button>
+  </form>
+</main>
+</body>
+</html>
