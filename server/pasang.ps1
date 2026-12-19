@@ -2,44 +2,59 @@
 # PowerShell sebagai Administrator, di folder hasil ekstrak paket:
 #   powershell -ExecutionPolicy Bypass -File .\pasang.ps1 -Url https://it.domainmu.com
 # Update: perintah yang sama dari paket baru, -Url boleh dikosongkan. Data dan .env tidak disentuh.
-param([string]$Url)
+# Folder lain: tambahkan -Folder D:\App\PantauIT. Jika sudah terpasang di tempat lain, server dan datanya dipindahkan ke situ.
+param([string]$Url, [string]$Folder)
 $ErrorActionPreference = 'Stop'
 $nama = 'PantauIT'
 $akun = "NT SERVICE\$nama"   # akun khusus service ini, tanpa hak Administrator
-# Program Files: pengguna biasa tidak bisa mengganti exe atau menaruh DLL di sini
-$folder = "$env:ProgramFiles\PantauIT Server"
-$exe = "$folder\pantauit-server.exe"
 $utf8 = New-Object Text.UTF8Encoding $false
 
 function Jalan($program) {
     $hasil = & $program @args
     if ($LASTEXITCODE) { throw "$program $args gagal ($LASTEXITCODE): $hasil" }
 }
-function Setelan($kunci) { if ([IO.File]::ReadAllText("$folder\.env") -match "(?m)^$kunci=(.*?)\s*$") { $Matches[1] } }
+function Setelan($kunci) { if ([IO.File]::ReadAllText("$Folder\.env") -match "(?m)^$kunci=(.*?)\s*$") { $Matches[1] } }
 
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Buka PowerShell sebagai Administrator, lalu jalankan lagi perintah ini.'
 }
 $Url = $Url.TrimEnd('/')
 if ($Url -and $Url -notmatch '^https://[A-Za-z0-9.-]+$') { throw "Alamat `"$Url`" tidak valid. Contoh: https://it.domainmu.com" }
-if (-not $Url -and -not (Test-Path "$folder\.env")) { throw 'Pemasangan pertama butuh alamat publik server. Contoh: -Url https://it.domainmu.com' }
 
-$service = Get-Service $nama -ErrorAction SilentlyContinue
+$service = Get-CimInstance Win32_Service -Filter "Name='$nama'"
+$lama = if ($service) { Split-Path ($service.PathName -replace '^"([^"]+)".*', '$1') }
+if (-not $Url -and -not $lama) { throw 'Pemasangan pertama butuh alamat publik server. Contoh: -Url https://it.domainmu.com' }
+if (-not $Folder) { $Folder = if ($lama) { $lama } else { "$env:ProgramFiles\PantauIT Server" } }
+$Folder = [IO.Path]::GetFullPath($Folder).TrimEnd('\')
+$pindah = $lama -and $lama -ne $Folder
+# folder yang sudah ada tidak dipercaya: isinya bisa ditaruh orang lain, dan menguncinya bisa mengganggu program lain
+if ($Folder -ne $lama -and (Test-Path $Folder)) { throw "Folder $Folder sudah ada. Pilih nama folder baru." }
+$exe = "$Folder\pantauit-server.exe"
+
 if ($service) {
     Stop-Service $nama
-    Get-Process pantauit-server -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Wait-Process -Timeout 20
+    Get-Process pantauit-server -ErrorAction SilentlyContinue | Where-Object Path -eq "$lama\pantauit-server.exe" | Wait-Process -Timeout 20
 }
 
-New-Item -ItemType Directory -Force $folder | Out-Null
+if ($Folder -ne $lama) {
+    # pengguna biasa hanya boleh membaca, supaya tidak bisa mengganti exe atau menaruh DLL
+    New-Item -ItemType Directory $Folder | Out-Null
+    Jalan icacls.exe $Folder /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX'
+}
 Copy-Item "$PSScriptRoot\pantauit-server.exe" $exe -Force
-if (Test-Path "$folder\static") { Remove-Item "$folder\static" -Recurse -Force }
-Copy-Item "$PSScriptRoot\static" $folder -Recurse
-if (-not (Test-Path "$folder\.env")) { Copy-Item "$PSScriptRoot\.env.example" "$folder\.env" }
+if (Test-Path "$Folder\static") { Remove-Item "$Folder\static" -Recurse -Force }
+Copy-Item "$PSScriptRoot\static" $Folder -Recurse
+if ($pindah) { Copy-Item "$lama\.env" $Folder }
+if (-not (Test-Path "$Folder\.env")) { Copy-Item "$PSScriptRoot\.env.example" "$Folder\.env" }
 if ($Url) {
-    [IO.File]::WriteAllText("$folder\.env", ([IO.File]::ReadAllText("$folder\.env") -replace '(?m)^URL_PUBLIK=.*?(\r?)$', "URL_PUBLIK=$Url`$1"), $utf8)
+    [IO.File]::WriteAllText("$Folder\.env", ([IO.File]::ReadAllText("$Folder\.env") -replace '(?m)^URL_PUBLIK=.*?(\r?)$', "URL_PUBLIK=$Url`$1"), $utf8)
 }
 
 if (-not $service) { New-Service $nama -BinaryPathName "`"$exe`" service" -DisplayName 'PantauIT Server' -StartupType Automatic | Out-Null }
+if ($pindah) {
+    $r = Invoke-CimMethod -InputObject $service -MethodName Change -Arguments @{ PathName = "`"$exe`" service" }
+    if ($r.ReturnValue) { throw "Lokasi service tidak bisa diubah ($($r.ReturnValue)). Server lama masih utuh di $lama." }
+}
 Jalan sc.exe config $nama obj= $akun
 Jalan sc.exe description $nama 'Server pemantauan aset dan PC PantauIT'
 Jalan sc.exe failure $nama reset= 86400 actions= restart/5000/restart/5000/restart/60000
@@ -48,14 +63,16 @@ Jalan sc.exe failureflag $nama 1   # gagal start (bukan hanya crash) juga dicoba
 # Folder baru hanya untuk SYSTEM, Administrators, dan service. Folder yang sudah ada tidak diubah izin lamanya.
 $backup = Setelan 'BACKUP_DIR'
 if (-not $backup) { $backup = 'backup' }
-if (-not [IO.Path]::IsPathRooted($backup)) { $backup = "$folder\$backup" }
-foreach ($d in "$folder\data", $backup) {
+if (-not [IO.Path]::IsPathRooted($backup)) { $backup = "$Folder\$backup" }
+foreach ($d in "$Folder\data", $backup) {
     if (-not (Test-Path $d)) {
         New-Item -ItemType Directory $d | Out-Null
         Jalan icacls.exe $d /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
     }
     Jalan icacls.exe $d /grant "${akun}:(OI)(CI)M"
 }
+
+if ($pindah) { Copy-Item "$lama\data\*" "$Folder\data" -Recurse -Force }
 
 Start-Service $nama
 $alamat = "http://$(Setelan 'BIND_ADDR')/login"
@@ -68,8 +85,9 @@ foreach ($i in 1..30) {
     Start-Sleep 1
 }
 if (-not $ok) {
-    Get-ChildItem "$folder\data\logs\*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 5
-    throw "Service terpasang, tapi $alamat belum menjawab. Lihat log di $folder\data\logs."
+    Get-ChildItem "$Folder\data\logs\*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 5
+    throw "Service terpasang, tapi $alamat belum menjawab. Lihat log di $Folder\data\logs."
 }
 "PantauIT berjalan di $alamat, alamat publik $(Setelan 'URL_PUBLIK')."
-if (-not $service) { "Buat Superadmin pertama:`n  cd `"$folder`"; .\pantauit-server.exe buat-superadmin --username admin" }
+if ($pindah) { "Data sudah disalin ke $Folder. Folder lama boleh dihapus setelah kamu cek: $lama" }
+if (-not $service) { "Buat Superadmin pertama:`n  cd `"$Folder`"; .\pantauit-server.exe buat-superadmin --username admin" }

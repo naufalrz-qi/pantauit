@@ -177,6 +177,13 @@ fn buat_superadmin(args: &[String]) -> Hasil {
         return Err("Username 3–30 karakter: huruf kecil, angka, titik, atau garis bawah".into());
     }
 
+    // dibuka sebelum meminta password, supaya masalah izin langsung ketahuan
+    let cfg = Config::baca()?;
+    let rt = tokio::runtime::Runtime::new()?;
+    let db = rt.block_on(buka_db(&cfg.database_url)).map_err(|e| {
+        format!("Database tidak bisa dibuka: {e}\nJika server terpasang sebagai service, jalankan perintah ini di PowerShell sebagai Administrator.")
+    })?;
+
     let password = rpassword::prompt_password("Password (minimal 10 karakter): ")?;
     if password.chars().count() < 10 {
         return Err("Password minimal 10 karakter".into());
@@ -186,12 +193,9 @@ fn buat_superadmin(args: &[String]) -> Hasil {
     }
     let hash = auth::hash_password(&password);
 
-    let cfg = Config::baca()?;
-    tokio::runtime::Runtime::new()?.block_on(async {
-        simpan_superadmin(&buka_db(&cfg.database_url).await?, username, &hash).await?;
-        println!("Superadmin \"{username}\" dibuat. Login lewat browser, lalu ganti nama di halaman Akun.");
-        Ok(())
-    })
+    rt.block_on(simpan_superadmin(&db, username, &hash))?;
+    println!("Superadmin \"{username}\" dibuat. Login lewat browser, lalu ganti nama di halaman Akun.");
+    Ok(())
 }
 
 /// Pengguna + audit dalam satu transaction (NFR-04).

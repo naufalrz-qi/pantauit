@@ -15,7 +15,7 @@
 | 1.4 | 2026-12-19 | FR-11: restore mengganti isi tabel dalam satu transaction, bukan mengganti file database. FR-05: pendaftaran ke aset yang dipensiunkan ditolak (EC-27). |
 | 1.5 | 2026-12-19 | FR-12 dikerjakan: exe agent disalin ke Program Files, alamat server wajib HTTPS, ada perintah `cek` dan `jalankan`. Kesehatan disk RAID, USB, dan mesin virtual tidak dipercaya kecuali suhunya terbaca (EC-24). Nomor seri dibaca lewat `sysinfo`, bukan `wmi`. |
 | 1.6 | 2026-12-19 | Agent mengirim token lamanya saat dipasang ulang, supaya PC tanpa nomor seri tidak menjadi aset dobel (BR-08, AC-05.5, EC-03). |
-| 1.7 | 2026-12-19 | Persiapan production: `paket.ps1` dan `pasang.ps1`, service server memakai akun `NT SERVICE\PantauIT` (bukan SYSTEM), lokasi di Program Files, dan `BIND_ADDR` selain loopback ditolak (NFR-01, NFR-02, NFR-09). |
+| 1.7 | 2026-12-19 | Persiapan production: `paket.ps1` dan `pasang.ps1`, service server memakai akun `NT SERVICE\PantauIT` (bukan SYSTEM), lokasi di Program Files atau folder pilihan (`-Folder`), dan `BIND_ADDR` selain loopback ditolak (NFR-01, NFR-02, NFR-09). |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -588,7 +588,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 - Backend: Axum + Tokio
 - Database: SQLite lewat SQLx (sudah termasuk migration)
 - Tampilan: HTML dari server dengan template Askama (mirip Django template) + CSS sendiri, JavaScript seminimal mungkin
-- Deploy: server Windows milik sendiri, dipasang dan di-update lewat `pasang.ps1` ke `C:\Program Files\PantauIT Server`. `pantauit-server.exe` berjalan sebagai Windows service `PantauIT` di `127.0.0.1:8080` dengan akun `NT SERVICE\PantauIT`, yang hanya boleh menulis ke folder `data` dan `BACKUP_DIR`. `cloudflared` berjalan sebagai service dan meneruskan `https://it.<domain>` ke alamat itu
+- Deploy: server Windows milik sendiri, dipasang dan di-update lewat `pasang.ps1` ke `C:\Program Files\PantauIT Server` atau folder lain yang ditentukan dengan `-Folder`. `pantauit-server.exe` berjalan sebagai Windows service `PantauIT` di `127.0.0.1:8080` dengan akun `NT SERVICE\PantauIT`, yang hanya boleh menulis ke folder `data` dan `BACKUP_DIR`. `cloudflared` berjalan sebagai service dan meneruskan `https://it.<domain>` ke alamat itu
 - Konfigurasi lewat file `.env`: `DATABASE_URL`, `BIND_ADDR`, `URL_PUBLIK` (alamat server di perintah pasang agent), `BACKUP_DIR`, `LOG_DIR`, `BATAS_TIDAK_MELAPOR_MENIT=5`, `JAM_BACKUP=02:00`, `BATAS_DISK_SISA_PERSEN=10`, `BATAS_SUHU_DISK_C=60`, `BATAS_AUS_SSD_PERSEN=90`
 
 ### Library yang dipakai (disetujui 2026-12-18)

@@ -29,21 +29,21 @@ Tes: `cargo test --workspace` dari folder paling atas (server memakai database d
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\pasang.ps1 -Url https://it.domainmu.com
    ```
-   Server terpasang di `C:\Program Files\PantauIT Server\` sebagai service `PantauIT`, menyala otomatis saat boot, dengan akun khusus tanpa hak Administrator.
-3. Buat Superadmin pertama:
+   Server terpasang sebagai service `PantauIT` di `C:\Program Files\PantauIT Server\`, menyala otomatis saat boot, dengan akun khusus tanpa hak Administrator. Untuk folder lain, tambahkan misalnya `-Folder D:\App\PantauIT`. Foldernya harus belum ada, dan akan dikunci dari pengguna biasa.
+3. Buat Superadmin pertama, masih di PowerShell sebagai Administrator (sesuaikan foldernya):
    ```powershell
    cd "C:\Program Files\PantauIT Server"; .\pantauit-server.exe buat-superadmin --username admin
    ```
 4. Cloudflare Tunnel, di dashboard Cloudflare:
    1. **Networking > Tunnels**. Jika server belum punya tunnel: **Create a tunnel**, pilih Windows, lalu jalankan perintah pasang `cloudflared` yang ditampilkan. Jika `cloudflared` sudah jalan di server itu, pakai tunnel yang ada.
-   2. Buka tunnel itu, **Add route > Published application**. Hostname `it.domainmu.com`, Service URL `http://localhost:8080`.
+   2. Buka tunnel itu, **Add route > Published application**. Hostname `it.domainmu.com`, Service URL `http://127.0.0.1:8080`.
    3. **Security > Settings**: matikan **Bot Fight Mode** untuk domain itu. Fitur ini bisa memblokir laporan agent, dan di paket Free tidak bisa dikecualikan per alamat.
    4. **SSL/TLS > Edge Certificates**: nyalakan **Always Use HTTPS**.
 5. Cek: buka `https://it.domainmu.com`, login, lalu pasang agent di satu PC dari halaman cabang.
 
 ### Setelan dan data
 
-Semuanya di `C:\Program Files\PantauIT Server\`, hanya bisa diubah Administrator:
+Semuanya di folder server, hanya bisa diubah Administrator:
 
 | Isi | Lokasi |
 |---|---|
@@ -57,6 +57,7 @@ Backup otomatis jalan setiap hari jam 02:00 WIB, 14 terbaru disimpan. Arahkan `B
 ### Update, masalah, dan hapus
 
 - **Update:** unduh backup dulu dari menu Backup. Lalu ekstrak paket baru dan jalankan `pasang.ps1` tanpa `-Url`. Data dan `.env` tetap. Server mati beberapa detik, dan agent mencoba lagi sendiri.
+- **Pindah folder:** jalankan `pasang.ps1 -Folder <folder baru>`. Data dan setelan ikut disalin. Hapus folder lama setelah yang baru terbukti jalan.
 - **Server tidak menyala:** lihat log terbaru. Jika log kosong, jalankan `.\pantauit-server.exe` di folder itu sebagai Administrator untuk melihat errornya. Berhenti dengan Ctrl+C.
 - **Hapus:** `Stop-Service PantauIT; sc.exe delete PantauIT`, lalu hapus foldernya. Database ikut terhapus, jadi simpan backup dulu.
 
