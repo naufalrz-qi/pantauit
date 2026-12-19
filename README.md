@@ -21,32 +21,44 @@ Tes: `cargo test --workspace` dari folder paling atas (server memakai database d
 
 ## Pasang di server Windows
 
-Semua perintah di PowerShell sebagai Administrator.
-
-1. Build di komputer developer: `cargo build --release`.
-2. Salin ke server, misalnya ke `C:\PantauIT\`:
-   - `target\release\pantauit-server.exe`
-   - folder `server\static`
-   - `server\.env.example`, ganti nama jadi `.env`
+1. Di komputer developer, buat paketnya. Hasilnya `target\paket\PantauIT-<versi>.zip`, berisi server, skrip pasang, dan agent:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\paket.ps1
+   ```
+2. Salin zip ke server, lalu ekstrak. Di folder hasil ekstrak, buka PowerShell sebagai Administrator. Ganti alamatnya dengan domain kamu:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\pasang.ps1 -Url https://it.domainmu.com
+   ```
+   Server terpasang di `C:\Program Files\PantauIT Server\` sebagai service `PantauIT`, menyala otomatis saat boot, dengan akun khusus tanpa hak Administrator.
 3. Buat Superadmin pertama:
    ```powershell
-   cd C:\PantauIT; .\pantauit-server.exe buat-superadmin --username admin
+   cd "C:\Program Files\PantauIT Server"; .\pantauit-server.exe buat-superadmin --username admin
    ```
-4. Daftarkan sebagai Windows service yang menyala otomatis, dan restart sendiri jika mati:
-   ```powershell
-   New-Service -Name PantauIT -DisplayName "PantauIT" -BinaryPathName '"C:\PantauIT\pantauit-server.exe" service' -StartupType Automatic
-   sc.exe failure PantauIT reset= 86400 actions= restart/5000/restart/5000/restart/60000
-   Start-Service PantauIT
-   ```
-   Log ada di `C:\PantauIT\logs\`, satu file per hari, disimpan 30 hari.
-5. Cloudflare Tunnel:
-   1. Di dashboard Cloudflare: **Networking > Tunnels > Create a tunnel**, beri nama `pantauit`, pilih Windows.
-   2. Pasang `cloudflared` di server, lalu jalankan perintah instal yang diberikan dashboard (`cloudflared.exe service install <TOKEN>`).
-   3. Di tunnel itu: **Add route > Published application**, hostname `it.<domain>`, service URL `http://localhost:8080`.
+4. Cloudflare Tunnel, di dashboard Cloudflare:
+   1. **Networking > Tunnels**. Jika server belum punya tunnel: **Create a tunnel**, pilih Windows, lalu jalankan perintah pasang `cloudflared` yang ditampilkan. Jika `cloudflared` sudah jalan di server itu, pakai tunnel yang ada.
+   2. Buka tunnel itu, **Add route > Published application**. Hostname `it.domainmu.com`, Service URL `http://localhost:8080`.
+   3. **Security > Settings**: matikan **Bot Fight Mode** untuk domain itu. Fitur ini bisa memblokir laporan agent, dan di paket Free tidak bisa dikecualikan per alamat.
+   4. **SSL/TLS > Edge Certificates**: nyalakan **Always Use HTTPS**.
+5. Cek: buka `https://it.domainmu.com`, login, lalu pasang agent di satu PC dari halaman cabang.
 
-Update versi: `Stop-Service PantauIT`, timpa `pantauit-server.exe` dan folder `static`, lalu `Start-Service PantauIT`. Migration database berjalan otomatis saat start.
+### Setelan dan data
 
-Backup otomatis setiap hari jam 02:00 WIB ke folder `backup` (ubah di `.env`: `BACKUP_DIR`, `JAM_BACKUP`). Unduh dan pulihkan lewat menu Backup, hanya untuk Superadmin.
+Semuanya di `C:\Program Files\PantauIT Server\`, hanya bisa diubah Administrator:
+
+| Isi | Lokasi |
+|---|---|
+| Setelan | `.env`. Setelah diubah, jalankan lagi `pasang.ps1` |
+| Database | `data\pantauit.db` |
+| Log, satu file per hari, disimpan 30 hari | `data\logs\` |
+| Backup | `data\backup\`, atau folder lain lewat `BACKUP_DIR` |
+
+Backup otomatis jalan setiap hari jam 02:00 WIB, 14 terbaru disimpan. Arahkan `BACKUP_DIR` ke disk lain (misalnya `D:/BackupPantauIT`) supaya data selamat jika disk utama rusak. Unduh dan pulihkan lewat menu Backup, hanya untuk Superadmin.
+
+### Update, masalah, dan hapus
+
+- **Update:** unduh backup dulu dari menu Backup. Lalu ekstrak paket baru dan jalankan `pasang.ps1` tanpa `-Url`. Data dan `.env` tetap. Server mati beberapa detik, dan agent mencoba lagi sendiri.
+- **Server tidak menyala:** lihat log terbaru. Jika log kosong, jalankan `.\pantauit-server.exe` di folder itu sebagai Administrator untuk melihat errornya. Berhenti dengan Ctrl+C.
+- **Hapus:** `Stop-Service PantauIT; sc.exe delete PantauIT`, lalu hapus foldernya. Database ikut terhapus, jadi simpan backup dulu.
 
 ## Agent di PC yang dipantau
 

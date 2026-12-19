@@ -80,6 +80,8 @@ async fn keamanan(req: Request, next: Next) -> Response {
     // static: boleh disimpan, tapi ditanyakan dulu (304), supaya CSS/JS lama tidak terpakai setelah aplikasi di-update
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(if statis { "no-cache" } else { "no-store" }));
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000")); // diabaikan browser di http://localhost
     res
 }
 

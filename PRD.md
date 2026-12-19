@@ -1,7 +1,7 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.6
+- Versi: 1.7
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
 - Terakhir diubah: 2026-12-19
@@ -15,6 +15,7 @@
 | 1.4 | 2026-12-19 | FR-11: restore mengganti isi tabel dalam satu transaction, bukan mengganti file database. FR-05: pendaftaran ke aset yang dipensiunkan ditolak (EC-27). |
 | 1.5 | 2026-12-19 | FR-12 dikerjakan: exe agent disalin ke Program Files, alamat server wajib HTTPS, ada perintah `cek` dan `jalankan`. Kesehatan disk RAID, USB, dan mesin virtual tidak dipercaya kecuali suhunya terbaca (EC-24). Nomor seri dibaca lewat `sysinfo`, bukan `wmi`. |
 | 1.6 | 2026-12-19 | Agent mengirim token lamanya saat dipasang ulang, supaya PC tanpa nomor seri tidak menjadi aset dobel (BR-08, AC-05.5, EC-03). |
+| 1.7 | 2026-12-19 | Persiapan production: `paket.ps1` dan `pasang.ps1`, service server memakai akun `NT SERVICE\PantauIT` (bukan SYSTEM), lokasi di Program Files, dan `BIND_ADDR` selain loopback ditolak (NFR-01, NFR-02, NFR-09). |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -538,14 +539,14 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | ID | Kategori | Kebutuhan |
 |---|---|---|
 | NFR-01 | Keamanan | Password di-hash dengan argon2id, minimal 10 karakter. Token sesi dan token agent ≥ 256-bit acak, disimpan sebagai hash SHA-256. Cookie `HttpOnly`, `Secure`, `SameSite=Lax`. Token CSRF di semua form POST, ditambah penolakan POST dari situs lain lewat header `Sec-Fetch-Site`. Halaman dikirim dengan `Cache-Control: no-store` dan `X-Frame-Options: DENY`. Semua input divalidasi di server. |
-| NFR-02 | Jaringan | Aplikasi hanya mendengarkan di `127.0.0.1`. Akses dari luar hanya lewat Cloudflare Tunnel (HTTPS). IP pengguna diambil dari header `CF-Connecting-IP`. |
+| NFR-02 | Jaringan | Aplikasi hanya mendengarkan di `127.0.0.1`; `BIND_ADDR` lain ditolak saat start, karena `CF-Connecting-IP` bisa dipalsukan dari luar tunnel. Akses dari luar hanya lewat Cloudflare Tunnel (HTTPS). IP pengguna diambil dari header `CF-Connecting-IP`. |
 | NFR-03 | Akses | Hak akses dan filter klien dicek di server pada setiap request; data klien lain dibalas 404. |
 | NFR-04 | Konsistensi | Perubahan ke beberapa tabel dibungkus 1 database transaction: pendaftaran agent (aset + agent + audit), perubahan status (agent + riwayat_status), simpan aset/aktivitas/pengguna (+ audit). Error tidak boleh meninggalkan data setengah tersimpan. |
 | NFR-05 | Waktu | Simpan dalam UTC. Daftar memakai waktu relatif ("12 menit lalu"). Detail aset memakai zona cabang (WIB/WITA/WIT). Log audit dan nama file backup memakai WIB. Jam dari agent tidak dipakai. |
 | NFR-06 | Audit | Dicatat: login sukses/gagal, logout, perubahan pengguna/klien/cabang/aset/aktivitas, buat ulang kode, daftar dan cabut agent, unduh backup, backup otomatis gagal, restore. Laporan rutin agent tidak dicatat. |
 | NFR-07 | Performa | Dengan 1.000 aset yang melapor: endpoint laporan p95 < 200 ms di sisi server; dashboard dan daftar aset < 2 detik; pencarian aset < 1 detik; import 2.000 baris < 10 detik. |
 | NFR-08 | Ukuran data | Laporan agent tidak disimpan satu per satu; kondisi PC hanya nilai terakhir. Target ukuran database < 100 MB untuk 1.000 aset selama 1 tahun (batas upload Cloudflare Free). |
-| NFR-09 | Ketersediaan | Server dan agent berjalan sebagai Windows service yang menyala otomatis saat boot. |
+| NFR-09 | Ketersediaan | Server dan agent berjalan sebagai Windows service yang menyala otomatis saat boot. Server yang crash atau gagal start dicoba lagi setelah 5 detik (dua kali pertama), lalu tiap 60 detik. Stop paling lama 10 detik walau ada koneksi menggantung. |
 | NFR-10 | Agent ringan | RAM < 20 MB, CPU rata-rata < 1%. |
 | NFR-11 | Pencatatan error | Error server ditulis ke file log harian, disimpan 30 hari. Pesan error ke pengguna jelas dan tanpa detail teknis. |
 | NFR-12 | Tampilan | Responsive mulai lebar layar 360 px. Tanpa framework JavaScript. Bahasa antarmuka Indonesia. |
@@ -567,7 +568,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | EC-11 | Disk server penuh saat backup | Backup gagal, file setengah jadi dihapus, error dicatat, banner untuk Superadmin |
 | EC-12 | Dua pengguna mengubah aset atau aktivitas yang sama bersamaan | Yang menyimpan belakangan ditolak: "Data sudah diubah orang lain. Muat ulang halaman." |
 | EC-13 | IT yang dibatasi membuka URL data klien lain langsung | Dibalas 404, bukan 403, supaya keberadaan data tidak bocor |
-| EC-14 | Fitur keamanan Cloudflare menantang request agent (agent bukan browser) | Path `/api/agent/*` dipastikan tidak ditantang; diuji di Fase 3. Agent mencatat kode HTTP yang diterima di log |
+| EC-14 | Fitur keamanan Cloudflare menantang request agent (agent bukan browser) | Bot Fight Mode dimatikan untuk domain itu, karena di paket Free tidak bisa dikecualikan per path; diuji di Fase 3. Agent mencatat kode HTTP yang diterima di log |
 | EC-15 | Laptop pindah cabang (masih di klien yang sama) | IT mengubah cabang aset secara manual; agent tetap tertaut |
 | EC-16 | File restore yang diunggah > 100 MB | Ditolak Cloudflare (413). Solusi: salin file ke folder backup di server, lalu restore dari daftar |
 | EC-17 | Kode pendaftaran dicoba-coba | Dibatasi 10 percobaan gagal per IP per jam (BR-17) |
@@ -587,7 +588,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 - Backend: Axum + Tokio
 - Database: SQLite lewat SQLx (sudah termasuk migration)
 - Tampilan: HTML dari server dengan template Askama (mirip Django template) + CSS sendiri, JavaScript seminimal mungkin
-- Deploy: server Windows milik sendiri. `pantauit-server.exe` berjalan sebagai Windows service di `127.0.0.1:8080`; `cloudflared` berjalan sebagai service dan meneruskan `https://it.<domain>` ke alamat itu
+- Deploy: server Windows milik sendiri, dipasang dan di-update lewat `pasang.ps1` ke `C:\Program Files\PantauIT Server`. `pantauit-server.exe` berjalan sebagai Windows service `PantauIT` di `127.0.0.1:8080` dengan akun `NT SERVICE\PantauIT`, yang hanya boleh menulis ke folder `data` dan `BACKUP_DIR`. `cloudflared` berjalan sebagai service dan meneruskan `https://it.<domain>` ke alamat itu
 - Konfigurasi lewat file `.env`: `DATABASE_URL`, `BIND_ADDR`, `URL_PUBLIK` (alamat server di perintah pasang agent), `BACKUP_DIR`, `LOG_DIR`, `BATAS_TIDAK_MELAPOR_MENIT=5`, `JAM_BACKUP=02:00`, `BATAS_DISK_SISA_PERSEN=10`, `BATAS_SUHU_DISK_C=60`, `BATAS_AUS_SSD_PERSEN=90`
 
 ### Library yang dipakai (disetujui 2026-12-18)

@@ -10,7 +10,7 @@ mod klien;
 mod pengguna;
 mod web;
 
-use std::{env, error::Error, str::FromStr, time::Duration};
+use std::{env, error::Error, future::IntoFuture, str::FromStr, time::Duration};
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
 use tokio::sync::oneshot;
@@ -26,6 +26,7 @@ type Hasil<T = ()> = Result<T, Box<dyn Error>>;
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 
 const NAMA_SERVICE: &str = "PantauIT";
+const BATAS_BERHENTI: Duration = Duration::from_secs(10);
 const CARA_PAKAI: &str = "Pakai: pantauit-server [service | buat-superadmin --username NAMA]";
 
 struct Config {
@@ -85,18 +86,29 @@ fn jalankan(stop: Option<oneshot::Receiver<()>>) -> Hasil {
     let _log = mulai_log(&cfg.log_dir, stop.is_none())?;
     let hasil = tokio::runtime::Runtime::new()?.block_on(async {
         let db = buka_db(&cfg.database_url).await?;
-        let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
+        let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await.map_err(|e| format!("BIND_ADDR={} tidak bisa dipakai: {e}", cfg.bind_addr))?;
+        if !listener.local_addr()?.ip().is_loopback() {
+            // NFR-02: dari luar, header CF-Connecting-IP bisa dipalsukan untuk melewati batas percobaan login
+            return Err(format!("BIND_ADDR={} ditolak, harus 127.0.0.1. Akses dari luar lewat Cloudflare Tunnel.", cfg.bind_addr).into());
+        }
         agent::mulai_masa_tenang(); // BR-14
-        tokio::spawn(tugas_berkala(db.clone()));
+        let tugas = tokio::spawn(tugas_berkala(db.clone()));
         tracing::info!("PantauIT {} jalan di http://{}", env!("CARGO_PKG_VERSION"), cfg.bind_addr);
-        axum::serve(listener, web::router(db))
-            .with_graceful_shutdown(async move {
-                match stop {
-                    Some(rx) => drop(rx.await),
-                    None => drop(tokio::signal::ctrl_c().await),
-                }
-            })
-            .await?;
+        let (tx, diminta_stop) = oneshot::channel();
+        let layani = axum::serve(listener, web::router(db)).with_graceful_shutdown(async move {
+            match stop {
+                Some(rx) => drop(rx.await),
+                None => drop(tokio::signal::ctrl_c().await),
+            }
+            let _ = tx.send(());
+        });
+        tokio::select! {
+            r = layani.into_future() => r?,
+            // satu koneksi yang menggantung tidak boleh menahan service berhenti
+            _ = async { let _ = diminta_stop.await; tokio::time::sleep(BATAS_BERHENTI).await } => tracing::warn!("Masih ada koneksi terbuka saat berhenti, diputus"),
+            // tanpa tugas ini PC mati tidak ketahuan dan backup tidak jalan; lebih baik service dinyalakan ulang
+            r = tugas => return Err(format!("Tugas berkala berhenti: {r:?}").into()),
+        }
         tracing::info!("PantauIT berhenti");
         Hasil::Ok(())
     });
@@ -139,6 +151,7 @@ fn mulai_log(dir: &str, ke_layar: bool) -> Hasil<WorkerGuard> {
     } else {
         log.with_writer(file).init();
     }
+    std::panic::set_hook(Box::new(|p| tracing::error!("{p}"))); // service tidak punya stderr
     Ok(guard)
 }
 
@@ -250,11 +263,11 @@ mod tes {
 }
 
 mod service {
-    use std::{ffi::OsString, time::Duration};
+    use std::{ffi::OsString, sync::OnceLock, time::Duration};
     use windows_service::{
         define_windows_service,
         service::{ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType},
-        service_control_handler::{self, ServiceControlHandlerResult},
+        service_control_handler::{self, ServiceControlHandlerResult, ServiceStatusHandle},
         service_dispatcher,
     };
 
@@ -265,12 +278,30 @@ mod service {
         Ok(())
     }
 
+    static STATUS: OnceLock<ServiceStatusHandle> = OnceLock::new();
+
+    fn lapor(current_state: ServiceState, exit_code: ServiceExitCode) {
+        let Some(status) = STATUS.get() else { return };
+        let jalan = current_state == ServiceState::Running;
+        let _ = status.set_service_status(ServiceStatus {
+            service_type: ServiceType::OWN_PROCESS,
+            current_state,
+            controls_accepted: if jalan { ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN } else { ServiceControlAccept::empty() },
+            exit_code,
+            checkpoint: 0,
+            wait_hint: if current_state == ServiceState::StopPending { super::BATAS_BERHENTI * 2 } else { Duration::ZERO },
+            process_id: None,
+        });
+    }
+
     fn service_main(_: Vec<OsString>) {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let mut tx = Some(tx);
         let handler = move |kontrol| match kontrol {
-            ServiceControl::Stop => {
+            ServiceControl::Stop | ServiceControl::Shutdown => {
+                // tanpa StopPending, Stop-Service menyerah setelah 2 detik
                 if let Some(tx) = tx.take() {
+                    lapor(ServiceState::StopPending, ServiceExitCode::NO_ERROR);
                     let _ = tx.send(());
                 }
                 ServiceControlHandlerResult::NoError
@@ -279,22 +310,12 @@ mod service {
             _ => ServiceControlHandlerResult::NotImplemented,
         };
         let Ok(status) = service_control_handler::register(super::NAMA_SERVICE, handler) else { return };
-        let lapor = |state, accept, exit_code| {
-            let _ = status.set_service_status(ServiceStatus {
-                service_type: ServiceType::OWN_PROCESS,
-                current_state: state,
-                controls_accepted: accept,
-                exit_code,
-                checkpoint: 0,
-                wait_hint: Duration::default(),
-                process_id: None,
-            });
-        };
-        lapor(ServiceState::Running, ServiceControlAccept::STOP, ServiceExitCode::Win32(0));
+        let _ = STATUS.set(status);
+        lapor(ServiceState::Running, ServiceExitCode::NO_ERROR);
         let kode = match super::jalankan(Some(rx)) {
-            Ok(()) => ServiceExitCode::Win32(0),
+            Ok(()) => ServiceExitCode::NO_ERROR,
             Err(_) => ServiceExitCode::ServiceSpecific(1),
         };
-        lapor(ServiceState::Stopped, ServiceControlAccept::empty(), kode);
+        lapor(ServiceState::Stopped, kode);
     }
 }
