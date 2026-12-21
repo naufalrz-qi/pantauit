@@ -160,6 +160,10 @@ fn ip_lokal() -> Vec<IpAddr> {
 // ---------- WMI: kesehatan disk ----------
 
 /// Jalankan `baca` di thread lain. WMI yang macet tidak boleh menahan laporan.
+/// Tes yang membaca Windows dijalankan bergiliran: `dari_windows` menolak bacaan yang tumpang tindih.
+#[cfg(test)]
+pub static KUNCI_TES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn dari_windows<T: Send + 'static>(baca: fn() -> WMIResult<T>) -> Result<T, String> {
     static SIBUK: AtomicBool = AtomicBool::new(false);
     if SIBUK.swap(true, Ordering::SeqCst) {
@@ -526,6 +530,7 @@ mod tes {
     /// Membaca PC sungguhan: apa pun isinya, server harus mau menerimanya.
     #[test]
     fn laporan_diterima_server() {
+        let _giliran = KUNCI_TES.lock().unwrap_or_else(|e| e.into_inner());
         let mut k = Kondisi::baru();
         let l = k.laporan();
         assert_eq!(l.periksa(), Ok(()));
@@ -537,10 +542,6 @@ mod tes {
         let t = k.disk_dibaca;
         k.laporan();
         assert_eq!(k.disk_dibaca, t);
-    }
-
-    #[test]
-    fn wmi_error_tidak_menggagalkan() {
         // AC-12.8
         let e = dari_windows(|| WMIConnection::with_namespace_path(r"ROOT\TidakAda").map(|_| ()));
         assert!(e.is_err());

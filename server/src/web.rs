@@ -32,6 +32,7 @@ pub fn router(db: SqlitePool) -> Router {
         .route("/aset/impor/template.csv", get(impor::template_csv))
         .route("/aset/impor/template.xlsx", get(impor::template_xlsx))
         .route("/aset/ekspor.xlsx", get(impor::ekspor))
+        .route("/aset/status", post(aset::ubah_status))
         .route("/aset/{id}", get(aset::detail))
         .route("/aset/{id}/ubah", get(aset::form_ubah).post(aset::ubah))
         .route("/aset/{id}/hapus", post(aset::hapus))

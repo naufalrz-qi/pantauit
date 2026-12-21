@@ -208,6 +208,15 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.93em; } /* mono tampak
 .rows-cabang .row-name { flex-direction: column; align-items: flex-start; gap: 0; }
 .rows-cabang .row-name > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
 .rows-cabang .row-link { font-weight: 600; }
+.rows-aset .row { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pilih led name end" ". . meta meta"; }
+.pilih { grid-area: pilih; position: relative; z-index: 1; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+/* kelompok unit sejenis: baris ringkas yang bisa dibuka */
+.grup summary { list-style: none; cursor: pointer; }
+.grup summary::-webkit-details-marker { display: none; }
+.grup summary:hover { background: var(--sunken); }
+.grup .buka { color: var(--muted); transition: rotate var(--fast) var(--ease); }
+.grup details[open] .buka { rotate: 90deg; }
+.grup .rows .row { background: var(--bg); }
 .rows-backup .row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "meta" "act"; }
 .rows-backup .row-name > :first-child { white-space: normal; overflow-wrap: anywhere; font-weight: 400; }
 .rows-backup .row-act { margin-top: var(--s1); }
@@ -226,7 +235,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.93em; } /* mono tampak
   .row, .group-head, .group-note { padding-inline: var(--s4); }
 }
 /* Desktop: item jadi kolom sejajar. Lebar kolom per daftar lewat --cols. */
-.rows-aset { --cols: 8px minmax(0, 2fr) minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) 8.5rem; }
+.rows-aset { --cols: 20px 8px minmax(0, 2fr) minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) 8.5rem; }
 .rows-aktivitas { --cols: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .8fr) 8rem; }
 .rows-pengguna { --cols: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.4fr) 6rem; }
 .rows-audit { --cols: minmax(0, 1.6fr) minmax(0, .8fr) minmax(0, 2fr) 8.5rem 9.5rem; }
@@ -312,6 +321,8 @@ input[type="file"] { max-width: 100%; font-size: var(--t-body); }
 /* Cari dan filter */
 .toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2); }
 .search { position: relative; flex: 1; min-width: 12rem; }
+.toolbar-pilih { align-items: center; border-top: 1px solid var(--line); }
+.toolbar-pilih select { width: auto; }
 .search .ico { position: absolute; left: var(--s3); top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
 .search input { padding-left: 40px; }
 summary { cursor: pointer; }

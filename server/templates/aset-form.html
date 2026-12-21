@@ -29,6 +29,12 @@
             <input id="nama" name="nama" required maxlength="100" value="{{ d.nama }}" autocomplete="off"{% if err_kolom == "nama" %} aria-invalid="true" aria-describedby="nama-err" autofocus{% endif %}>
             {% if err_kolom == "nama" %}<p class="err" id="nama-err">{{ err_pesan }}</p>{% endif %}
           </div>
+          {% if id.is_none() %}
+          <div class="field"><label for="jumlah">Jumlah unit</label>
+            <input id="jumlah" name="jumlah" type="number" inputmode="numeric" min="1" max="100" value="{{ d.jumlah }}" aria-describedby="{% if err_kolom == "jumlah" %}jumlah-err {% endif %}jumlah-hint"{% if err_kolom == "jumlah" %} aria-invalid="true" autofocus{% endif %}>
+            {% if err_kolom == "jumlah" %}<p class="err" id="jumlah-err">{{ err_pesan }}</p>{% endif %}
+            <p class="hint" id="jumlah-hint">Lebih dari 1: tersimpan sebagai beberapa aset bernomor urut, misalnya UPS-01 sampai UPS-04. Nomor seri diisi nanti di tiap aset.</p></div>
+          {% endif %}
           <div class="field"><label for="alias">Alias <span class="opt">(opsional)</span></label>
             <input id="alias" name="alias" maxlength="100" value="{{ d.alias }}" autocomplete="off" aria-describedby="{% if err_kolom == "alias" %}alias-err {% endif %}alias-hint"{% if err_kolom == "alias" %} aria-invalid="true"{% endif %}>
             {% if err_kolom == "alias" %}<p class="err" id="alias-err">{{ err_pesan }}</p>{% endif %}

@@ -1,7 +1,7 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.11
+- Versi: 1.12
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
 - Terakhir diubah: 2026-12-21
@@ -20,6 +20,7 @@
 | 1.9 | 2026-12-21 | FR-03: perintah pasang agent di halaman cabang mengunduh exe dari server (`/static/pantauit-agent.exe`, ikut di paket, tanpa login) lalu memasangnya; ada tautan unduh untuk pasang manual (AC-03.5). |
 | 1.10 | 2026-12-21 | FR-15 Spesifikasi PC: agent 1.1.0 mengirim pabrikan, model, motherboard, BIOS, prosesor, keping RAM, GPU, kapasitas disk, build Windows, dan MAC (dibaca maks 1 kali per 60 menit). Panel "Spesifikasi" di detail aset. Merek dan model aset yang kosong diisi otomatis, tercatat di audit (`agent.isi_aset`). Kolom `agent.spek`, `disk[].total_gb`, EC-29. Tanpa library baru. |
 | 1.11 | 2026-12-21 | FR-08: ekspor daftar aktivitas ke Excel sesuai filter, untuk laporan IT (AC-08.5). Tanpa migration dan library baru. |
+| 1.12 | 2026-12-21 | FR-04: "Jumlah unit" di form tambah aset (banyak aset sejenis sekaligus, nama bernomor urut) ubah status beberapa aset sekaligus lewat centang di daftar aset, dan unit sejenis di daftar aset digabung jadi satu baris yang bisa dibuka (AC-04.12–04.14). Tanpa migration dan library baru. |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -177,7 +178,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
 - Peran: Superadmin, IT (klien sendiri)
 - Prioritas: Wajib
 - Terkait: BR-03, BR-05, BR-10, BR-15, BR-16, BR-18, EC-12, EC-15, EC-18, NFR-03, NFR-13
-- Deskripsi: Tambah, ubah, cari, filter, pensiunkan, dan hapus aset, termasuk harga beli (opsional). Pemakai = orang atau bagian yang memakai perangkat; alias = nama panggilan perangkat (keduanya opsional). Filter: klien, cabang, jenis, status, status pantau, perlu dilengkapi, perlu dicek. Pencarian: nama, alias, kode aset, nomor seri, pemakai. 50 baris per halaman. Detail aset menampilkan info agent, kondisi PC (FR-14), spesifikasi PC (FR-15), 30 riwayat status terakhir, dan aktivitas. Tombol "Duplikat" di detail aset membuka form tambah yang sudah terisi data aset itu, untuk mencatat banyak aset sejenis yang merek, model, atau statusnya berbeda (contoh: banyak UPS, sebagian rusak). Tombol "Ekspor Excel" di daftar aset mengunduh semua aset yang cocok dengan pencarian dan filter saat itu (tanpa batas halaman) sebagai .xlsx berkolom `kode_aset` + kolom template FR-13.
+- Deskripsi: Tambah, ubah, cari, filter, pensiunkan, dan hapus aset, termasuk harga beli (opsional). Pemakai = orang atau bagian yang memakai perangkat; alias = nama panggilan perangkat (keduanya opsional). Filter: klien, cabang, jenis, status, status pantau, perlu dilengkapi, perlu dicek. Pencarian: nama, alias, kode aset, nomor seri, pemakai. 50 baris per halaman. Detail aset menampilkan info agent, kondisi PC (FR-14), spesifikasi PC (FR-15), 30 riwayat status terakhir, dan aktivitas. Tombol "Duplikat" di detail aset membuka form tambah yang sudah terisi data aset itu, untuk mencatat banyak aset sejenis yang merek, model, atau statusnya berbeda (contoh: banyak UPS, sebagian rusak). Form tambah punya "Jumlah unit" (1–100): lebih dari 1 berarti disimpan sebagai beberapa aset dengan data sama dan nama bernomor urut (UPS-01 jadi UPS-01 sampai UPS-04; nama tanpa angka di akhir diberi -01, -02, dan seterusnya), nomor seri harus kosong. Di daftar aset, aset bisa dicentang lalu diubah statusnya sekaligus (misalnya 2 dari 4 UPS jadi Rusak), maksimal 500 per kali. Unit sejenis (nama dasar tanpa nomor urut, cabang, dan jenis sama) tampil sebagai satu baris, misalnya "UPS APC · 4 unit · 2 Rusak", yang dibuka untuk melihat dan mencentang unitnya; 50 baris per halaman dihitung dari baris ini. Tombol "Ekspor Excel" di daftar aset mengunduh semua aset yang cocok dengan pencarian dan filter saat itu (tanpa batas halaman) sebagai .xlsx berkolom `kode_aset` + kolom template FR-13.
 - Kriteria penerimaan:
   - AC-04.1 Given Klien A punya aset dengan nomor seri "5CG1234XYZ", When IT menambah aset lain di Klien A dengan nomor seri "5cg1234xyz ", Then ditolak dengan pesan "Nomor seri sudah dipakai aset LAPTOP-FIN-03"; di Klien B nomor seri itu boleh.
   - AC-04.2 Given jadwal Sen–Sab 08:00–16:00, When disimpan, Then tersimpan; jadwal 08:00–08:00 ditolak dengan pesan "Jam mulai dan jam selesai tidak boleh sama".
@@ -190,6 +191,9 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-04.9 Given aset UPS-09 beralias "UPS kasir depan", When mencari "kasir dep", Then UPS-09 tampil dengan aliasnya di daftar dan di detail; alias lebih dari 100 karakter ditolak dengan pesan "Alias maksimal 100 karakter".
   - AC-04.10 Given aset UPS-09 (merek APC, nomor seri AS1, pemakai Kasir), When menekan "Duplikat", Then form tambah terisi nama "UPS-10", merek APC, dan data lainnya, dengan nomor seri, pemakai, dan alias kosong; menyimpannya membuat aset baru. Given aset klien lain, When membuka `/aset/baru?dari=<id>`, Then 404.
   - AC-04.11 Given IT "sari" dibatasi ke Klien A dan filter status Rusak, When menekan "Ekspor Excel", Then file .xlsx berisi aset rusak di Klien A saja; harga tersimpan sebagai angka; tanpa login dialihkan ke halaman login.
+  - AC-04.12 Given form tambah aset berisi nama "UPS APC" dan jumlah unit 4, When disimpan, Then tersimpan 4 aset "UPS APC-01" sampai "UPS APC-04" dengan data yang sama, masing-masing tercatat di audit, lalu daftar aset menampilkan keempatnya; Given jumlah unit 2 dan nomor seri terisi, Then ditolak dan tidak ada yang tersimpan.
+  - AC-04.13 Given IT "sari" mencentang UPS APC-02 dan UPS APC-03 lalu memilih status Rusak, When menekan "Ubah status", Then kedua aset jadi Rusak, audit mencatat status lama dan baru per aset, dan daftar kembali dengan pencarian yang sama; Given salah satu aset yang dicentang milik klien lain, Then semuanya batal (404); dipensiunkan sekaligus juga mencabut token agent (BR-15).
+  - AC-04.14 Given UPS APC-01 sampai UPS APC-04 di Medan (2 rusak) dan UPS-05 di Binjai, When daftar aset dibuka, Then UPS APC tampil satu baris "4 unit · 2 Rusak" dengan status pantau terburuk unitnya dan bisa dibuka untuk melihat keempat unit; UPS-05 tetap baris sendiri karena cabangnya beda; aset satu-satunya tampil seperti biasa.
 
 ### FR-05: Pendaftaran agent
 - Peran: sistem (dipicu agent)

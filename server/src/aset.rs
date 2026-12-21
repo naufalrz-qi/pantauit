@@ -12,7 +12,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use crate::audit::{self, Audit};
 use crate::{agent, aktivitas};
@@ -375,12 +375,61 @@ struct HalamanDaftar {
     dicek: bool,
     jumlah_filter: usize,
     grup: Vec<Grup>,
-    baris: Vec<Baris>,
+    kelompok: Vec<Kelompok>,
+    /// jumlah kelompok (yang dipaging) dan jumlah aset
     total: usize,
+    jumlah_aset: usize,
     dari: usize,
     hal: usize,
     query: String,
     pesan: Option<&'static str>,
+}
+
+/// Unit sejenis di daftar aset: nama dasar, cabang, dan jenis sama ("UPS APC-01" … "UPS APC-04" → "UPS APC").
+/// Kelompok berisi satu unit tampil sebagai baris biasa.
+pub struct Kelompok {
+    pub nama: String,
+    pub unit: Vec<Baris>,
+    /// status pantau terburuk di antara unitnya
+    pub pantau: &'static str,
+    pub pantau_label: &'static str,
+    pub rusak: usize,
+    pub pensiun: usize,
+    pub perlu_dicek: bool,
+    pub perlu_dilengkapi: bool,
+}
+
+/// "UPS APC-01" → "UPS APC", "PC-FIN-003" → "PC-FIN". Nama tanpa angka di akhir tidak diubah.
+fn nama_dasar(nama: &str) -> &str {
+    let tanpa_angka = nama.trim_end_matches(|c: char| c.is_ascii_digit());
+    let dasar = tanpa_angka.trim_end_matches(['-', '_', ' ', '.', '#']);
+    if tanpa_angka.len() == nama.len() || dasar.is_empty() { nama } else { dasar }
+}
+
+/// Urutan dari `cari` dipertahankan: kelompok muncul di posisi unit pertamanya (yang bermasalah tetap di atas).
+fn kelompokkan(baris: Vec<Baris>) -> Vec<Kelompok> {
+    let mut posisi: HashMap<(String, i64, String), usize> = HashMap::new();
+    let mut hasil: Vec<Kelompok> = Vec::new();
+    for b in baris {
+        let kunci = (nama_dasar(&b.nama).to_lowercase(), b.cabang_id, b.jenis.clone());
+        if let Some(&i) = posisi.get(&kunci) {
+            hasil[i].unit.push(b);
+            continue;
+        }
+        posisi.insert(kunci, hasil.len());
+        let nama = nama_dasar(&b.nama).to_owned();
+        hasil.push(Kelompok { nama, unit: vec![b], pantau: "", pantau_label: "", rusak: 0, pensiun: 0, perlu_dicek: false, perlu_dilengkapi: false });
+    }
+    for k in &mut hasil {
+        // PANTAU urut dari yang terburuk
+        k.pantau = PANTAU.iter().map(|p| p.0).find(|p| k.unit.iter().any(|b| b.pantau == *p)).unwrap_or("tidak-dipantau");
+        k.pantau_label = label(&PANTAU, k.pantau);
+        k.rusak = k.unit.iter().filter(|b| b.status == "rusak").count();
+        k.pensiun = k.unit.iter().filter(|b| b.status == "dipensiunkan").count();
+        k.perlu_dicek = k.unit.iter().any(|b| b.perlu_dicek);
+        k.perlu_dilengkapi = k.unit.iter().any(|b| b.perlu_dilengkapi);
+    }
+    hasil
 }
 
 pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter) -> sqlx::Result<Vec<Baris>> {
@@ -439,12 +488,16 @@ pub async fn daftar(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<Fi
         Ok(x) => x,
         Err(e) => return gagal_server(e),
     };
-    let total = semua.len();
+    let jumlah_aset = semua.len();
+    let kelompok = kelompokkan(semua);
+    let total = kelompok.len();
     let hal = (angka(&f.hal).unwrap_or(1).max(1) as usize).min(total.div_ceil(PER_HALAMAN).max(1));
     let dari = (hal - 1) * PER_HALAMAN;
-    let baris = semua.into_iter().skip(dari).take(PER_HALAMAN).collect();
+    let kelompok = kelompok.into_iter().skip(dari).take(PER_HALAMAN).collect();
     let pesan = match f.tersimpan.as_deref() {
         Some("hapus") => Some("Aset dihapus."),
+        Some("tambah") => Some("Aset ditambahkan."),
+        Some("status") => Some("Status aset diubah."),
         _ => None,
     };
     let h = HalamanDaftar {
@@ -460,8 +513,9 @@ pub async fn daftar(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<Fi
         dicek: isi(&f.perlu_dicek).is_some(),
         jumlah_filter: f.jumlah(),
         grup,
-        baris,
+        kelompok,
         total,
+        jumlah_aset,
         dari,
         hal,
         query: f.query(),
@@ -492,6 +546,8 @@ pub struct Data {
     pub selesai: String,
     pub catatan: String,
     pub versi: i64,
+    /// tambah saja: banyaknya aset sejenis yang dibuat sekaligus (0 dianggap 1)
+    pub jumlah: i64,
 }
 
 impl Data {
@@ -514,6 +570,7 @@ impl Data {
             selesai: n.jadwal_selesai.unwrap_or_default(),
             catatan: n.catatan.unwrap_or_default(),
             versi,
+            jumlah: 1,
         }
     }
 
@@ -542,6 +599,7 @@ impl Data {
             selesai: t("jadwal_selesai"),
             catatan: t("catatan"),
             versi: t("versi").parse().unwrap_or(0),
+            jumlah: t("jumlah").parse().unwrap_or(1),
         }
     }
 }
@@ -718,21 +776,41 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
         return Err(Gagal::Isian("cabang_id", "Pilih cabang"));
     };
 
-    let mut detail = Map::new();
-    let (id, aksi) = match id {
+    // (id, detail audit) per aset yang disimpan
+    let mut tersimpan: Vec<(i64, Map<String, Value>)> = Vec::new();
+    let aksi = match id {
         None => {
             if !cabang_aktif {
                 return Err(Gagal::Isian("cabang_id", "Cabang ini nonaktif. Pilih cabang lain."));
+            }
+            let jumlah = d.jumlah.max(1);
+            if jumlah > 100 {
+                return Err(Gagal::Isian("jumlah", "Jumlah unit maksimal 100"));
+            }
+            if jumlah > 1 && n.nomor_seri.is_some() {
+                return Err(Gagal::Isian("nomor_seri", "Kosongkan nomor seri jika jumlah unit lebih dari 1. Isi nanti di tiap aset."));
             }
             if let Some(seri) = &n.nomor_seri
                 && seri_kembar(&mut *tx, n.cabang_id, seri, None).await?.is_some()
             {
                 return Err(Gagal::Isian("nomor_seri", SERI_KEMBAR));
             }
-            let id = sisipkan(&mut *tx, klien_id, &n).await.map_err(|e| Gagal::unik(e, "nomor_seri", SERI_KEMBAR))?;
-            detail = json!(n).as_object().cloned().unwrap_or_default();
-            detail.retain(|_, v| !v.is_null());
-            (id, "aset.buat")
+            // banyak unit: nama bernomor urut, "UPS" → UPS-01, UPS-02, ...; "UPS-05" → UPS-05, UPS-06, ...
+            let mut n = n;
+            if jumlah > 1 && !n.nama.ends_with(|c: char| c.is_ascii_digit()) {
+                n.nama.push_str("-01");
+            }
+            for _ in 0..jumlah {
+                if panjang(&n.nama) > 100 {
+                    return Err(Gagal::Isian("nama", "Nama wajib diisi, maksimal 100 karakter"));
+                }
+                let id = sisipkan(&mut *tx, klien_id, &n).await.map_err(|e| Gagal::unik(e, "nomor_seri", SERI_KEMBAR))?;
+                let mut detail = json!(n).as_object().cloned().unwrap_or_default();
+                detail.retain(|_, v| !v.is_null());
+                tersimpan.push((id, detail));
+                n.nama = nama_berikutnya(&n.nama);
+            }
+            "aset.buat"
         }
         Some(id) => {
             let (klien_lama, versi, status_lama) = lama.expect("sudah dicek di atas");
@@ -771,41 +849,86 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
                 return Err(Gagal::Isian("umum", DIUBAH_ORANG_LAIN));
             }
             let (lama, baru) = (json!(nilai_lama), json!(n));
+            let mut detail = Map::new();
             for (k, v) in baru.as_object().into_iter().flatten() {
                 if lama[k] != *v {
                     detail.insert(k.clone(), json!([lama[k], v]));
                 }
             }
-            // BR-15: dipensiunkan → token agent aktif dicabut
-            if n.status == "dipensiunkan" && status_lama != "dipensiunkan" {
-                let dicabut = sqlx::query(
-                    "UPDATE agent SET aktif = 0, dicabut_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE aset_id = ? AND aktif = 1",
-                )
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-                if dicabut.rows_affected() > 0 {
-                    detail.insert("token_agent".into(), json!("dicabut"));
-                }
+            if n.status == "dipensiunkan" && status_lama != "dipensiunkan" && cabut_token(&mut tx, id).await? {
+                detail.insert("token_agent".into(), json!("dicabut"));
             }
-            (id, "aset.ubah")
+            tersimpan.push((id, detail));
+            "aset.ubah"
         }
     };
-    audit::catat(
-        &mut *tx,
-        Audit {
-            pengguna_id: Some(pelaku.pengguna_id),
-            aksi,
-            objek_tipe: Some("aset"),
-            objek_id: Some(id),
-            klien_id: Some(klien_id),
-            detail: Some(Value::Object(detail)),
-            ip: pelaku.ip.as_deref(),
-        },
-    )
-    .await?;
+    for (id, detail) in &tersimpan {
+        catat_aset(&mut tx, pelaku, aksi, *id, klien_id, detail.clone()).await?;
+    }
     tx.commit().await?;
-    Ok(id)
+    Ok(tersimpan[0].0)
+}
+
+/// BR-15: aset dipensiunkan → token agent aktif dicabut. true jika ada yang dicabut.
+async fn cabut_token(tx: &mut SqliteConnection, aset_id: i64) -> sqlx::Result<bool> {
+    let dicabut = sqlx::query("UPDATE agent SET aktif = 0, dicabut_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE aset_id = ? AND aktif = 1")
+        .bind(aset_id)
+        .execute(&mut *tx)
+        .await?;
+    Ok(dicabut.rows_affected() > 0)
+}
+
+async fn catat_aset(tx: &mut SqliteConnection, pelaku: &Sesi, aksi: &'static str, id: i64, klien_id: i64, detail: Map<String, Value>) -> sqlx::Result<()> {
+    let a = Audit {
+        pengguna_id: Some(pelaku.pengguna_id),
+        aksi,
+        objek_tipe: Some("aset"),
+        objek_id: Some(id),
+        klien_id: Some(klien_id),
+        detail: Some(Value::Object(detail)),
+        ip: pelaku.ip.as_deref(),
+    };
+    audit::catat(&mut *tx, a).await
+}
+
+/// Ubah status beberapa aset sekaligus (centang di daftar Aset). Satu transaction: satu aset tak terlihat
+/// oleh pelaku → semuanya batal (404). Audit per aset sama seperti ubah lewat form. Mengembalikan jumlah yang berubah.
+pub async fn ubah_status_banyak(db: &SqlitePool, pelaku: &Sesi, ids: &[i64], status: &str) -> Result<usize, Gagal> {
+    if label(&STATUS, status).is_empty() {
+        return Err(Gagal::Isian("status", "Pilih status baru"));
+    }
+    if ids.is_empty() {
+        return Err(Gagal::Isian("id", "Centang dulu aset yang mau diubah statusnya."));
+    }
+    if ids.len() > 500 {
+        return Err(Gagal::Isian("id", "Maksimal 500 aset sekali ubah."));
+    }
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut diubah = 0;
+    for &id in ids {
+        let lama: Option<(i64, String)> =
+            sqlx::query_as("SELECT klien_id, status FROM aset WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?;
+        let Some((klien_id, lama)) = lama.filter(|(k, _)| pelaku.boleh_klien(*k)) else {
+            return Err(Gagal::TidakAda);
+        };
+        if lama == status {
+            continue;
+        }
+        sqlx::query("UPDATE aset SET status = ?, versi = versi + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+            .bind(status)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        let mut detail = Map::new();
+        detail.insert("status".into(), json!([lama, status]));
+        if status == "dipensiunkan" && cabut_token(&mut tx, id).await? {
+            detail.insert("token_agent".into(), json!("dicabut"));
+        }
+        catat_aset(&mut tx, pelaku, "aset.ubah", id, klien_id, detail).await?;
+        diubah += 1;
+    }
+    tx.commit().await?;
+    Ok(diubah)
 }
 
 /// BR-05: hanya aset tanpa aktivitas. Pengecekan Superadmin di handler.
@@ -915,7 +1038,7 @@ pub struct QueryBaru {
 
 pub async fn form_baru(State(db): State<SqlitePool>, sesi: Sesi, Query(q): Query<QueryBaru>) -> Response {
     let Some(dari) = q.dari else {
-        let d = Data { jenis: "pc".into(), status: "aktif".into(), cabang_id: q.cabang.unwrap_or(0), ..Default::default() };
+        let d = Data { jenis: "pc".into(), status: "aktif".into(), cabang_id: q.cabang.unwrap_or(0), jumlah: 1, ..Default::default() };
         return tampil_form(&db, sesi, None, d, ("", ""), None).await;
     };
     let Ok(id) = id_url(&dari) else { return tak_ada() };
@@ -979,8 +1102,28 @@ async fn proses(db: &SqlitePool, sesi: Sesi, id: Option<i64>, f: Isian) -> Respo
     }
     let d = Data::dari_isian(&f);
     match simpan(db, &sesi, id, &d).await {
+        // banyak unit → daftar aset dicari dengan nama tanpa nomor urut, supaya semua unit baru terlihat
+        Ok(_) if id.is_none() && d.jumlah > 1 => {
+            let q = d.nama.trim_end_matches(|c: char| c.is_ascii_digit()).to_owned();
+            Redirect::to(&format!("/aset?{}tersimpan=tambah", query(&[("q", &Some(q))]))).into_response()
+        }
         Ok(id) => Redirect::to(&format!("/aset/{id}?tersimpan=1")).into_response(),
         Err(Gagal::Isian(kolom, pesan)) => tampil_form(db, sesi, id, d, (kolom, pesan), None).await,
+        Err(Gagal::TidakAda) => tak_ada(),
+        Err(Gagal::Db(e)) => gagal_server(e),
+    }
+}
+
+pub async fn ubah_status(State(db): State<SqlitePool>, sesi: Sesi, Form(f): Form<Isian>) -> Response {
+    if let Err(r) = sesi.cek_csrf(isian(&f, "csrf")) {
+        return r;
+    }
+    let ids: Vec<i64> = f.iter().filter(|(k, _)| k == "id").filter_map(|(_, v)| v.parse().ok()).collect();
+    // kembali ke daftar dengan filter yang sama; hanya karakter hasil `query()` supaya tetap di /aset
+    let kembali: String = isian(&f, "kembali").chars().filter(|c| c.is_ascii_alphanumeric() || "-_.~%=&".contains(*c)).collect();
+    match ubah_status_banyak(&db, &sesi, &ids, isian(&f, "status").trim()).await {
+        Ok(_) => Redirect::to(&format!("/aset?{kembali}tersimpan=status")).into_response(),
+        Err(Gagal::Isian(_, pesan)) => galat(StatusCode::UNPROCESSABLE_ENTITY, "Status belum diubah", pesan),
         Err(Gagal::TidakAda) => tak_ada(),
         Err(Gagal::Db(e)) => gagal_server(e),
     }
@@ -1343,6 +1486,94 @@ pub mod tes {
         let detail: String =
             sqlx::query_scalar("SELECT detail FROM audit_log WHERE aksi = 'aset.ubah'").fetch_one(&u.db).await.unwrap();
         assert!(detail.contains(r#""token_agent":"dicabut""#), "{detail}");
+    }
+
+    #[tokio::test]
+    async fn tambah_banyak_unit() {
+        let u = siapkan().await;
+        let nama = |pola: &str| {
+            let db = u.db.clone();
+            let pola = pola.to_owned();
+            async move {
+                sqlx::query_scalar::<_, String>("SELECT nama FROM aset WHERE nama LIKE ? ORDER BY id").bind(pola).fetch_all(&db).await.unwrap()
+            }
+        };
+        let ups = |n: &str, jumlah| Data { jumlah, merek: "APC".into(), ..data(n, u.medan) };
+        // AC-04.12: UPS-08 qty 3 → lanjut dari nomornya, lebar angka tetap; tiap aset punya audit sendiri
+        let pertama = simpan(&u.db, &u.admin, None, &ups("UPS-08", 3)).await.unwrap();
+        assert_eq!(nama("UPS-%").await, ["UPS-08", "UPS-09", "UPS-10"]);
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE aksi = 'aset.buat'").fetch_one(&u.db).await.unwrap();
+        assert_eq!(n, 3);
+        assert_eq!(sqlx::query_scalar::<_, String>("SELECT nama FROM aset WHERE id = ?").bind(pertama).fetch_one(&u.db).await.unwrap(), "UPS-08");
+        // nama tanpa angka di akhir → diberi -01, -02, ...
+        simpan(&u.db, &u.admin, None, &ups("UPS APC", 2)).await.unwrap();
+        assert_eq!(nama("UPS APC%").await, ["UPS APC-01", "UPS APC-02"]);
+        // 1 unit (atau 0 dari isian lama) tidak mengubah nama
+        simpan(&u.db, &u.admin, None, &ups("Printer", 0)).await.unwrap();
+        assert_eq!(nama("Printer%").await, ["Printer"]);
+        // ditolak, tidak ada yang tersimpan
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &ups("UPS-X", 101)).await), ("jumlah", "Jumlah unit maksimal 100"));
+        let berseri = Data { nomor_seri: "AB123".into(), ..ups("UPS-Y", 2) };
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &berseri).await).0, "nomor_seri");
+        let panjang = ups(&format!("{}98", "A".repeat(98)), 3);
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &panjang).await).0, "nama");
+        assert!(nama("UPS-X%").await.is_empty() && nama("UPS-Y%").await.is_empty() && nama("AAA%").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn kelompok_sejenis() {
+        // AC-04.14
+        assert_eq!(
+            ["UPS APC-01", "PC-FIN-003", "Lantai 2", "imperator", "123", "UPS-"].map(nama_dasar),
+            ["UPS APC", "PC-FIN", "Lantai", "imperator", "123", "UPS-"]
+        );
+        let u = siapkan().await;
+        let ups = |n: &str, jumlah, cabang| Data { jumlah, jenis: "lainnya".into(), ..data(n, cabang) };
+        let a = simpan(&u.db, &u.admin, None, &ups("UPS-01", 4, u.medan)).await.unwrap();
+        simpan(&u.db, &u.admin, None, &ups("UPS-05", 1, u.binjai)).await.unwrap(); // cabang lain → kelompok lain
+        simpan(&u.db, &u.admin, None, &data("ups-06", u.medan)).await.unwrap(); // jenis lain → kelompok lain
+        simpan(&u.db, &u.admin, None, &data("Printer", u.medan)).await.unwrap();
+        ubah_status_banyak(&u.db, &u.admin, &[a + 1], "rusak").await.unwrap();
+        let k = kelompokkan(cari(&u.db, &u.admin, &Filter::default()).await.unwrap());
+        let ringkas: Vec<_> = k.iter().map(|k| (k.nama.as_str(), k.unit.len(), k.rusak, k.unit[0].cabang.as_str())).collect();
+        assert_eq!(ringkas, [("Printer", 1, 0, "Medan"), ("UPS", 4, 1, "Medan"), ("UPS", 1, 0, "Binjai"), ("ups", 1, 0, "Medan")]);
+        assert_eq!(k[1].pantau, "tidak-dipantau");
+    }
+
+    #[tokio::test]
+    async fn ubah_status_sekaligus() {
+        let u = siapkan().await;
+        let sari = pengguna_it(&u, 2, "sari", Some(1)).await;
+        let a = simpan(&u.db, &u.admin, None, &Data { jumlah: 4, ..data("UPS-01", u.medan) }).await.unwrap();
+        let ids: Vec<i64> = (a..a + 4).collect();
+        let lain = simpan(&u.db, &u.admin, None, &data("UPS-DPS", u.denpasar)).await.unwrap();
+        let status = |id: i64| {
+            let db = u.db.clone();
+            async move { sqlx::query_scalar::<_, String>("SELECT status FROM aset WHERE id = ?").bind(id).fetch_one(&db).await.unwrap() }
+        };
+        // AC-04.13: 2 dari 4 rusak; versi naik dan audit per aset
+        assert_eq!(ubah_status_banyak(&u.db, &sari, &ids[1..3], "rusak").await.unwrap(), 2);
+        assert_eq!([status(ids[0]).await, status(ids[1]).await, status(ids[2]).await, status(ids[3]).await], ["aktif", "rusak", "rusak", "aktif"]);
+        let detail: Vec<String> = sqlx::query_scalar("SELECT detail FROM audit_log WHERE aksi = 'aset.ubah' ORDER BY id").fetch_all(&u.db).await.unwrap();
+        assert_eq!(detail, [r#"{"status":["aktif","rusak"]}"#; 2]);
+        let versi: i64 = sqlx::query_scalar("SELECT versi FROM aset WHERE id = ?").bind(ids[1]).fetch_one(&u.db).await.unwrap();
+        assert_eq!(versi, 2);
+        // yang statusnya sudah sama dilewati
+        assert_eq!(ubah_status_banyak(&u.db, &sari, &ids[..2], "rusak").await.unwrap(), 1);
+        // aset klien lain ikut tercentang → semua batal (404)
+        assert!(matches!(ubah_status_banyak(&u.db, &sari, &[ids[3], lain], "rusak").await, Err(Gagal::TidakAda)));
+        assert_eq!(status(ids[3]).await, "aktif");
+        assert!(matches!(ubah_status_banyak(&u.db, &sari, &[ids[3]], "hilang").await, Err(Gagal::Isian("status", _))));
+        assert!(matches!(ubah_status_banyak(&u.db, &sari, &[], "rusak").await, Err(Gagal::Isian("id", _))));
+        // BR-15: dipensiunkan sekaligus juga mencabut token agent
+        sqlx::query("INSERT INTO agent (aset_id, token_hash, aktif, hostname, os, versi_agent) VALUES (?, 'x', 1, 'PC-01', 'Windows 11', '1.1.0')")
+            .bind(ids[3])
+            .execute(&u.db)
+            .await
+            .unwrap();
+        ubah_status_banyak(&u.db, &u.admin, &[ids[3]], "dipensiunkan").await.unwrap();
+        let aktif: i64 = sqlx::query_scalar("SELECT aktif FROM agent WHERE aset_id = ?").bind(ids[3]).fetch_one(&u.db).await.unwrap();
+        assert_eq!(aktif, 0);
     }
 
     #[tokio::test]

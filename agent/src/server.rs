@@ -178,6 +178,7 @@ mod tes {
 
     #[test]
     fn berhenti_segera() {
+        let _giliran = crate::kondisi::KUNCI_TES.lock().unwrap_or_else(|e| e.into_inner());
         let (cfg, _t) = tiruan("HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n");
         let (tx, rx) = mpsc::channel();
         tx.send(()).unwrap();

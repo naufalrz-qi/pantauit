@@ -51,7 +51,7 @@
         <a class="btn" href="/aset/ekspor.xlsx?{{ query }}">Ekspor Excel</a>
       </form>
 
-      {% if baris.is_empty() %}
+      {% if kelompok.is_empty() %}
       <div class="panel-body">
         {% if q.is_empty() && jumlah_filter == 0 %}
         <p>Tambahkan aset pertama. Ketik satu per satu, atau <a href="/aset/impor">impor dari file Excel</a>.</p>
@@ -60,23 +60,47 @@
         {% endif %}
       </div>
       {% else %}
+      <form class="panel-body toolbar toolbar-pilih" id="ubah-status" method="post" action="/aset/status" data-once>
+        <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+        <input type="hidden" name="kembali" value="{{ query }}hal={{ hal }}&">
+        <label for="u-status">Ubah status yang dicentang ke</label>
+        <select id="u-status" name="status" required><option value="">Pilih status</option>
+          {% for o in status %}<option value="{{ o.kode }}">{{ o.label }}</option>{% endfor %}
+        </select>
+        <button class="btn">Ubah status</button>
+      </form>
       <ul class="rows rows-cols rows-aset">
-        <li class="row row-head" aria-hidden="true"><span></span><span class="row-name">Nama</span><span class="row-meta"><span>Jenis</span><span>Cabang</span><span>Klien</span><span class="hide-sm">Pemakai</span></span><span class="row-end">Terakhir melapor</span></li>
-        {% for b in baris %}
+        <li class="row row-head" aria-hidden="true"><span></span><span></span><span class="row-name">Nama</span><span class="row-meta"><span>Jenis</span><span>Cabang</span><span>Klien</span><span class="hide-sm">Pemakai</span></span><span class="row-end">Terakhir melapor</span></li>
+        {% for k in kelompok %}
+        {% if k.unit.len() > 1 %}
+        <li class="grup"><details>
+          <summary class="row" data-status="{{ k.pantau }}">
+            <svg class="ico pilih buka" aria-hidden="true"><use href="/static/icons.svg#next"/></svg>
+            <span class="led" data-status="{{ k.pantau }}"><span class="sr">{{ k.pantau_label }}</span></span>
+            <span class="row-name"><span>{{ k.nama }}</span><span class="row-alias small muted">{{ k.unit.len() }} unit</span>{% if k.perlu_dicek %}<span class="badge" data-status="perlu-dicek">Perlu dicek</span>{% endif %}{% if k.perlu_dilengkapi %}<span class="badge" data-status="perlu-dilengkapi">Perlu dilengkapi</span>{% endif %}{% if k.rusak > 0 %}<span class="badge" data-status="rusak">{{ k.rusak }} Rusak</span>{% endif %}{% if k.pensiun > 0 %}<span class="badge" data-status="dipensiunkan">{{ k.pensiun }} Dipensiunkan</span>{% endif %}</span>
+            <span class="row-meta"><span>{{ k.unit[0].jenis_label }}</span><span>{{ k.unit[0].cabang }}</span><span>{{ k.unit[0].klien }}</span><span class="hide-sm muted">–</span></span>
+            <span class="row-end"></span>
+          </summary>
+          <ul class="rows rows-cols rows-aset">
+        {% endif %}
+        {% for b in k.unit %}
         <li class="row" data-status="{{ b.pantau }}">
+          <input class="pilih" type="checkbox" name="id" value="{{ b.id }}" form="ubah-status" aria-label="Pilih {{ b.nama }}">
           <span class="led" data-status="{{ b.pantau }}"><span class="sr">{{ b.pantau_label }}</span></span>
           <span class="row-name"><a class="row-link" href="/aset/{{ b.id }}">{{ b.nama }}</a>{% if let Some(x) = b.alias %}<span class="row-alias small muted">{{ x }}</span>{% endif %}{% if b.perlu_dicek %}<span class="badge" data-status="perlu-dicek">Perlu dicek</span>{% endif %}{% if b.perlu_dilengkapi %}<span class="badge" data-status="perlu-dilengkapi">Perlu dilengkapi</span>{% endif %}{% if b.status != "aktif" %}<span class="badge" data-status="{{ b.status }}">{{ b.status_label }}</span>{% endif %}</span>
           <span class="row-meta"><span>{{ b.jenis_label }}</span><span>{{ b.cabang }}</span><span>{{ b.klien }}</span><span class="hide-sm{% if b.pemakai.is_none() %} muted{% endif %}">{% if let Some(p) = b.pemakai %}{{ p }}{% else %}–{% endif %}</span></span>
           {% if let Some(t) = b.terakhir %}<time class="row-end" data-time="{{ t }}">{{ t }}</time>{% else if b.koneksi.is_some() %}<span class="row-end">Belum melapor</span>{% else %}<span class="row-end">Tanpa agent</span>{% endif %}
         </li>
         {% endfor %}
+        {% if k.unit.len() > 1 %}</ul></details></li>{% endif %}
+        {% endfor %}
       </ul>
       {% endif %}
       {% if total > 0 %}
       <nav class="pager" aria-label="Halaman">
-        <span class="small muted">{{ dari + 1 }}–{{ dari + baris.len() }} dari {{ total }}</span>
+        <span class="small muted">{{ dari + 1 }}–{{ dari + kelompok.len() }} dari {{ total }}{% if jumlah_aset != total %} · {{ jumlah_aset }} aset{% endif %}</span>
         {% if hal > 1 %}<a class="btn" href="/aset?{{ query }}hal={{ hal - 1 }}">Sebelumnya</a>{% else %}<a class="btn" aria-disabled="true">Sebelumnya</a>{% endif %}
-        {% if dari + baris.len() < total %}<a class="btn" href="/aset?{{ query }}hal={{ hal + 1 }}">Berikutnya</a>{% else %}<a class="btn" aria-disabled="true">Berikutnya</a>{% endif %}
+        {% if dari + kelompok.len() < total %}<a class="btn" href="/aset?{{ query }}hal={{ hal + 1 }}">Berikutnya</a>{% else %}<a class="btn" aria-disabled="true">Berikutnya</a>{% endif %}
       </nav>
       {% endif %}
     </section>
