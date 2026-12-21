@@ -35,6 +35,7 @@
             <div class="filters-act"><button class="btn">Terapkan filter</button><a class="btn-text" href="/aktivitas">Hapus filter</a></div>
           </div>
         </details>
+        <a class="btn" href="/aktivitas/ekspor.xlsx?{{ query }}">Ekspor Excel</a>
         {% if let Some(a) = aset %}<p class="small muted">Hanya aset <a href="/aset/{{ a.0 }}">{{ a.1 }}</a></p>{% endif %}
       </form>
       {% if baris.is_empty() %}

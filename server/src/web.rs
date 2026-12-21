@@ -37,6 +37,7 @@ pub fn router(db: SqlitePool) -> Router {
         .route("/aset/{id}/hapus", post(aset::hapus))
         .route("/aset/{id}/cabut", post(agent::cabut))
         .route("/aktivitas", get(aktivitas::daftar))
+        .route("/aktivitas/ekspor.xlsx", get(aktivitas::ekspor))
         .route("/aktivitas/baru", get(aktivitas::form_baru).post(aktivitas::tambah))
         .route("/aktivitas/{id}", get(aktivitas::form_ubah).post(aktivitas::ubah))
         .route("/aktivitas/{id}/hapus", post(aktivitas::hapus))

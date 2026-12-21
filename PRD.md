@@ -1,7 +1,7 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.10
+- Versi: 1.11
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
 - Terakhir diubah: 2026-12-21
@@ -19,6 +19,7 @@
 | 1.8 | 2026-12-21 | FR-04: kolom `alias` (migration `0002`), tombol "Duplikat" untuk mencatat aset sejenis, dan ekspor daftar aset ke Excel sesuai filter (AC-04.9–04.11). FR-13: kolom `alias` di template; baris berisi `kode_aset` (dari file ekspor) ditolak supaya aset tidak dobel (EC-28, AC-13.11). Siapa pemakai perangkat tetap memakai kolom `pemakai`; aset rusak tetap memakai status Rusak. |
 | 1.9 | 2026-12-21 | FR-03: perintah pasang agent di halaman cabang mengunduh exe dari server (`/static/pantauit-agent.exe`, ikut di paket, tanpa login) lalu memasangnya; ada tautan unduh untuk pasang manual (AC-03.5). |
 | 1.10 | 2026-12-21 | FR-15 Spesifikasi PC: agent 1.1.0 mengirim pabrikan, model, motherboard, BIOS, prosesor, keping RAM, GPU, kapasitas disk, build Windows, dan MAC (dibaca maks 1 kali per 60 menit). Panel "Spesifikasi" di detail aset. Merek dan model aset yang kosong diisi otomatis, tercatat di audit (`agent.isi_aset`). Kolom `agent.spek`, `disk[].total_gb`, EC-29. Tanpa library baru. |
+| 1.11 | 2026-12-21 | FR-08: ekspor daftar aktivitas ke Excel sesuai filter, untuk laporan IT (AC-08.5). Tanpa migration dan library baru. |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -116,7 +117,7 @@ Klien tidak login di versi 1.
 - Riwayat dan grafik CPU/RAM/disk (versi 1 hanya nilai terakhir)
 - "Penjaga cabang": satu PC per cabang yang ikut mengecek printer, CCTV, dan router di jaringannya
 - Salinan backup otomatis ke NAS/cloud; kompresi file backup
-- Ekspor laporan selain daftar aset (daftar aset sudah bisa diekspor ke Excel, FR-04)
+- Ekspor laporan selain daftar aset dan aktivitas (keduanya sudah bisa diekspor ke Excel, FR-04 dan FR-08)
 - Label QR aset, pengingat garansi habis
 - Update agent otomatis; pemasangan agent massal (GPO)
 - Code signing untuk file agent
@@ -232,12 +233,13 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
 - Peran: Superadmin, IT (klien sendiri)
 - Prioritas: Wajib
 - Terkait: BR-06, BR-11
-- Deskripsi: Mencatat pekerjaan IT. Cabang wajib diisi, aset boleh kosong (A-07). Jenis: perbaikan, instalasi, maintenance, lainnya. Teknisi = pengguna yang mencatat.
+- Deskripsi: Mencatat pekerjaan IT. Cabang wajib diisi, aset boleh kosong (A-07). Jenis: perbaikan, instalasi, maintenance, lainnya. Teknisi = pengguna yang mencatat. Tombol "Ekspor Excel" di daftar aktivitas mengunduh semua aktivitas yang cocok dengan filter saat itu (tanpa batas halaman) sebagai .xlsx untuk laporan, berkolom Tanggal kerja, Jenis, Klien, Cabang, Aset, Kode aset, Teknisi, dan Keterangan lengkap. Tanggal kerja berupa tanggal Excel dan baris judul punya filter, jadi bisa dipilah per bulan di Excel.
 - Kriteria penerimaan:
   - AC-08.1 Given IT "sari" mencatat "Ganti toner" berjenis perbaikan untuk aset Printer Lt.2, When disimpan, Then aktivitas muncul di riwayat aset dan daftar aktivitas cabang dengan teknisi "sari".
   - AC-08.2 Given keterangan kosong, When disimpan, Then ditolak dengan pesan "Keterangan wajib diisi"; Given tanggal kerja besok (zona cabang), Then ditolak dengan pesan "Tanggal kerja tidak boleh di masa depan".
   - AC-08.3 Given aktivitas buatan "sari", When IT "doni" mencoba mengubahnya, Then ditolak 403; When Superadmin mengubahnya, Then tersimpan dan audit mencatat nilai lama dan baru.
   - AC-08.4 Given aktivitas "Tarik kabel LAN lantai 2" tanpa aset di cabang Medan, When disimpan, Then tersimpan dan muncul di daftar aktivitas cabang Medan.
+  - AC-08.5 Given IT "sari" dibatasi ke Klien A dan ada aktivitas di Klien A dan Klien B, When menekan "Ekspor Excel", Then file .xlsx berisi aktivitas Klien A saja sesuai filter, aktivitas tanpa aset tertulis "Tanpa aset"; tanpa login dialihkan ke halaman login.
 
 ### FR-09: Log audit
 - Peran: Superadmin (lihat); sistem (catat)
@@ -550,6 +552,7 @@ Versi skema dibaca dari tabel `_sqlx_migrations` milik SQLx.
 | Hapus aset permanen | Ya (BR-05) | Tidak |
 | Cabut token agent | Ya | Ya (klien sendiri) |
 | Catat aktivitas | Ya | Ya (klien sendiri) |
+| Ekspor aktivitas ke Excel | Ya | Ya (klien sendiri) |
 | Ubah aktivitas | Ya | Hanya buatan sendiri |
 | Hapus aktivitas | Ya | Tidak |
 | Lihat log audit | Ya | Tidak |

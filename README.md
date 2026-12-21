@@ -24,6 +24,7 @@ Tes: `cargo test --workspace` dari folder paling atas (server memakai database d
 - **Banyak aset sejenis** (misalnya 20 UPS beda merek, sebagian rusak): tambah satu, lalu tekan **Duplikat** di detail aset. Form terisi data yang sama dengan angka di akhir nama dinaikkan (UPS-01 → UPS-02); nomor seri, pemakai, dan alias dikosongkan. Ganti merek, model, atau status (Aktif/Rusak) yang beda, lalu simpan.
 - **Pemakai** = siapa yang memakai perangkat. **Alias** = nama panggilan perangkat, misalnya "PC kasir depan". Keduanya ikut dicari.
 - **Ekspor Excel** di halaman Aset mengunduh aset yang cocok dengan pencarian dan filter saat itu. Kolomnya sama dengan template impor, jadi file ini bisa dipakai untuk menambah aset lewat Impor: hapus baris aset lama dan isi baris baru dengan `kode_aset` kosong. Impor tidak mengubah aset yang sudah ada.
+- **Ekspor Excel** di halaman Aktivitas mengunduh aktivitas yang cocok dengan filter (misalnya satu bulan atau satu cabang) untuk laporan IT. Tanggal kerja tersimpan sebagai tanggal, jadi bisa difilter per bulan di Excel.
 
 ## Pasang di server Windows
 

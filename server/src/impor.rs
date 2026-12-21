@@ -52,7 +52,7 @@ const ERROR_EXCEL: [&str; 7] = ["#N/A", "#VALUE!", "#REF!", "#DIV/0!", "#NUM!", 
 /// (nomor baris seperti di Excel, isi sel). Baris pertama = judul kolom. Err = pesan untuk seluruh file.
 type Baris = Vec<(usize, Vec<String>)>;
 
-fn baca_file(isi: &[u8]) -> Result<Baris, &'static str> {
+pub(crate) fn baca_file(isi: &[u8]) -> Result<Baris, &'static str> {
     // xlsx/ods = arsip zip; xls lama = berkas OLE
     if isi.starts_with(b"PK\x03\x04") || isi.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) { baca_excel(isi) } else { baca_csv(isi) }
 }
@@ -432,7 +432,7 @@ pub fn buat_xlsx() -> Result<Vec<u8>, XlsxError> {
     buku.save_to_buffer()
 }
 
-fn kirim_xlsx(nama_file: &str, isi: Result<Vec<u8>, XlsxError>) -> Response {
+pub fn kirim_xlsx(nama_file: &str, isi: Result<Vec<u8>, XlsxError>) -> Response {
     match isi {
         Ok(isi) => {
             let jenis = (header::CONTENT_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

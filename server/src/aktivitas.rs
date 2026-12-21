@@ -8,6 +8,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Redirect, Response},
 };
+use rust_xlsxwriter::{ExcelDateTime, Format, FormatAlign, Workbook, XlsxError};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::{SqliteConnection, SqlitePool};
@@ -15,6 +16,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 use crate::aset::{DIUBAH_ORANG_LAIN, Grup, Opsi, PER_HALAMAN, label, opsi, panjang, pilihan_cabang, tanggal};
 use crate::audit::{self, Audit, beda};
 use crate::auth::{FormCsrf, Sesi};
+use crate::impor::kirim_xlsx;
 use crate::web::{Gagal, angka, galat, gagal_server, halaman, id_url, isi, query, tak_ada};
 
 pub const JENIS: [(&str, &str); 4] =
@@ -30,6 +32,8 @@ pub struct Baris {
     keterangan: String,
     pub created_at: String,
     pub aset: Option<String>,
+    kode_aset: Option<String>,
+    klien: String,
     pub cabang: String,
     pub teknisi: String,
     total: i64,
@@ -63,10 +67,11 @@ pub struct Filter {
 /// `urut_catat`: yang baru dicatat di atas (beranda); selain itu urut tanggal kerja.
 pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter, batas: i64, lewati: i64, urut_catat: bool) -> sqlx::Result<Vec<Baris>> {
     sqlx::query_as(
-        "SELECT t.id, t.jenis, t.tgl_kerja, t.keterangan, t.created_at, a.nama AS aset, c.nama AS cabang,
-                p.username AS teknisi, count(*) OVER () AS total
+        "SELECT t.id, t.jenis, t.tgl_kerja, t.keterangan, t.created_at, a.nama AS aset, a.kode_aset, k.nama AS klien,
+                c.nama AS cabang, p.username AS teknisi, count(*) OVER () AS total
          FROM aktivitas t
          JOIN cabang c ON c.id = t.cabang_id
+         JOIN klien k ON k.id = c.klien_id
          JOIN pengguna p ON p.id = t.dibuat_oleh
          LEFT JOIN aset a ON a.id = t.aset_id
          WHERE (?1 IS NULL OR c.klien_id IN (SELECT value FROM json_each(?1)))
@@ -160,6 +165,65 @@ pub async fn daftar(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<Fi
         pesan: f.tersimpan.is_some().then_some("Aktivitas dihapus"),
     };
     halaman(StatusCode::OK, h)
+}
+
+// ---------- Ekspor ----------
+
+/// Baris aktivitas → .xlsx untuk laporan: tanggal kerja berupa tanggal Excel (bisa difilter per bulan), sisanya teks.
+pub fn buat_ekspor(baris: &[Baris]) -> Result<Vec<u8>, XlsxError> {
+    const KOLOM: [(&str, f64); 8] = [
+        ("Tanggal kerja", 14.0),
+        ("Jenis", 13.0),
+        ("Klien", 18.0),
+        ("Cabang", 18.0),
+        ("Aset", 22.0),
+        ("Kode aset", 14.0),
+        ("Teknisi", 12.0),
+        ("Keterangan", 60.0),
+    ];
+    let mut buku = Workbook::new();
+    let judul = Format::new().set_bold();
+    let teks = Format::new().set_num_format("@").set_text_wrap().set_align(FormatAlign::Top);
+    let tgl = Format::new().set_num_format("dd/mm/yyyy").set_align(FormatAlign::Top);
+    let lembar = buku.add_worksheet().set_name("Aktivitas")?;
+    for (c, (k, lebar)) in KOLOM.iter().enumerate() {
+        lembar.set_column_width(c as u16, *lebar)?;
+        lembar.write_string_with_format(0, c as u16, *k, &judul)?;
+    }
+    for (i, b) in baris.iter().enumerate() {
+        let r = i as u32 + 1;
+        match ExcelDateTime::parse_from_str(&b.tgl_kerja) {
+            Ok(d) => lembar.write_datetime_with_format(r, 0, &d, &tgl)?,
+            Err(_) => lembar.write_string_with_format(r, 0, &b.tgl_kerja, &teks)?,
+        };
+        let sel = [
+            b.jenis(),
+            &b.klien,
+            &b.cabang,
+            b.aset.as_deref().unwrap_or("Tanpa aset"),
+            b.kode_aset.as_deref().unwrap_or_default(),
+            &b.teknisi,
+            &b.keterangan,
+        ];
+        for (c, isi) in sel.iter().enumerate() {
+            lembar.write_string_with_format(r, c as u16 + 1, *isi, &teks)?;
+        }
+    }
+    lembar.autofilter(0, 0, baris.len() as u32, KOLOM.len() as u16 - 1)?;
+    lembar.set_freeze_panes(1, 0)?;
+    buku.save_to_buffer()
+}
+
+/// Semua aktivitas sesuai filter halaman Aktivitas (tanpa batas halaman), hanya klien yang boleh diakses (BR-04).
+pub async fn ekspor(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<Filter>) -> Response {
+    let (baris, waktu) = match tokio::try_join!(
+        cari(&db, &sesi, &f, -1, 0, false),
+        sqlx::query_scalar::<_, String>("SELECT strftime('%Y%m%d-%H%M', 'now', '+7 hours')").fetch_one(&db)
+    ) {
+        Ok(x) => x,
+        Err(e) => return gagal_server(e),
+    };
+    kirim_xlsx(&format!("aktivitas-{waktu}.xlsx"), buat_ekspor(&baris))
 }
 
 // ---------- Simpan ----------
@@ -559,6 +623,24 @@ mod tes {
             Err(Gagal::TidakAda) => "404",
             x => panic!("{x:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn ekspor_laporan() {
+        let u = siapkan().await;
+        let sari = pengguna_it(&u, 2, "sari", Some(1)).await;
+        let printer = crate::aset::simpan(&u.db, &u.admin, None, &data("Printer Lt.2", u.medan)).await.unwrap();
+        simpan(&u.db, &sari, None, &kerja(Some(printer), 0, "Ganti toner\nCek roller", "2026-12-01")).await.unwrap();
+        simpan(&u.db, &sari, None, &kerja(None, u.binjai, "Tarik kabel LAN", "2026-11-15")).await.unwrap();
+        simpan(&u.db, &u.admin, None, &kerja(None, u.denpasar, "Pasang AP baru", "2026-11-20")).await.unwrap();
+        // AC-08.5: tanpa batas halaman, klien lain tidak ikut (BR-04)
+        let b = cari(&u.db, &sari, &Filter::default(), -1, 0, false).await.unwrap();
+        let file = buat_ekspor(&b).unwrap();
+        let baris: Vec<_> = crate::impor::baca_file(&file).unwrap().into_iter().map(|(_, r)| r).collect();
+        assert_eq!(baris.len(), 3);
+        assert_eq!(baris[0], ["Tanggal kerja", "Jenis", "Klien", "Cabang", "Aset", "Kode aset", "Teknisi", "Keterangan"]);
+        assert_eq!(baris[1], ["2026-12-01", "Perbaikan", "Klien A", "Medan", "Printer Lt.2", "AST-000001", "sari", "Ganti toner\nCek roller"]);
+        assert_eq!(baris[2], ["2026-11-15", "Perbaikan", "Klien A", "Binjai", "Tanpa aset", "", "sari", "Tarik kabel LAN"]);
     }
 
     #[tokio::test]
