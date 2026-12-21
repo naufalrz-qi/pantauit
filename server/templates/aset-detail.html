@@ -4,7 +4,7 @@
   <header class="pagehead">
     <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
     <h1>{{ a.nama }}</h1>
-    <div class="pagehead-act"><a class="btn" href="/aset/{{ a.id }}/ubah">Ubah</a></div>
+    <div class="pagehead-act"><a class="btn" href="/aset/baru?dari={{ a.id }}">Duplikat</a><a class="btn" href="/aset/{{ a.id }}/ubah">Ubah</a></div>
   </header>
   <div class="content">
     {% if let Some(p) = pesan %}
@@ -23,6 +23,7 @@
         <section class="panel" id="p-data" aria-labelledby="h-data">
           <div class="panel-head"><h2 id="h-data">Data aset</h2></div>
           <dl class="panel-body kv">
+            {% if let Some(x) = a.alias %}<dt>Alias</dt><dd>{{ x }}</dd>{% endif %}
             <dt>Jenis</dt><dd>{{ jenis() }}</dd>
             <dt>Klien</dt><dd>{{ a.klien }}</dd>
             <dt>Cabang</dt><dd><a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a></dd>

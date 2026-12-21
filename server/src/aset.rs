@@ -330,6 +330,15 @@ pub struct Baris {
     pub status: String,
     pub perlu_dilengkapi: bool,
     pub pemakai: Option<String>,
+    pub alias: Option<String>,
+    pub kode_aset: String,
+    pub merek: Option<String>,
+    pub model: Option<String>,
+    pub nomor_seri: Option<String>,
+    pub tgl_beli: Option<String>,
+    pub garansi_sampai: Option<String>,
+    pub harga_beli: Option<i64>,
+    pub catatan: Option<String>,
     pub jadwal_hari: i64,
     pub jadwal_mulai: Option<String>,
     pub jadwal_selesai: Option<String>,
@@ -377,7 +386,8 @@ struct HalamanDaftar {
 pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter) -> sqlx::Result<Vec<Baris>> {
     let q = isi(&f.q).map(|q| format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")));
     let mut baris: Vec<Baris> = sqlx::query_as(
-        "SELECT a.id, a.nama, a.jenis, a.status, a.perlu_dilengkapi = 1 AS perlu_dilengkapi, a.pemakai,
+        "SELECT a.id, a.nama, a.jenis, a.status, a.perlu_dilengkapi = 1 AS perlu_dilengkapi, a.pemakai, a.alias,
+                a.kode_aset, a.merek, a.model, a.nomor_seri, a.tgl_beli, a.garansi_sampai, a.harga_beli, a.catatan,
                 a.jadwal_hari, a.jadwal_mulai, a.jadwal_selesai,
                 c.id AS cabang_id, c.nama AS cabang, c.utc_offset_menit AS offset, k.nama AS klien,
                 g.status_koneksi AS koneksi, g.terakhir_melapor AS terakhir, unixepoch(g.terakhir_melapor) AS terakhir_unix,
@@ -394,7 +404,7 @@ pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter) -> sqlx::Result<Vec<
            AND (?6 = 0 OR a.perlu_dilengkapi = 1)
            AND (?7 = 0 OR g.perlu_dicek = 1)
            AND (?8 IS NULL OR a.nama LIKE ?8 ESCAPE '\\' OR a.kode_aset LIKE ?8 ESCAPE '\\'
-                OR a.nomor_seri LIKE ?8 ESCAPE '\\' OR a.pemakai LIKE ?8 ESCAPE '\\')
+                OR a.nomor_seri LIKE ?8 ESCAPE '\\' OR a.pemakai LIKE ?8 ESCAPE '\\' OR a.alias LIKE ?8 ESCAPE '\\')
          ORDER BY a.nama COLLATE NOCASE, a.id",
     )
     .bind(sesi.filter_klien())
@@ -473,6 +483,7 @@ pub struct Data {
     pub nomor_seri: String,
     pub cabang_id: i64,
     pub pemakai: String,
+    pub alias: String,
     pub tgl_beli: String,
     pub garansi_sampai: String,
     pub harga: String,
@@ -484,6 +495,28 @@ pub struct Data {
 }
 
 impl Data {
+    fn dari_nilai(n: Nilai, versi: i64) -> Data {
+        Data {
+            nama: n.nama,
+            jenis: n.jenis,
+            status: n.status,
+            merek: n.merek.unwrap_or_default(),
+            model: n.model.unwrap_or_default(),
+            nomor_seri: n.nomor_seri.unwrap_or_default(),
+            cabang_id: n.cabang_id,
+            pemakai: n.pemakai.unwrap_or_default(),
+            alias: n.alias.unwrap_or_default(),
+            tgl_beli: n.tgl_beli.unwrap_or_default(),
+            garansi_sampai: n.garansi_sampai.unwrap_or_default(),
+            harga: n.harga_beli.map(ribuan).unwrap_or_default(),
+            hari: n.jadwal_hari,
+            mulai: n.jadwal_mulai.unwrap_or_default(),
+            selesai: n.jadwal_selesai.unwrap_or_default(),
+            catatan: n.catatan.unwrap_or_default(),
+            versi,
+        }
+    }
+
     fn dari_isian(f: &Isian) -> Data {
         let t = |k| isian(f, k).trim().to_owned();
         Data {
@@ -495,6 +528,7 @@ impl Data {
             nomor_seri: t("nomor_seri").to_uppercase(), // BR-10
             cabang_id: t("cabang_id").parse().unwrap_or(0),
             pemakai: t("pemakai"),
+            alias: t("alias"),
             tgl_beli: t("tgl_beli"),
             garansi_sampai: t("garansi_sampai"),
             harga: t("harga_beli"),
@@ -530,11 +564,12 @@ pub struct Nilai {
     pub jadwal_mulai: Option<String>,
     pub jadwal_selesai: Option<String>,
     pub catatan: Option<String>,
+    pub alias: Option<String>,
 }
 
 type Q<'q> = sqlx::query::Query<'q, sqlx::Sqlite, <sqlx::Sqlite as sqlx::Database>::Arguments>;
 
-/// Bind 15 kolom Nilai sesuai urutan kolom di INSERT/UPDATE.
+/// Bind 16 kolom Nilai sesuai urutan kolom di INSERT/UPDATE.
 fn ikat<'q>(q: Q<'q>, n: &Nilai) -> Q<'q> {
     q.bind(n.cabang_id)
         .bind(&n.nama)
@@ -551,6 +586,18 @@ fn ikat<'q>(q: Q<'q>, n: &Nilai) -> Q<'q> {
         .bind(&n.jadwal_mulai)
         .bind(&n.jadwal_selesai)
         .bind(&n.catatan)
+        .bind(&n.alias)
+}
+
+async fn nilai<'e>(db: impl SqliteExecutor<'e>, id: i64) -> sqlx::Result<Nilai> {
+    sqlx::query_as(
+        "SELECT cabang_id, nama, jenis, status, merek, model, nomor_seri, pemakai, tgl_beli, garansi_sampai,
+                harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan, alias
+         FROM aset WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
 }
 
 /// Aset lain di klien cabang itu yang memakai nomor seri ini (BR-10).
@@ -570,6 +617,7 @@ pub fn periksa(d: &Data) -> Result<Nilai, Gagal> {
         ("model", &d.model, 100, "Model maksimal 100 karakter"),
         ("nomor_seri", &d.nomor_seri, 100, "Nomor seri maksimal 100 karakter"),
         ("pemakai", &d.pemakai, 100, "Pemakai maksimal 100 karakter"),
+        ("alias", &d.alias, 100, "Alias maksimal 100 karakter"),
         ("catatan", &d.catatan, 1000, "Catatan maksimal 1.000 karakter"),
     ];
     if !(1..=100).contains(&panjang(&d.nama)) {
@@ -610,6 +658,7 @@ pub fn periksa(d: &Data) -> Result<Nilai, Gagal> {
         jadwal_mulai,
         jadwal_selesai,
         catatan: opsional(&d.catatan),
+        alias: opsional(&d.alias),
     })
 }
 
@@ -617,8 +666,8 @@ pub fn periksa(d: &Data) -> Result<Nilai, Gagal> {
 pub async fn sisipkan<'e>(db: impl SqliteExecutor<'e>, klien_id: i64, n: &Nilai) -> sqlx::Result<i64> {
     let q = sqlx::query(
         "INSERT INTO aset (klien_id, cabang_id, nama, jenis, status, merek, model, nomor_seri, pemakai, tgl_beli,
-                           garansi_sampai, harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           garansi_sampai, harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan, alias)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     Ok(ikat(q.bind(klien_id), n).execute(db).await?.last_insert_rowid())
 }
@@ -687,14 +736,7 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
         }
         Some(id) => {
             let (klien_lama, versi, status_lama) = lama.expect("sudah dicek di atas");
-            let nilai_lama: Nilai = sqlx::query_as(
-                "SELECT cabang_id, nama, jenis, status, merek, model, nomor_seri, pemakai, tgl_beli, garansi_sampai,
-                        harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan
-                 FROM aset WHERE id = ?",
-            )
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+            let nilai_lama = nilai(&mut *tx, id).await?;
             if versi != d.versi {
                 return Err(Gagal::Isian("umum", DIUBAH_ORANG_LAIN));
             }
@@ -714,7 +756,7 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
                 sqlx::query(
                     "UPDATE aset SET cabang_id = ?, nama = ?, jenis = ?, status = ?, merek = ?, model = ?, nomor_seri = ?,
                             pemakai = ?, tgl_beli = ?, garansi_sampai = ?, harga_beli = ?, jadwal_hari = ?, jadwal_mulai = ?,
-                            jadwal_selesai = ?, catatan = ?, perlu_dilengkapi = 0, versi = versi + 1,
+                            jadwal_selesai = ?, catatan = ?, alias = ?, perlu_dilengkapi = 0, versi = versi + 1,
                             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                      WHERE id = ? AND versi = ?",
                 ),
@@ -814,6 +856,8 @@ struct HalamanForm {
     /// jumlah aktivitas, untuk panel hapus (form ubah)
     aktivitas: i64,
     kembar: Option<(i64, String)>,
+    /// nama aset sumber saat menduplikat
+    salinan: Option<String>,
     err_kolom: &'static str,
     err_pesan: &'static str,
 }
@@ -834,7 +878,7 @@ async fn muat_form(db: &SqlitePool, sesi: &Sesi, id: Option<i64>, d: &Data, pesa
     Ok((grup, offset, aktivitas, kembar))
 }
 
-async fn tampil_form(db: &SqlitePool, sesi: Sesi, id: Option<i64>, d: Data, err: (&'static str, &'static str)) -> Response {
+async fn tampil_form(db: &SqlitePool, sesi: Sesi, id: Option<i64>, d: Data, err: (&'static str, &'static str), salinan: Option<String>) -> Response {
     match muat_form(db, &sesi, id, &d, err.1).await {
         Ok((grup, offset, aktivitas, kembar)) => {
             let status = if err.0.is_empty() { StatusCode::OK } else { StatusCode::UNPROCESSABLE_ENTITY };
@@ -852,6 +896,7 @@ async fn tampil_form(db: &SqlitePool, sesi: Sesi, id: Option<i64>, d: Data, err:
                 zona,
                 aktivitas,
                 kembar,
+                salinan,
                 err_kolom: err.0,
                 err_pesan: err.1,
             };
@@ -864,53 +909,57 @@ async fn tampil_form(db: &SqlitePool, sesi: Sesi, id: Option<i64>, d: Data, err:
 #[derive(Deserialize)]
 pub struct QueryBaru {
     cabang: Option<i64>,
+    /// id aset yang diduplikat
+    dari: Option<String>,
 }
 
 pub async fn form_baru(State(db): State<SqlitePool>, sesi: Sesi, Query(q): Query<QueryBaru>) -> Response {
-    let d = Data { jenis: "pc".into(), status: "aktif".into(), cabang_id: q.cabang.unwrap_or(0), ..Default::default() };
-    tampil_form(&db, sesi, None, d, ("", "")).await
+    let Some(dari) = q.dari else {
+        let d = Data { jenis: "pc".into(), status: "aktif".into(), cabang_id: q.cabang.unwrap_or(0), ..Default::default() };
+        return tampil_form(&db, sesi, None, d, ("", ""), None).await;
+    };
+    let Ok(id) = id_url(&dari) else { return tak_ada() };
+    let n = match muat_aset(&db, &sesi, id).await {
+        Ok(Some((n, _))) => n,
+        Ok(None) => return tak_ada(),
+        Err(e) => return gagal_server(e),
+    };
+    let sumber = n.nama.clone();
+    let d = salin(Data::dari_nilai(n, 0));
+    tampil_form(&db, sesi, None, d, ("", ""), Some(sumber)).await
+}
+
+/// Isian form untuk aset sejenis: nomor seri (unik), pemakai, dan alias dikosongkan; angka di akhir nama dinaikkan.
+fn salin(d: Data) -> Data {
+    Data { nama: nama_berikutnya(&d.nama), nomor_seri: String::new(), pemakai: String::new(), alias: String::new(), ..d }
+}
+
+/// "UPS-09" → "UPS-10", "PC-FIN-003" → "PC-FIN-004". Nama tanpa angka di akhir tidak diubah.
+fn nama_berikutnya(nama: &str) -> String {
+    let depan = nama.trim_end_matches(|c: char| c.is_ascii_digit());
+    let angka = &nama[depan.len()..];
+    match angka.parse::<u64>() {
+        Ok(n) if angka.len() <= 18 => format!("{depan}{:0lebar$}", n + 1, lebar = angka.len()),
+        _ => nama.to_owned(),
+    }
+}
+
+/// Aset + versinya, jika ada dan terlihat oleh sesi (EC-13).
+async fn muat_aset(db: &SqlitePool, sesi: &Sesi, id: i64) -> sqlx::Result<Option<(Nilai, i64)>> {
+    let lihat: Option<(i64, i64)> = sqlx::query_as("SELECT klien_id, versi FROM aset WHERE id = ?").bind(id).fetch_optional(db).await?;
+    match lihat {
+        Some((k, versi)) if sesi.boleh_klien(k) => Ok(Some((nilai(db, id).await?, versi))),
+        _ => Ok(None),
+    }
 }
 
 pub async fn form_ubah(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi) -> Response {
     let Ok(id) = id_url(&id) else { return tak_ada() };
-    let hasil: sqlx::Result<Option<(i64, i64)>> =
-        sqlx::query_as("SELECT klien_id, versi FROM aset WHERE id = ?").bind(id).fetch_optional(&db).await;
-    let versi = match hasil {
-        Ok(Some((k, v))) if sesi.boleh_klien(k) => v,
-        Ok(_) => return tak_ada(),
-        Err(e) => return gagal_server(e),
-    };
-    let n: Nilai = match sqlx::query_as(
-        "SELECT cabang_id, nama, jenis, status, merek, model, nomor_seri, pemakai, tgl_beli, garansi_sampai,
-                harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan
-         FROM aset WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_one(&db)
-    .await
-    {
-        Ok(n) => n,
-        Err(e) => return gagal_server(e),
-    };
-    let d = Data {
-        nama: n.nama,
-        jenis: n.jenis,
-        status: n.status,
-        merek: n.merek.unwrap_or_default(),
-        model: n.model.unwrap_or_default(),
-        nomor_seri: n.nomor_seri.unwrap_or_default(),
-        cabang_id: n.cabang_id,
-        pemakai: n.pemakai.unwrap_or_default(),
-        tgl_beli: n.tgl_beli.unwrap_or_default(),
-        garansi_sampai: n.garansi_sampai.unwrap_or_default(),
-        harga: n.harga_beli.map(ribuan).unwrap_or_default(),
-        hari: n.jadwal_hari,
-        mulai: n.jadwal_mulai.unwrap_or_default(),
-        selesai: n.jadwal_selesai.unwrap_or_default(),
-        catatan: n.catatan.unwrap_or_default(),
-        versi,
-    };
-    tampil_form(&db, sesi, Some(id), d, ("", "")).await
+    match muat_aset(&db, &sesi, id).await {
+        Ok(Some((n, versi))) => tampil_form(&db, sesi, Some(id), Data::dari_nilai(n, versi), ("", ""), None).await,
+        Ok(None) => tak_ada(),
+        Err(e) => gagal_server(e),
+    }
 }
 
 pub async fn tambah(State(db): State<SqlitePool>, sesi: Sesi, Form(f): Form<Isian>) -> Response {
@@ -931,7 +980,7 @@ async fn proses(db: &SqlitePool, sesi: Sesi, id: Option<i64>, f: Isian) -> Respo
     let d = Data::dari_isian(&f);
     match simpan(db, &sesi, id, &d).await {
         Ok(id) => Redirect::to(&format!("/aset/{id}?tersimpan=1")).into_response(),
-        Err(Gagal::Isian(kolom, pesan)) => tampil_form(db, sesi, id, d, (kolom, pesan)).await,
+        Err(Gagal::Isian(kolom, pesan)) => tampil_form(db, sesi, id, d, (kolom, pesan), None).await,
         Err(Gagal::TidakAda) => tak_ada(),
         Err(Gagal::Db(e)) => gagal_server(e),
     }
@@ -964,6 +1013,7 @@ struct Detail {
     model: Option<String>,
     nomor_seri: Option<String>,
     pemakai: Option<String>,
+    alias: Option<String>,
     tgl_beli: Option<String>,
     garansi_sampai: Option<String>,
     harga_beli: Option<i64>,
@@ -1049,7 +1099,7 @@ async fn muat_detail(db: &SqlitePool, sesi: &Sesi, id: i64, offset: i64) -> sqlx
 pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Query(q): Query<QueryTersimpan>) -> Response {
     let Ok(id) = id_url(&id) else { return tak_ada() };
     let hasil: sqlx::Result<Option<Detail>> = sqlx::query_as(
-        "SELECT a.id, a.klien_id, a.kode_aset, a.nama, a.jenis, a.status, a.merek, a.model, a.nomor_seri, a.pemakai,
+        "SELECT a.id, a.klien_id, a.kode_aset, a.nama, a.jenis, a.status, a.merek, a.model, a.nomor_seri, a.pemakai, a.alias,
                 a.tgl_beli, a.garansi_sampai, a.harga_beli, a.perlu_dilengkapi = 1 AS perlu_dilengkapi,
                 a.jadwal_hari, a.jadwal_mulai, a.jadwal_selesai, a.catatan,
                 c.id AS cabang_id, c.nama AS cabang, c.utc_offset_menit AS offset, k.nama AS klien,
@@ -1351,5 +1401,30 @@ pub mod tes {
         assert_eq!(fin.len(), 1);
         let pantau = cari(&u.db, &u.admin, &Filter { pantau: Some("online".into()), ..Default::default() }).await.unwrap();
         assert!(pantau.is_empty());
+    }
+
+    #[tokio::test]
+    async fn alias_dan_duplikat() {
+        let u = siapkan().await;
+        let klien_a: i64 = sqlx::query_scalar("SELECT klien_id FROM cabang WHERE id = ?").bind(u.medan).fetch_one(&u.db).await.unwrap();
+        let sari = Sesi { peran: "it".into(), pengguna_id: 1, klien_boleh: Some(vec![klien_a]), ..u.admin.clone() };
+        let d = Data { alias: "UPS kasir depan".into(), merek: "APC".into(), nomor_seri: "AS1".into(), pemakai: "Kasir".into(), ..data("UPS-09", u.medan) };
+        let id = simpan(&u.db, &u.admin, None, &d).await.unwrap();
+        let b = cari(&u.db, &sari, &Filter { q: Some("kasir dep".into()), ..Default::default() }).await.unwrap();
+        assert_eq!((b.len(), b[0].alias.as_deref()), (1, Some("UPS kasir depan")));
+        let panjang = Data { alias: "x".repeat(101), ..data("UPS-10", u.medan) };
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &panjang).await).0, "alias");
+        // duplikat: data sama, nomor seri/pemakai/alias kosong, angka nama naik → bisa langsung disimpan
+        let (n, _) = muat_aset(&u.db, &sari, id).await.unwrap().unwrap();
+        let s = salin(Data::dari_nilai(n, 0));
+        assert_eq!((s.nama.as_str(), s.merek.as_str(), s.nomor_seri.as_str(), s.pemakai.as_str(), s.alias.as_str()), ("UPS-10", "APC", "", "", ""));
+        simpan(&u.db, &sari, None, &s).await.unwrap();
+        // aset klien lain tidak bisa diduplikat (404)
+        let di_b = simpan(&u.db, &u.admin, None, &data("UPS-DPS", u.denpasar)).await.unwrap();
+        assert!(muat_aset(&u.db, &sari, di_b).await.unwrap().is_none());
+        assert_eq!(nama_berikutnya("PC-FIN-009"), "PC-FIN-010");
+        assert_eq!(nama_berikutnya("UPS-99"), "UPS-100");
+        assert_eq!(nama_berikutnya("UPS Gudang"), "UPS Gudang");
+        assert_eq!(nama_berikutnya("CCTV 1"), "CCTV 2");
     }
 }

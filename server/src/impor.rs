@@ -1,4 +1,5 @@
 //! FR-13: impor aset dari CSV atau XLSX. Semua baris tersimpan atau tidak sama sekali (BR-19).
+//! Juga ekspor daftar aset ke XLSX dengan kolom yang sama, supaya bisa diedit lalu diimpor lagi.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -21,7 +22,7 @@ use crate::auth::Sesi;
 use crate::web::{Gagal, gagal_server, halaman};
 
 /// Kolom template, urut seperti di file.
-pub const KOLOM: [&str; 13] = [
+pub const KOLOM: [&str; 14] = [
     "klien",
     "cabang",
     "nama",
@@ -30,6 +31,7 @@ pub const KOLOM: [&str; 13] = [
     "model",
     "nomor_seri",
     "pemakai",
+    "alias",
     "tgl_beli",
     "garansi_sampai",
     "harga_beli",
@@ -41,6 +43,8 @@ const MAKS_BYTE: usize = 2 * 1024 * 1024;
 const MAKS_MASALAH: usize = 100;
 /// Batas body request untuk unggah: file 2 MB + sisa form multipart.
 pub const BATAS_BODY: usize = MAKS_BYTE + 64 * 1024;
+/// Kolom tambahan di file ekspor. Baris yang mengisinya = aset yang sudah ada, jadi ditolak saat impor.
+const KODE_ASET: &str = "kode_aset";
 const ERROR_EXCEL: [&str; 7] = ["#N/A", "#VALUE!", "#REF!", "#DIV/0!", "#NUM!", "#NAME?", "#NULL!"];
 
 // ---------- Membaca file ----------
@@ -150,6 +154,7 @@ pub async fn periksa(db: &SqlitePool, sesi: &Sesi, isi: &[u8]) -> Result<Hasil, 
     let Some((_, judul)) = semua.next() else { return Err(Gagal::Isian("umum", "File kosong. Pakai template dari halaman ini.")) };
     let judul: Vec<String> = judul.iter().map(|j| j.trim().to_lowercase().replace(' ', "_")).collect();
     let posisi: Vec<Option<usize>> = KOLOM.iter().map(|k| judul.iter().position(|j| j == k)).collect();
+    let posisi_kode = judul.iter().position(|j| j == KODE_ASET);
     if posisi[..4].iter().any(Option::is_none) {
         return Err(Gagal::Isian("umum", "Baris judul harus punya kolom klien, cabang, nama, dan jenis. Pakai template dari halaman ini."));
     }
@@ -188,8 +193,14 @@ pub async fn periksa(db: &SqlitePool, sesi: &Sesi, isi: &[u8]) -> Result<Hasil, 
     let mut siap = Vec::new();
     let mut seri_file: HashMap<(i64, String), usize> = HashMap::new();
     for (no, sel) in &data {
+        // EC-28: impor hanya menambah aset baru (BR-19); baris hasil ekspor akan jadi aset dobel
+        if let Some(kode) = posisi_kode.and_then(|p| sel.get(p)).filter(|k| !k.is_empty()) {
+            let pesan = format!("Aset {kode} sudah ada. Impor hanya untuk aset baru: hapus baris ini, atau kosongkan kode_aset jika memang aset lain.");
+            masalah.push(Masalah { baris: *no, kolom: KODE_ASET, pesan });
+            continue;
+        }
         let ambil = |i: usize| posisi[i].and_then(|p| sel.get(p)).map_or("", String::as_str);
-        let v: [&str; 13] = std::array::from_fn(ambil);
+        let v: [&str; 14] = std::array::from_fn(ambil);
         match periksa_baris(&v, &klien_ada, &cabang_ada, &hari_ini) {
             Err((kolom, pesan)) => masalah.push(Masalah { baris: *no, kolom, pesan }),
             Ok((klien_id, n)) => {
@@ -223,8 +234,8 @@ pub async fn periksa(db: &SqlitePool, sesi: &Sesi, isi: &[u8]) -> Result<Hasil, 
 type Kunci = HashMap<(String, String), (i64, i64)>;
 
 /// Satu baris → (klien_id, aset) atau masalah pertama di baris itu.
-fn periksa_baris(v: &[&str; 13], klien_ada: &HashSet<String>, cabang_ada: &Kunci, hari_ini: &str) -> Result<(i64, aset::Nilai), (&'static str, String)> {
-    let [klien, cabang, nama, jenis, merek, model, seri, pemakai, tgl_beli, garansi, harga, status, catatan] = *v;
+fn periksa_baris(v: &[&str; 14], klien_ada: &HashSet<String>, cabang_ada: &Kunci, hari_ini: &str) -> Result<(i64, aset::Nilai), (&'static str, String)> {
+    let [klien, cabang, nama, jenis, merek, model, seri, pemakai, alias, tgl_beli, garansi, harga, status, catatan] = *v;
     if let Some(i) = v.iter().position(|s| ERROR_EXCEL.contains(s)) {
         return Err((KOLOM[i], format!("Sel berisi error Excel {}. Isi nilainya langsung, bukan rumus.", v[i])));
     }
@@ -274,6 +285,7 @@ fn periksa_baris(v: &[&str; 13], klien_ada: &HashSet<String>, cabang_ada: &Kunci
         nomor_seri: seri.to_uppercase(), // BR-10
         cabang_id,
         pemakai: pemakai.into(),
+        alias: alias.into(),
         tgl_beli,
         garansi_sampai: garansi,
         harga: harga.into(),
@@ -420,14 +432,76 @@ pub fn buat_xlsx() -> Result<Vec<u8>, XlsxError> {
     buku.save_to_buffer()
 }
 
-pub async fn template_xlsx(_sesi: Sesi) -> Response {
-    match buat_xlsx() {
+fn kirim_xlsx(nama_file: &str, isi: Result<Vec<u8>, XlsxError>) -> Response {
+    match isi {
         Ok(isi) => {
             let jenis = (header::CONTENT_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-            ([jenis, (header::CONTENT_DISPOSITION, "attachment; filename=\"template-aset.xlsx\"")], isi).into_response()
+            ([jenis, (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{nama_file}\"").as_str())], isi).into_response()
         }
         Err(e) => gagal_server(e),
     }
+}
+
+pub async fn template_xlsx(_sesi: Sesi) -> Response {
+    kirim_xlsx("template-aset.xlsx", buat_xlsx())
+}
+
+// ---------- Ekspor ----------
+
+/// Baris aset → file .xlsx: `kode_aset` lalu kolom template. Semua sel teks kecuali harga (angka, bisa dijumlah).
+pub fn buat_ekspor(baris: &[aset::Baris]) -> Result<Vec<u8>, XlsxError> {
+    let mut buku = Workbook::new();
+    let teks = Format::new().set_num_format("@");
+    let judul = Format::new().set_bold().set_num_format("@");
+    let rupiah = Format::new().set_num_format("#,##0");
+    let lembar = buku.add_worksheet().set_name("Aset")?;
+    for (i, k) in std::iter::once(KODE_ASET).chain(KOLOM).enumerate() {
+        let c = i as u16;
+        lembar.set_column_format(c, if k == "harga_beli" { &rupiah } else { &teks })?;
+        lembar.set_column_width(c, 16)?;
+        lembar.write_string_with_format(0, c, k, &judul)?;
+    }
+    for (i, b) in baris.iter().enumerate() {
+        let r = i as u32 + 1;
+        let o = |s: &Option<String>| s.clone().unwrap_or_default();
+        let sel = [
+            b.kode_aset.clone(),
+            b.klien.clone(),
+            b.cabang.clone(),
+            b.nama.clone(),
+            b.jenis_label.into(),
+            o(&b.merek),
+            o(&b.model),
+            o(&b.nomor_seri),
+            o(&b.pemakai),
+            o(&b.alias),
+            o(&b.tgl_beli),
+            o(&b.garansi_sampai),
+            String::new(), // harga_beli, ditulis sebagai angka di bawah
+            b.status_label.into(),
+            o(&b.catatan),
+        ];
+        for (c, isi) in sel.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
+            lembar.write_string_with_format(r, c as u16, isi, &teks)?;
+        }
+        if let Some(h) = b.harga_beli {
+            lembar.write_number_with_format(r, 12, h as f64, &rupiah)?;
+        }
+    }
+    lembar.set_freeze_panes(1, 0)?;
+    buku.save_to_buffer()
+}
+
+/// Daftar aset sesuai filter halaman Aset (tanpa batas halaman), hanya klien yang boleh diakses (BR-04).
+pub async fn ekspor(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<aset::Filter>) -> Response {
+    let (baris, waktu) = match tokio::try_join!(
+        aset::cari(&db, &sesi, &f),
+        sqlx::query_scalar::<_, String>("SELECT strftime('%Y%m%d-%H%M', 'now', '+7 hours')").fetch_one(&db)
+    ) {
+        Ok(x) => x,
+        Err(e) => return gagal_server(e),
+    };
+    kirim_xlsx(&format!("aset-{waktu}.xlsx"), buat_ekspor(&baris))
 }
 
 #[cfg(test)]
@@ -607,11 +681,11 @@ mod tes {
         let tanggal = Format::new().set_num_format("dd/mm/yyyy");
         lembar.write_row(1, 0, ["Klien A", "Medan", "LAPTOP-FIN-04", "Laptop"]).unwrap();
         lembar.write_number(1, 6, 123456789012.0).unwrap();
-        lembar.write_number_with_format(1, 8, 46022.0, &tanggal).unwrap(); // 31 Des 2025
-        lembar.write_number(1, 10, 12500000.0).unwrap();
+        lembar.write_number_with_format(1, 9, 46022.0, &tanggal).unwrap(); // 31 Des 2025
+        lembar.write_number(1, 11, 12500000.0).unwrap();
         lembar.write_string(2, 2, "").unwrap(); // baris kosong dilewati
         lembar.write_row(3, 0, ["Klien A", "Binjai", "PC-01", "pc"]).unwrap();
-        lembar.write_number(3, 10, 1250.5).unwrap();
+        lembar.write_number(3, 11, 1250.5).unwrap();
         let isi = buku.save_to_buffer().unwrap();
         let h = periksa(&u.db, &u.admin, &isi).await.unwrap();
         assert_eq!(pesan(&h), ["Baris 4: Harga beli harus bilangan bulat Rupiah"]);
@@ -620,5 +694,51 @@ mod tes {
         // template unduhan bisa dibaca lagi: judul saja → belum ada data
         let template = buat_xlsx().unwrap();
         assert!(matches!(periksa(&u.db, &u.admin, &template).await, Err(Gagal::Isian(_, "Belum ada baris data di bawah baris judul."))));
+    }
+
+    #[tokio::test]
+    async fn ekspor_lalu_impor_lagi() {
+        let u = siapkan().await;
+        let isi = csv(&[
+            "Klien A;Medan;UPS-01;Lainnya;APC;BX1200;12345678901234;Kasir;;2024-01-31;1.250.000;Rusak;Baterai drop",
+            "Klien A;Binjai;PC-01;PC;;;;;;;;;",
+            "Klien B;Denpasar;SRV-DPS-01;Server;;;;;;;;;",
+        ]);
+        let h = periksa(&u.db, &u.admin, &isi).await.unwrap();
+        assert!(h.masalah.is_empty(), "{:?}", pesan(&h));
+        simpan(&u.db, &u.admin, "a.csv", &h.siap).await.unwrap();
+        sqlx::query("UPDATE aset SET alias = 'UPS kasir' WHERE nama = 'UPS-01'").execute(&u.db).await.unwrap();
+        // IT dibatasi Klien A + filter status rusak → hanya UPS-01
+        let sari = Sesi { peran: "it".into(), klien_boleh: Some(vec![u.klien_a]), ..u.admin.clone() };
+        let semua = aset::cari(&u.db, &sari, &aset::Filter::default()).await.unwrap();
+        assert_eq!(semua.len(), 2, "aset Klien B tidak ikut");
+        let rusak = aset::cari(&u.db, &sari, &aset::Filter { status: Some("rusak".into()), ..Default::default() }).await.unwrap();
+        let file = buat_ekspor(&rusak).unwrap();
+        let baris = baca_file(&file).unwrap();
+        assert_eq!(baris[0].1[0], "kode_aset");
+        assert_eq!(&baris[0].1[1..], KOLOM);
+        assert_eq!(
+            baris[1].1,
+            ["AST-000001", "Klien A", "Medan", "UPS-01", "Lainnya", "APC", "BX1200", "12345678901234", "Kasir", "UPS kasir", "", "2024-01-31", "1250000", "Rusak", "Baterai drop"]
+        );
+        assert_eq!(baris.len(), 2);
+        // EC-28: diimpor apa adanya → ditolak, tidak ada yang dobel
+        let h = periksa(&u.db, &u.admin, &file).await.unwrap();
+        assert_eq!(pesan(&h), ["Baris 2: Aset AST-000001 sudah ada. Impor hanya untuk aset baru: hapus baris ini, atau kosongkan kode_aset jika memang aset lain."]);
+        // baris salinan dengan kode_aset kosong dan nomor seri lain → aset baru, alias ikut
+        let mut buku = Workbook::new();
+        let lembar = buku.add_worksheet();
+        for (c, s) in baris[0].1.iter().enumerate() {
+            lembar.write_string(0, c as u16, s).unwrap();
+        }
+        let mut salinan = baris[1].1.clone();
+        (salinan[0], salinan[3], salinan[7], salinan[9]) = (String::new(), "UPS-02".into(), "SN-UPS-02".into(), "UPS gudang".into());
+        for (c, s) in salinan.iter().enumerate() {
+            lembar.write_string(1, c as u16, s).unwrap();
+        }
+        let h = periksa(&u.db, &u.admin, &buku.save_to_buffer().unwrap()).await.unwrap();
+        assert!(h.masalah.is_empty(), "{:?}", pesan(&h));
+        let n = &h.siap[0].1;
+        assert_eq!((n.alias.as_deref(), n.harga_beli, n.status.as_str()), (Some("UPS gudang"), Some(1_250_000), "rusak"));
     }
 }

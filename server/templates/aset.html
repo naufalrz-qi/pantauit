@@ -16,7 +16,7 @@
       <form class="panel-body toolbar" role="search" action="/aset">
         <div class="search">
           <svg class="ico" aria-hidden="true"><use href="/static/icons.svg#search"/></svg>
-          <input type="search" name="q" value="{{ q }}" aria-label="Cari aset" placeholder="Cari nama, kode, nomor seri, pemakai" data-autosubmit="400">
+          <input type="search" name="q" value="{{ q }}" aria-label="Cari aset" placeholder="Cari nama, alias, kode, nomor seri, pemakai" data-autosubmit="400">
         </div>
         <details class="filters">
           <summary class="btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#filter"/></svg>Filter{% if jumlah_filter > 0 %} ({{ jumlah_filter }}){% endif %}</summary>
@@ -48,6 +48,7 @@
             <div class="filters-act"><button class="btn">Terapkan filter</button><a class="btn-text" href="/aset">Hapus filter</a></div>
           </div>
         </details>
+        <a class="btn" href="/aset/ekspor.xlsx?{{ query }}">Ekspor Excel</a>
       </form>
 
       {% if baris.is_empty() %}
@@ -64,7 +65,7 @@
         {% for b in baris %}
         <li class="row" data-status="{{ b.pantau }}">
           <span class="led" data-status="{{ b.pantau }}"><span class="sr">{{ b.pantau_label }}</span></span>
-          <span class="row-name"><a class="row-link" href="/aset/{{ b.id }}">{{ b.nama }}</a>{% if b.perlu_dicek %}<span class="badge" data-status="perlu-dicek">Perlu dicek</span>{% endif %}{% if b.perlu_dilengkapi %}<span class="badge" data-status="perlu-dilengkapi">Perlu dilengkapi</span>{% endif %}{% if b.status != "aktif" %}<span class="badge" data-status="{{ b.status }}">{{ b.status_label }}</span>{% endif %}</span>
+          <span class="row-name"><a class="row-link" href="/aset/{{ b.id }}">{{ b.nama }}</a>{% if let Some(x) = b.alias %}<span class="row-alias small muted">{{ x }}</span>{% endif %}{% if b.perlu_dicek %}<span class="badge" data-status="perlu-dicek">Perlu dicek</span>{% endif %}{% if b.perlu_dilengkapi %}<span class="badge" data-status="perlu-dilengkapi">Perlu dilengkapi</span>{% endif %}{% if b.status != "aktif" %}<span class="badge" data-status="{{ b.status }}">{{ b.status_label }}</span>{% endif %}</span>
           <span class="row-meta"><span>{{ b.jenis_label }}</span><span>{{ b.cabang }}</span><span>{{ b.klien }}</span><span class="hide-sm{% if b.pemakai.is_none() %} muted{% endif %}">{% if let Some(p) = b.pemakai %}{{ p }}{% else %}–{% endif %}</span></span>
           {% if let Some(t) = b.terakhir %}<time class="row-end" data-time="{{ t }}">{{ t }}</time>{% else if b.koneksi.is_some() %}<span class="row-end">Belum melapor</span>{% else %}<span class="row-end">Tanpa agent</span>{% endif %}
         </li>

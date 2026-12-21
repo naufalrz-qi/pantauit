@@ -19,6 +19,12 @@ cargo run -- buat-superadmin --username admin
 
 Tes: `cargo test --workspace` dari folder paling atas (server memakai database di memori).
 
+## Mencatat aset
+
+- **Banyak aset sejenis** (misalnya 20 UPS beda merek, sebagian rusak): tambah satu, lalu tekan **Duplikat** di detail aset. Form terisi data yang sama dengan angka di akhir nama dinaikkan (UPS-01 → UPS-02); nomor seri, pemakai, dan alias dikosongkan. Ganti merek, model, atau status (Aktif/Rusak) yang beda, lalu simpan.
+- **Pemakai** = siapa yang memakai perangkat. **Alias** = nama panggilan perangkat, misalnya "PC kasir depan". Keduanya ikut dicari.
+- **Ekspor Excel** di halaman Aset mengunduh aset yang cocok dengan pencarian dan filter saat itu. Kolomnya sama dengan template impor, jadi file ini bisa dipakai untuk menambah aset lewat Impor: hapus baris aset lama dan isi baris baru dengan `kode_aset` kosong. Impor tidak mengubah aset yang sudah ada.
+
 ## Pasang di server Windows
 
 1. Di komputer developer, buat paketnya. Hasilnya `target\paket\PantauIT-<versi>.zip`, berisi server, skrip pasang, dan agent:

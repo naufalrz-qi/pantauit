@@ -1,10 +1,10 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.7
+- Versi: 1.8
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
-- Terakhir diubah: 2026-12-19
+- Terakhir diubah: 2026-12-21
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
@@ -16,6 +16,7 @@
 | 1.5 | 2026-12-19 | FR-12 dikerjakan: exe agent disalin ke Program Files, alamat server wajib HTTPS, ada perintah `cek` dan `jalankan`. Kesehatan disk RAID, USB, dan mesin virtual tidak dipercaya kecuali suhunya terbaca (EC-24). Nomor seri dibaca lewat `sysinfo`, bukan `wmi`. |
 | 1.6 | 2026-12-19 | Agent mengirim token lamanya saat dipasang ulang, supaya PC tanpa nomor seri tidak menjadi aset dobel (BR-08, AC-05.5, EC-03). |
 | 1.7 | 2026-12-19 | Persiapan production: `paket.ps1` dan `pasang.ps1`, service server memakai akun `NT SERVICE\PantauIT` (bukan SYSTEM), lokasi di Program Files atau folder pilihan (`-Folder`), dan `BIND_ADDR` selain loopback ditolak (NFR-01, NFR-02, NFR-09). |
+| 1.8 | 2026-12-21 | FR-04: kolom `alias` (migration `0002`), tombol "Duplikat" untuk mencatat aset sejenis, dan ekspor daftar aset ke Excel sesuai filter (AC-04.9–04.11). FR-13: kolom `alias` di template; baris berisi `kode_aset` (dari file ekspor) ditolak supaya aset tidak dobel (EC-28, AC-13.11). Siapa pemakai perangkat tetap memakai kolom `pemakai`; aset rusak tetap memakai status Rusak. |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -112,7 +113,7 @@ Klien tidak login di versi 1.
 - Riwayat dan grafik CPU/RAM/disk (versi 1 hanya nilai terakhir)
 - "Penjaga cabang": satu PC per cabang yang ikut mengecek printer, CCTV, dan router di jaringannya
 - Salinan backup otomatis ke NAS/cloud; kompresi file backup
-- Ekspor laporan; import langsung dari file .xlsx (versi 1 lewat CSV)
+- Ekspor laporan selain daftar aset (daftar aset sudah bisa diekspor ke Excel, FR-04)
 - Label QR aset, pengingat garansi habis
 - Update agent otomatis; pemasangan agent massal (GPO)
 - Code signing untuk file agent
@@ -171,7 +172,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
 - Peran: Superadmin, IT (klien sendiri)
 - Prioritas: Wajib
 - Terkait: BR-03, BR-05, BR-10, BR-15, BR-16, BR-18, EC-12, EC-15, EC-18, NFR-03, NFR-13
-- Deskripsi: Tambah, ubah, cari, filter, pensiunkan, dan hapus aset, termasuk harga beli (opsional). Filter: klien, cabang, jenis, status, status pantau, perlu dilengkapi, perlu dicek. Pencarian: nama, kode aset, nomor seri, pemakai. 50 baris per halaman. Detail aset menampilkan info agent, kondisi PC (FR-14), 30 riwayat status terakhir, dan aktivitas.
+- Deskripsi: Tambah, ubah, cari, filter, pensiunkan, dan hapus aset, termasuk harga beli (opsional). Pemakai = orang atau bagian yang memakai perangkat; alias = nama panggilan perangkat (keduanya opsional). Filter: klien, cabang, jenis, status, status pantau, perlu dilengkapi, perlu dicek. Pencarian: nama, alias, kode aset, nomor seri, pemakai. 50 baris per halaman. Detail aset menampilkan info agent, kondisi PC (FR-14), 30 riwayat status terakhir, dan aktivitas. Tombol "Duplikat" di detail aset membuka form tambah yang sudah terisi data aset itu, untuk mencatat banyak aset sejenis yang merek, model, atau statusnya berbeda (contoh: banyak UPS, sebagian rusak). Tombol "Ekspor Excel" di daftar aset mengunduh semua aset yang cocok dengan pencarian dan filter saat itu (tanpa batas halaman) sebagai .xlsx berkolom `kode_aset` + kolom template FR-13.
 - Kriteria penerimaan:
   - AC-04.1 Given Klien A punya aset dengan nomor seri "5CG1234XYZ", When IT menambah aset lain di Klien A dengan nomor seri "5cg1234xyz ", Then ditolak dengan pesan "Nomor seri sudah dipakai aset LAPTOP-FIN-03"; di Klien B nomor seri itu boleh.
   - AC-04.2 Given jadwal Sen–Sab 08:00–16:00, When disimpan, Then tersimpan; jadwal 08:00–08:00 ditolak dengan pesan "Jam mulai dan jam selesai tidak boleh sama".
@@ -181,6 +182,9 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-04.6 Given IT1 dan IT2 membuka form aset yang sama dan IT1 menyimpan duluan, When IT2 menyimpan, Then ditolak dengan pesan "Data sudah diubah orang lain. Muat ulang halaman." dan perubahan IT1 tetap.
   - AC-04.7 Given aset punya agent aktif, When status diubah menjadi "dipensiunkan", Then token agent itu otomatis dicabut (BR-15).
   - AC-04.8 Given harga beli diisi "12.500.000", When disimpan, Then tersimpan 12500000 dan tampil "Rp12.500.000"; Given "-5000", Then ditolak dengan pesan "Harga beli tidak boleh negatif"; Given "1.250,50", Then ditolak dengan pesan "Harga beli harus bilangan bulat Rupiah".
+  - AC-04.9 Given aset UPS-09 beralias "UPS kasir depan", When mencari "kasir dep", Then UPS-09 tampil dengan aliasnya di daftar dan di detail; alias lebih dari 100 karakter ditolak dengan pesan "Alias maksimal 100 karakter".
+  - AC-04.10 Given aset UPS-09 (merek APC, nomor seri AS1, pemakai Kasir), When menekan "Duplikat", Then form tambah terisi nama "UPS-10", merek APC, dan data lainnya, dengan nomor seri, pemakai, dan alias kosong; menyimpannya membuat aset baru. Given aset klien lain, When membuka `/aset/baru?dari=<id>`, Then 404.
+  - AC-04.11 Given IT "sari" dibatasi ke Klien A dan filter status Rusak, When menekan "Ekspor Excel", Then file .xlsx berisi aset rusak di Klien A saja; harga tersimpan sebagai angka; tanpa login dialihkan ke halaman login.
 
 ### FR-05: Pendaftaran agent
 - Peran: sistem (dipicu agent)
@@ -285,7 +289,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
 - Peran: Superadmin, IT (klien sendiri)
 - Prioritas: Wajib
 - Terkait: UF-06, BR-10, BR-18, BR-19, EC-19, EC-20, EC-21, EC-22, EC-23, NFR-04
-- Deskripsi: Pengguna mengunduh template .xlsx (semua kolom berformat Text) atau CSV (baris judul saja), mengisinya di Excel, lalu mengunggahnya sebagai .xlsx atau CSV. Untuk .xlsx hanya lembar pertama yang dibaca; sel angka dan tanggal dibaca dari nilainya, jadi nomor seri angka tidak berubah jadi notasi ilmiah. Kolom template: `klien`, `cabang`, `nama`, `jenis`, `merek`, `model`, `nomor_seri`, `pemakai`, `tgl_beli`, `garansi_sampai`, `harga_beli`, `status`, `catatan`. Wajib diisi: `klien`, `cabang`, `nama`, `jenis`. Nilai `jenis`: PC, Laptop, Server, Printer, Router, CCTV, HP, Lainnya (huruf besar/kecil bebas). `status` kosong = aktif. Tanggal boleh `DD/MM/YYYY` atau `YYYY-MM-DD`. Ada dua tombol: "Periksa saja" (hanya validasi) dan "Impor" (validasi lalu simpan).
+- Deskripsi: Pengguna mengunduh template .xlsx (semua kolom berformat Text) atau CSV (baris judul saja), mengisinya di Excel, lalu mengunggahnya sebagai .xlsx atau CSV. Untuk .xlsx hanya lembar pertama yang dibaca; sel angka dan tanggal dibaca dari nilainya, jadi nomor seri angka tidak berubah jadi notasi ilmiah. Kolom template: `klien`, `cabang`, `nama`, `jenis`, `merek`, `model`, `nomor_seri`, `pemakai`, `alias`, `tgl_beli`, `garansi_sampai`, `harga_beli`, `status`, `catatan`. Kolom dicocokkan berdasarkan judul, jadi template lama tanpa `alias` tetap bisa dipakai. File hasil ekspor (FR-04) juga bisa dipakai sebagai template; kolom `kode_aset` yang terisi berarti aset sudah ada (EC-28). Wajib diisi: `klien`, `cabang`, `nama`, `jenis`. Nilai `jenis`: PC, Laptop, Server, Printer, Router, CCTV, HP, Lainnya (huruf besar/kecil bebas). `status` kosong = aktif. Tanggal boleh `DD/MM/YYYY` atau `YYYY-MM-DD`. Ada dua tombol: "Periksa saja" (hanya validasi) dan "Impor" (validasi lalu simpan).
 - Kriteria penerimaan:
   - AC-13.1 Given file 152 baris valid dengan pemisah `;` (Excel Indonesia), When menekan "Impor", Then 152 aset baru tersimpan dengan kode aset berurutan dan audit `aset.import` tercatat dengan jumlah 152.
   - AC-13.2 Given file 152 baris dan baris 15 memakai nomor seri yang sudah dipakai aset LAPTOP-FIN-03 di klien yang sama, When menekan "Impor", Then tidak ada aset yang tersimpan dan tampil "Baris 15: nomor seri 5CG1234XYZ sudah dipakai aset LAPTOP-FIN-03".
@@ -297,6 +301,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-13.8 Given file valid, When menekan "Periksa saja", Then tampil ringkasan "152 aset siap diimpor ke 2 klien, 12 cabang" dan tidak ada yang tersimpan.
   - AC-13.9 Given file disimpan sebagai CSV biasa (bukan UTF-8) dan berisi huruf "é", When diunggah, Then ditolak dengan pesan "Simpan ulang file sebagai CSV UTF-8".
   - AC-13.10 Given file 2.000 baris valid, When diimpor, Then selesai < 10 detik.
+  - AC-13.11 Given file hasil ekspor yang baris 2-nya berkode AST-000001, When diperiksa, Then muncul error "Baris 2: Aset AST-000001 sudah ada. Impor hanya untuk aset baru: hapus baris ini, atau kosongkan kode_aset jika memang aset lain." dan tidak ada yang tersimpan; baris dengan `kode_aset` kosong diimpor sebagai aset baru, termasuk aliasnya.
 
 ### FR-14: Kondisi PC
 - Peran: sistem (dikirim agent); Superadmin, IT (lihat klien sendiri)
@@ -423,6 +428,7 @@ Alasan memakai offset menit, bukan nama zona waktu: Indonesia tidak memakai dayl
 | model | TEXT | Tidak | maks 100 karakter |
 | nomor_seri | TEXT | Tidak | BR-10; index unik parsial (klien_id, nomor_seri) `WHERE nomor_seri IS NOT NULL` |
 | pemakai | TEXT | Tidak | nama orang atau bagian, bukan akun aplikasi; maks 100 karakter |
+| alias | TEXT | Tidak | nama panggilan perangkat, contoh "PC kasir depan"; maks 100 karakter (migration `0002`) |
 | tgl_beli | TEXT (tanggal) | Tidak | ≤ hari ini |
 | garansi_sampai | TEXT (tanggal) | Tidak | ≥ tgl_beli jika keduanya diisi |
 | harga_beli | INTEGER | Tidak | Rupiah, 0–10.000.000.000 (BR-18) |
@@ -525,6 +531,7 @@ Versi skema dibaca dari tabel `_sqlx_migrations` milik SQLx.
 | Lihat dashboard dan aset | Ya | Ya (klien sendiri) |
 | Tambah, ubah, pensiunkan aset | Ya | Ya (klien sendiri) |
 | Unduh template dan import aset dari CSV | Ya | Ya (klien sendiri) |
+| Ekspor daftar aset ke Excel | Ya | Ya (klien sendiri) |
 | Hapus aset permanen | Ya (BR-05) | Tidak |
 | Cabut token agent | Ya | Ya (klien sendiri) |
 | Catat aktivitas | Ya | Ya (klien sendiri) |
@@ -582,6 +589,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | EC-25 | Flashdisk atau hardisk eksternal dicolok | Tidak masuk `drive[]`, jadi tidak memicu peringatan sisa ruang |
 | EC-26 | PC dengan disk Perlu dicek berhenti melapor | Tetap di Perlu dicek berdasarkan laporan terakhir, dengan waktu laporannya, sampai agent melapor lagi atau token dicabut |
 | EC-27 | Agent mendaftar dari PC yang asetnya sudah dipensiunkan | Ditolak 409 dengan pesan untuk mengaktifkan dulu asetnya di PantauIT; aset tidak dihidupkan diam-diam |
+| EC-28 | File hasil ekspor diimpor lagi apa adanya, dengan harapan mengubah aset lama | Baris yang `kode_aset`-nya terisi ditolak (AC-13.11), karena impor hanya menambah aset baru (BR-19). Mengubah aset tetap lewat form |
 
 ## 12. Teknologi & Batasan
 - Bahasa: Rust (stable), satu workspace berisi 3 bagian: `server`, `agent`, dan `shared` (format JSON yang dipakai keduanya)

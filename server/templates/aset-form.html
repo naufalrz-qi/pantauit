@@ -11,6 +11,9 @@
     {% endif %}
   </header>
   <div class="content">
+    {% if let Some(s) = salinan %}
+    <div class="flash" role="status"><p>Data disalin dari {{ s }}. Ganti yang beda, misalnya nama, merek, model, atau status. Nomor seri, pemakai, dan alias dikosongkan.</p></div>
+    {% endif %}
     <form class="form" method="post" data-once>
       <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
       <input type="hidden" name="versi" value="{{ d.versi }}">
@@ -26,6 +29,10 @@
             <input id="nama" name="nama" required maxlength="100" value="{{ d.nama }}" autocomplete="off"{% if err_kolom == "nama" %} aria-invalid="true" aria-describedby="nama-err" autofocus{% endif %}>
             {% if err_kolom == "nama" %}<p class="err" id="nama-err">{{ err_pesan }}</p>{% endif %}
           </div>
+          <div class="field"><label for="alias">Alias <span class="opt">(opsional)</span></label>
+            <input id="alias" name="alias" maxlength="100" value="{{ d.alias }}" autocomplete="off" aria-describedby="{% if err_kolom == "alias" %}alias-err {% endif %}alias-hint"{% if err_kolom == "alias" %} aria-invalid="true"{% endif %}>
+            {% if err_kolom == "alias" %}<p class="err" id="alias-err">{{ err_pesan }}</p>{% endif %}
+            <p class="hint" id="alias-hint">Nama panggilan, misalnya "PC kasir depan".</p></div>
           <div class="grid-2">
             <div class="field"><label for="jenis">Jenis</label>
               <select id="jenis" name="jenis"{% if err_kolom == "jenis" %} aria-invalid="true" aria-describedby="jenis-err"{% endif %}>

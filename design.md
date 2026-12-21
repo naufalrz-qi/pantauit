@@ -1,16 +1,17 @@
 # Design: PantauIT
 
 ## 0. Info Dokumen
-- Versi: 1.1
+- Versi: 1.2
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
-- Terakhir diubah: 2026-12-18
+- Terakhir diubah: 2026-12-21
 - Pasangan dari: `docs/PRD.md` v1.2. Jika ada yang bertentangan, PRD yang berlaku.
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
 | 1.0 | 2026-12-18 | Draft awal |
 | 1.1 | 2026-12-18 | Kondisi PC (FR-14): bar pemakaian (5.11), panel "Perlu dicek" di beranda, panel "Kondisi PC" di detail aset. Pengecualian CSS inline untuk angka data (`--n`, `--p`). |
+| 1.2 | 2026-12-21 | Aset: tombol "Ekspor Excel" di baris cari/filter, alias di daftar aset, tombol "Duplikat" di detail aset (PRD v1.8). |
 
 ## 1. Konsep: "warna hanya untuk status"
 PantauIT dipakai teknisi untuk satu pertanyaan utama: **perangkat mana yang bermasalah sekarang?** Karena itu tampilannya meniru lampu di rak server. Panelnya polos dan tenang, dan **lampu berwarna hanya menyala untuk status**. Semua yang lain hitam, putih, dan abu-abu, jadi mata langsung tertuju ke warna merah.
@@ -313,9 +314,9 @@ Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal, kanan Kondisi P
 |---|---|---|
 | Login | Kolom sempit (maks 360px) di tengah, tulisan "PantauIT", username, password | Masuk |
 | Beranda | Bagian 6.1 dan 6.2 | – |
-| Aset | Cari + filter (di HP dilipat jadi tombol "Filter (2)" memakai `<details>`), daftar baris, halaman 50 per halaman | Tambah aset; Impor CSV sebagai tombol biasa |
-| Detail aset | Bagian 6.3 | Catat aktivitas |
-| Form aset | Kelompok: Identitas, Lokasi dan pemakai, Pembelian, Jadwal pantau, Catatan | Simpan aset |
+| Aset | Cari + filter (di HP dilipat jadi tombol "Filter (2)" memakai `<details>`) + tombol biasa "Ekspor Excel" di baris yang sama (turun ke baris baru di HP), daftar baris dengan alias kecil abu-abu di samping nama, halaman 50 per halaman | Tambah aset; Impor CSV sebagai tombol biasa |
+| Detail aset | Bagian 6.3; tombol biasa "Duplikat" di samping "Ubah" | Catat aktivitas |
+| Form aset | Kelompok: Identitas (nama, alias, ...), Lokasi dan pemakai, Pembelian, Jadwal pantau, Catatan. Dari "Duplikat": pesan netral di atas form menyebut aset sumbernya | Simpan aset |
 | Impor CSV | 4 langkah bernomor (Unduh template, Isi dan simpan sebagai CSV UTF-8, Periksa, Impor). Hasil pemeriksaan: tabel Baris, Kolom, Masalah | Impor |
 | Aktivitas | Filter klien, cabang, jenis, tanggal; daftar baris | Catat aktivitas |
 | Klien dan cabang | Daftar klien, lalu daftar cabang dengan strip status. Halaman cabang menampilkan perintah instal agent dan tombol salin | Tambah cabang (Superadmin) |
