@@ -37,6 +37,19 @@ fn url_publik() -> String {
     std::env::var("URL_PUBLIK").unwrap_or_else(|_| "http://localhost:8080".into())
 }
 
+/// Satu baris PowerShell (Administrator) yang mengunduh agent dari server ini lalu memasangnya.
+/// TLS 1.2 dipaksa karena PowerShell 5.1 di Windows lama memakai TLS 1.0; progress bar dimatikan karena membuat unduhan lambat.
+fn perintah_pasang(url: &str, kode: &str) -> String {
+    format!(
+        "[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; $ProgressPreference = 'SilentlyContinue'; \
+         Invoke-WebRequest {url}{AGENT_URL} -UseBasicParsing -OutFile $env:TEMP\\pantauit-agent.exe; \
+         & $env:TEMP\\pantauit-agent.exe install --server {url} --kode {kode}"
+    )
+}
+
+/// Exe agent ikut di folder static paket (paket.ps1), jadi bisa diunduh tanpa login.
+const AGENT_URL: &str = "/static/pantauit-agent.exe";
+
 fn panjang(s: &str) -> usize {
     s.chars().count()
 }
@@ -522,6 +535,7 @@ struct HalamanCabang {
     sesi: Sesi,
     c: Cabang,
     perintah: String,
+    url: String,
     pesan: Option<&'static str>,
 }
 
@@ -559,7 +573,8 @@ pub async fn detail_cabang(State(db): State<SqlitePool>, Path(id): Path<String>,
         Ok(x) => x,
         Err(e) => return gagal_server(e),
     };
-    let perintah = format!(r".\pantauit-agent.exe install --server {} --kode {kode}", url_publik());
+    let url = url_publik();
+    let perintah = perintah_pasang(&url, &kode);
     let pesan = match q.tersimpan.as_deref() {
         Some("aktivitas") => Some("Aktivitas dicatat"),
         Some("kode") => Some("Kode pendaftaran dibuat ulang. Kode lama sudah tidak berlaku."),
@@ -567,12 +582,22 @@ pub async fn detail_cabang(State(db): State<SqlitePool>, Path(id): Path<String>,
         None => None,
     };
     let c = Cabang { id, klien_nama, klien_aktif, nama, alamat, zona: zona(offset), kode, aktif, aset };
-    halaman(StatusCode::OK, HalamanCabang { h, bermasalah, aktivitas, menu: "klien", sesi, c, perintah, pesan })
+    halaman(StatusCode::OK, HalamanCabang { h, bermasalah, aktivitas, menu: "klien", sesi, c, perintah, url, pesan })
 }
 
 #[cfg(test)]
 mod tes {
     use super::*;
+
+    #[test]
+    fn perintah_unduh_lalu_pasang() {
+        assert_eq!(
+            perintah_pasang("https://it.domainmu.com", "ABCD2345EFGH"),
+            "[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; $ProgressPreference = 'SilentlyContinue'; \
+             Invoke-WebRequest https://it.domainmu.com/static/pantauit-agent.exe -UseBasicParsing -OutFile $env:TEMP\\pantauit-agent.exe; \
+             & $env:TEMP\\pantauit-agent.exe install --server https://it.domainmu.com --kode ABCD2345EFGH"
+        );
+    }
 
     async fn siapkan() -> (SqlitePool, Sesi) {
         let db = crate::buka_db("sqlite::memory:").await.unwrap();

@@ -30,11 +30,11 @@
       {% if c.aktif && c.klien_aktif %}
       <div class="panel-body">
         <ol class="steps">
-          <li><div><p>Salin <code>pantauit-agent.exe</code> ke PC yang mau dipantau.</p></div></li>
           <li><div>
-            <p>Buka PowerShell sebagai Administrator di folder file itu, lalu jalankan:</p>
+            <p>Di PC yang mau dipantau, buka PowerShell sebagai Administrator, lalu jalankan perintah ini. Agent diunduh dari server ini lalu dipasang.</p>
             <pre class="code" id="cmd">{{ perintah }}</pre>
             <button type="button" class="btn" data-copy="#cmd"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#copy"/></svg><span>Salin perintah</span></button>
+            <p class="small muted">Mau pasang manual? <a href="/static/pantauit-agent.exe" download>Unduh pantauit-agent.exe</a>, salin ke PC itu, lalu jalankan <code>.\pantauit-agent.exe install --server {{ url }} --kode {{ c.kode }}</code> di folder file itu.</p>
           </div></li>
           <li><div>
             <p>Dalam 2 menit PC tampil Online di cabang ini. Jika nomor serinya cocok dengan aset yang sudah ada, agent ditautkan ke aset itu. Jika tidak, aset baru dibuat dengan label Perlu dilengkapi.</p>

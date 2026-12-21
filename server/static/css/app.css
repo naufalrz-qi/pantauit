@@ -374,7 +374,7 @@ dialog .field { margin-top: var(--s4); }
 /* Detail aset: HP satu kolom (agent dulu), desktop 2 kolom */
 .detail { display: grid; gap: var(--s3); }
 .detail-col { display: contents; }
-#p-kondisi { order: 1; } #p-agent { order: 2; } #p-data { order: 3; } #p-jadwal { order: 4; } #p-riwayat { order: 5; } #p-akt { order: 6; }
+#p-kondisi { order: 1; } #p-agent { order: 2; } #p-spek { order: 3; } #p-data { order: 4; } #p-jadwal { order: 5; } #p-riwayat { order: 6; } #p-akt { order: 7; }
 .status-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
 .days-view { display: flex; gap: var(--s1); margin: 0 0 var(--s2); padding: 0; list-style: none; }
 .days-view li { min-width: 36px; padding: 2px 0; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--muted); font-size: var(--t-caption); text-align: center; }

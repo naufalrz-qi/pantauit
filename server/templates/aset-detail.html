@@ -60,7 +60,7 @@
             {% if let Some(c) = g.cpu %}<dt>CPU</dt><dd class="meter"><span class="num">{{ c }}%</span><span class="bar" style="--p:{{ c }}%"></span></dd>{% endif %}
             {% if let Some(r) = g.ram %}<dt>RAM</dt><dd class="meter"><span class="num">{{ r.0 }}%{{ r.1 }}</span><span class="bar" style="--p:{{ r.0 }}%"></span></dd>{% endif %}
             {% for d in g.drive %}<dt>Drive {{ d.huruf }}:</dt><dd class="meter"><span class="num{% if d.warn %} warn{% endif %}">Sisa {{ d.sisa }}% dari {{ d.total_gb }} GB</span><span class="bar"{% if d.warn %} data-status="warn"{% endif %} style="--p:{{ d.terpakai }}%"></span></dd>{% endfor %}
-            {% for d in g.disk %}<dt>{{ d.judul }}</dt><dd><span class="mono small">{{ d.model }}</span><br><span{% if d.warn %} class="warn"{% endif %}>{{ d.teks }}</span></dd>{% endfor %}
+            {% for d in g.disk %}<dt>{{ d.judul }}</dt><dd><span class="mono small">{{ d.model }}</span>{{ d.ukuran }}<br><span{% if d.warn %} class="warn"{% endif %}>{{ d.teks }}</span></dd>{% endfor %}
           </dl>
         </section>
         {% endif %}
@@ -70,11 +70,18 @@
             <dt>Hostname</dt><dd class="mono">{{ g.hostname }}</dd>
             {% if let Some(i) = g.ip_lokal %}<dt>IP lokal</dt><dd class="mono">{{ i }}</dd>{% endif %}
             {% if let Some(i) = g.ip_publik %}<dt>IP publik</dt><dd class="mono">{{ i }}</dd>{% endif %}
-            <dt>Windows</dt><dd>{{ g.windows }}</dd>
             {% if let Some(u) = g.uptime %}<dt>Uptime</dt><dd>{{ u }}</dd>{% endif %}
             <dt>Versi agent</dt><dd class="mono">{{ g.versi }}</dd>
             <dt>Didaftarkan</dt><dd>{{ g.didaftarkan }} {{ zona() }}</dd>
           </dl>
+        </section>
+        <section class="panel" id="p-spek" aria-labelledby="h-spek">
+          <div class="panel-head"><h2 id="h-spek">Spesifikasi</h2></div>
+          <dl class="panel-body kv">
+            {% for s in g.spek %}<dt>{{ s.0 }}</dt><dd>{{ s.1 }}</dd>{% endfor %}
+            {% if g.spek.is_empty() %}<dt>Windows</dt><dd>{{ g.windows }}</dd>{% endif %}
+          </dl>
+          {% if g.spek.is_empty() %}<p class="panel-body small muted">Agent {{ g.versi }} belum mengirim spesifikasi lengkap. Pasang ulang agent dengan perintah di halaman cabang <a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>.</p>{% endif %}
         </section>
         {% else %}
         <section class="panel" id="p-agent" aria-labelledby="h-agent">

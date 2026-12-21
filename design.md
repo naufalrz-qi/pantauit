@@ -12,6 +12,7 @@
 | 1.0 | 2026-12-18 | Draft awal |
 | 1.1 | 2026-12-18 | Kondisi PC (FR-14): bar pemakaian (5.11), panel "Perlu dicek" di beranda, panel "Kondisi PC" di detail aset. Pengecualian CSS inline untuk angka data (`--n`, `--p`). |
 | 1.2 | 2026-12-21 | Aset: tombol "Ekspor Excel" di baris cari/filter, alias di daftar aset, tombol "Duplikat" di detail aset (PRD v1.8). |
+| 1.3 | 2026-12-21 | Halaman cabang: tautan "Unduh pantauit-agent.exe" (PRD v1.9). Detail aset: panel "Spesifikasi" setelah Agent, kapasitas disk di Kondisi PC (PRD v1.10). |
 
 ## 1. Konsep: "warna hanya untuk status"
 PantauIT dipakai teknisi untuk satu pertanyaan utama: **perangkat mana yang bermasalah sekarang?** Karena itu tampilannya meniru lampu di rak server. Panelnya polos dan tenang, dan **lampu berwarna hanya menyala untuk status**. Semua yang lain hitam, putih, dan abu-abu, jadi mata langsung tertuju ke warna merah.
@@ -287,13 +288,22 @@ Daftar cabang diurutkan dari jumlah bermasalah terbanyak, lalu nama. Di desktop,
 |  Drive C:   Sisa 8% dari 476GB |  kuning
 |             [==========]       |
 |  Disk SSD   SAMSUNG MZVL2512.. |
+|             · 512 GB           |
 |             Sehat, 41°C, aus 12%|
 +--------------------------------+
 | Agent                          |
 |  Hostname   LAPTOP-FIN-03      |
 |  IP         192.168.1.23       |
-|  Windows    11 Pro 23H2        |
 |  Uptime     3 hari 4 jam       |
++--------------------------------+
+| Spesifikasi                    |
+|  Pabrikan   Dell Inc.          |
+|  Model      Latitude 5420      |
+|  Prosesor   Core i5-1145G7     |
+|             (4 core, 8 thread) |
+|  RAM        16 GB (2 × 8 GB)   |
+|  Windows    11 Pro 23H2, 64-bit|
+|  MAC        AA-BB-CC-DD-EE-FF  |
 +--------------------------------+
 | Data aset  (jenis, cabang,     |
 |  pemakai, nomor seri, garansi, |
@@ -307,7 +317,7 @@ Daftar cabang diurutkan dari jumlah bermasalah terbanyak, lalu nama. Di desktop,
 | Aktivitas    [Catat aktivitas] |
 +--------------------------------+
 ```
-Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal, kanan Kondisi PC + Agent + Riwayat status. Aktivitas memakai lebar penuh di bawahnya.
+Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal, kanan Kondisi PC + Agent + Spesifikasi + Riwayat status. Aktivitas memakai lebar penuh di bawahnya.
 
 ## 7. Halaman
 | Halaman | Isi utama | Aksi utama |
@@ -319,7 +329,7 @@ Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal, kanan Kondisi P
 | Form aset | Kelompok: Identitas (nama, alias, ...), Lokasi dan pemakai, Pembelian, Jadwal pantau, Catatan. Dari "Duplikat": pesan netral di atas form menyebut aset sumbernya | Simpan aset |
 | Impor CSV | 4 langkah bernomor (Unduh template, Isi dan simpan sebagai CSV UTF-8, Periksa, Impor). Hasil pemeriksaan: tabel Baris, Kolom, Masalah | Impor |
 | Aktivitas | Filter klien, cabang, jenis, tanggal; daftar baris | Catat aktivitas |
-| Klien dan cabang | Daftar klien, lalu daftar cabang dengan strip status. Halaman cabang menampilkan perintah instal agent dan tombol salin | Tambah cabang (Superadmin) |
+| Klien dan cabang | Daftar klien, lalu daftar cabang dengan strip status. Halaman cabang menampilkan perintah instal agent (mengunduh exe dari server) dan tombol salin, plus tautan teks "Unduh pantauit-agent.exe" untuk pasang manual | Tambah cabang (Superadmin) |
 | Pengguna | Daftar pengguna, peran, klien yang boleh diakses | Tambah pengguna |
 | Log audit | Filter pengguna, aksi, tanggal; baris berisi waktu, pengguna, aksi, dan perubahan | – |
 | Backup | Status backup terakhir (berhasil/gagal), daftar file backup (nama dalam font mono, ukuran, waktu) | Unduh backup sekarang |

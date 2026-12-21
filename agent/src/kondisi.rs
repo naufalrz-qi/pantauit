@@ -8,7 +8,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pantauit_shared::{Disk, Drive, JenisDisk, Kesehatan, Laporan, MAKS_DISK, MAKS_DRIVE, MAKS_HOSTNAME, MAKS_IP, MAKS_TEKS};
+use pantauit_shared::{
+    Disk, Drive, JenisDisk, Kesehatan, Laporan, MAKS_DISK, MAKS_DRIVE, MAKS_GPU, MAKS_HOSTNAME, MAKS_IP, MAKS_NIC, MAKS_RAM, MAKS_TEKS, Nic, Ram, Spek,
+};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use sysinfo::{DiskRefreshKind, Disks, MINIMUM_CPU_UPDATE_INTERVAL, Networks, Product, System};
@@ -16,7 +18,7 @@ use wmi::{WMIConnection, WMIResult};
 
 use crate::{VERSI, log, system32};
 
-/// AC-12.7: kesehatan disk dibaca paling sering sekali per 60 menit.
+/// AC-12.7: kesehatan disk (dan spesifikasi, FR-15) dibaca paling sering sekali per 60 menit.
 const JEDA_DISK: Duration = Duration::from_secs(3600);
 const STORAGE: &str = r"ROOT\Microsoft\Windows\Storage";
 
@@ -57,6 +59,7 @@ pub struct Kondisi {
     identitas: Identitas,
     sistem: System,
     disk: Vec<Disk>,
+    spek: Option<Spek>,
     disk_dibaca: Option<Instant>,
     /// huruf drive tetap yang terakhir terlihat, dan yang ternyata disk eksternal
     terlihat: BTreeSet<char>,
@@ -68,7 +71,15 @@ impl Kondisi {
         let mut sistem = System::new().expect("sysinfo hanya gagal di OS yang tidak didukung");
         sistem.refresh_cpu_usage(); // titik awal; CPU dihitung dari selisih dua bacaan
         thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL.max(Duration::from_secs(1)));
-        Kondisi { identitas: Identitas::baca(), sistem, disk: Vec::new(), disk_dibaca: None, terlihat: BTreeSet::new(), eksternal: BTreeSet::new() }
+        Kondisi {
+            identitas: Identitas::baca(),
+            sistem,
+            disk: Vec::new(),
+            spek: None,
+            disk_dibaca: None,
+            terlihat: BTreeSet::new(),
+            eksternal: BTreeSet::new(),
+        }
     }
 
     pub fn laporan(&mut self) -> Laporan {
@@ -81,6 +92,8 @@ impl Kondisi {
                 log(&format!("Kesehatan disk tidak bisa dibaca: {e}"));
                 Vec::new()
             });
+            // gagal = tidak dikirim, server menyimpan spesifikasi yang lama
+            self.spek = dari_windows(baca_spek).map_err(|e| log(&format!("Spesifikasi tidak bisa dibaca: {e}"))).ok();
         }
         let total = self.sistem.total_memory();
         Laporan {
@@ -95,6 +108,7 @@ impl Kondisi {
             ram_total_mb: (total > 0).then_some((total / 1_048_576) as i64),
             drive: self.drive(),
             disk: self.disk.clone(),
+            spek: self.spek.clone(),
         }
     }
 
@@ -172,6 +186,7 @@ struct DiskFisik {
     media_type: Option<i64>,
     health_status: Option<i64>,
     bus_type: Option<i64>,
+    size: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -250,6 +265,8 @@ fn nilai_disk(d: &DiskFisik, p: Option<Penghitung>) -> Disk {
         suhu_c,
         // hardisk selalu dilaporkan aus 0, jadi hanya berarti untuk SSD
         aus_persen: p.and_then(|p| p.wear).filter(|w| jenis == JenisDisk::Ssd && (0..=100).contains(w)),
+        // GB desimal seperti di label disk: SSD "512 GB" = 512.110.190.592 byte
+        total_gb: d.size.filter(|s| *s > 0).map(|s| s / 1_000_000_000),
     }
 }
 
@@ -267,12 +284,185 @@ fn baca_eksternal() -> WMIResult<BTreeSet<char>> {
         .collect())
 }
 
+// ---------- WMI: spesifikasi (FR-15) ----------
+
+#[derive(Deserialize)]
+#[serde(rename = "Win32_ComputerSystemProduct", rename_all = "PascalCase")]
+struct Produk {
+    vendor: Option<String>,
+    name: Option<String>,
+    version: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "Win32_BaseBoard", rename_all = "PascalCase")]
+struct Papan {
+    manufacturer: Option<String>,
+    product: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "Win32_BIOS", rename_all = "PascalCase")]
+struct Bios {
+    #[serde(rename = "SMBIOSBIOSVersion")]
+    versi: Option<String>,
+    /// "20230515000000.000000+000"
+    release_date: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "Win32_Processor", rename_all = "PascalCase")]
+struct Prosesor {
+    name: Option<String>,
+    number_of_cores: Option<i64>,
+    number_of_logical_processors: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[derive(Clone)]
+#[serde(rename = "Win32_PhysicalMemory", rename_all = "PascalCase")]
+struct KepingRam {
+    capacity: Option<i64>,
+    speed: Option<i64>,
+    configured_clock_speed: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "Win32_VideoController", rename_all = "PascalCase")]
+struct Vga {
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "Win32_OperatingSystem", rename_all = "PascalCase")]
+struct SistemOperasi {
+    #[serde(rename = "OSArchitecture")]
+    arsitektur: Option<String>,
+    build_number: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "MSFT_NetAdapter", rename_all = "PascalCase")]
+struct KartuJaringan {
+    interface_description: Option<String>,
+    /// "9C6B00DA5179"
+    permanent_address: Option<String>,
+    /// false untuk adapter virtual (Hyper-V, VPN, WSL)
+    hardware_interface: Option<bool>,
+}
+
+/// Bacaan mentah WMI. Satu kelas gagal = bagian itu kosong, sisanya tetap terkirim.
+#[derive(Default)]
+struct Mentah {
+    produk: Vec<Produk>,
+    papan: Vec<Papan>,
+    bios: Vec<Bios>,
+    cpu: Vec<Prosesor>,
+    ram: Vec<KepingRam>,
+    vga: Vec<Vga>,
+    os: Vec<SistemOperasi>,
+    nic: Vec<KartuJaringan>,
+}
+
+fn baca_spek() -> WMIResult<Spek> {
+    let wmi = WMIConnection::new()?;
+    let nic = WMIConnection::with_namespace_path(r"ROOT\StandardCimv2").and_then(|w| w.query());
+    Ok(susun_spek(Mentah {
+        produk: wmi.query().unwrap_or_default(),
+        papan: wmi.query().unwrap_or_default(),
+        bios: wmi.query().unwrap_or_default(),
+        cpu: wmi.query().unwrap_or_default(),
+        ram: wmi.query().unwrap_or_default(),
+        vga: wmi.query().unwrap_or_default(),
+        os: wmi.query().unwrap_or_default(),
+        nic: nic.unwrap_or_default(),
+    }))
+}
+
+/// Teks dari BIOS dirapikan; isian bawaan PC rakitan ("To Be Filled By O.E.M.") dianggap kosong.
+fn teks(s: Option<&str>) -> Option<String> {
+    const SAMPAH: [&str; 9] =
+        ["TO BE FILLED BY O.E.M.", "DEFAULT STRING", "SYSTEM MANUFACTURER", "SYSTEM PRODUCT NAME", "SYSTEM VERSION", "NOT APPLICABLE", "NOT SPECIFIED", "NONE", "O.E.M."];
+    let s = potong(&s?.split_whitespace().collect::<Vec<_>>().join(" "), MAKS_TEKS);
+    (!s.is_empty() && !SAMPAH.contains(&s.to_uppercase().as_str())).then_some(s)
+}
+
+/// "9C6B00DA5179" → "9C-6B-00-DA-51-79"
+fn mac(s: &str) -> Option<String> {
+    let s = s.trim();
+    (s.len() == 12 && s.bytes().all(|c| c.is_ascii_hexdigit())).then(|| s.as_bytes().chunks(2).map(|c| String::from_utf8_lossy(c).to_uppercase()).collect::<Vec<_>>().join("-"))
+}
+
+fn susun_spek(m: Mentah) -> Spek {
+    let produk = m.produk.first();
+    let pabrikan = teks(produk.and_then(|p| p.vendor.as_deref()));
+    // Lenovo menaruh nama jual ("ThinkCentre M70q") di Version; Name berisi kode mesin ("11DT0012ID")
+    let lenovo = pabrikan.as_deref().is_some_and(|p| p.to_uppercase().starts_with("LENOVO"));
+    let versi = produk.and_then(|p| teks(p.version.as_deref()));
+    let model = if lenovo && versi.is_some() { versi } else { produk.and_then(|p| teks(p.name.as_deref())) };
+    // PC rakitan: pabrikan kosong dan Name berisi nama motherboard, bukan model PC
+    let model = model.filter(|_| pabrikan.is_some());
+    let papan = m.papan.first();
+    let motherboard = [papan.and_then(|p| teks(p.manufacturer.as_deref())), papan.and_then(|p| teks(p.product.as_deref()))];
+    let motherboard = teks(Some(&motherboard.into_iter().flatten().collect::<Vec<_>>().join(" ")));
+    let bios = m.bios.first().and_then(|b| {
+        let tanggal = b.release_date.as_deref().filter(|d| d.len() >= 8 && d[..8].bytes().all(|c| c.is_ascii_digit()));
+        let tanggal = tanggal.map(|d| format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..8]));
+        teks(Some(&[teks(b.versi.as_deref()), tanggal].into_iter().flatten().collect::<Vec<_>>().join(", ")))
+    });
+    let jumlah = |f: fn(&Prosesor) -> Option<i64>| m.cpu.iter().filter_map(f).reduce(|a, b| a + b).filter(|n| (1..=4096).contains(n));
+    let ram = m
+        .ram
+        .iter()
+        .filter_map(|r| {
+            let mb = r.capacity? / 1_048_576;
+            let mhz = r.configured_clock_speed.or(r.speed).filter(|s| (1..=100_000).contains(s));
+            (1..=4_194_304).contains(&mb).then_some(Ram { kapasitas_mb: mb, kecepatan_mhz: mhz })
+        })
+        .take(MAKS_RAM)
+        .collect();
+    let mut gpu: Vec<String> = m.vga.iter().filter_map(|v| teks(v.name.as_deref())).filter(|n| !n.contains("Remote Display")).collect();
+    gpu.dedup();
+    gpu.truncate(MAKS_GPU);
+    let os_build = m.os.first().and_then(|o| {
+        let build = teks(o.build_number.as_deref()).map(|b| format!("build {b}"));
+        teks(Some(&[teks(o.arsitektur.as_deref()), build].into_iter().flatten().collect::<Vec<_>>().join(", ")))
+    });
+    let nic = m
+        .nic
+        .iter()
+        .filter(|n| n.hardware_interface == Some(true))
+        .filter_map(|n| Some(Nic { nama: teks(n.interface_description.as_deref())?, mac: mac(n.permanent_address.as_deref()?)? }))
+        .take(MAKS_NIC)
+        .collect();
+    Spek {
+        pabrikan,
+        model,
+        motherboard,
+        bios,
+        cpu: m.cpu.first().and_then(|c| teks(c.name.as_deref())),
+        cpu_core: jumlah(|c| c.number_of_cores),
+        cpu_thread: jumlah(|c| c.number_of_logical_processors),
+        ram,
+        gpu,
+        os_build,
+        nic,
+    }
+}
+
 #[cfg(test)]
 mod tes {
     use super::*;
 
     fn fisik(media: i64, sehat: i64, bus: i64) -> DiskFisik {
-        DiskFisik { path: String::new(), friendly_name: Some(" Samsung SSD 870 EVO ".into()), media_type: Some(media), health_status: Some(sehat), bus_type: Some(bus) }
+        DiskFisik {
+            path: String::new(),
+            friendly_name: Some(" Samsung SSD 870 EVO ".into()),
+            media_type: Some(media),
+            health_status: Some(sehat),
+            bus_type: Some(bus),
+            size: Some(512_110_190_592),
+        }
     }
     fn hitung(t: i64, w: i64) -> Option<Penghitung> {
         Some(Penghitung { temperature: Some(t), wear: Some(w) })
@@ -293,6 +483,38 @@ mod tes {
         assert_eq!(nilai_disk(&fisik(4, 2, 8), None).kesehatan, Kesehatan::Rusak);
         assert_eq!(nilai_disk(&fisik(4, 5, 11), None).kesehatan, Kesehatan::TidakDiketahui);
         assert_eq!(nilai_disk(&DiskFisik { friendly_name: None, ..fisik(4, 0, 11) }, None).model, "Tanpa nama");
+        assert_eq!(nilai_disk(&fisik(4, 0, 11), None).total_gb, Some(512));
+    }
+
+    #[test]
+    fn spesifikasi() {
+        let s = |v: &str| Some(v.to_owned());
+        let rakitan = susun_spek(Mentah {
+            produk: vec![Produk { vendor: s("To Be Filled By O.E.M."), name: s("B450M Pro4"), version: s("To Be Filled By O.E.M.") }],
+            papan: vec![Papan { manufacturer: s("ASRock"), product: s("B450M Pro4") }],
+            bios: vec![Bios { versi: s("P4.30"), release_date: s("20230515000000.000000+000") }],
+            cpu: vec![Prosesor { name: s("AMD Ryzen 5 3600 6-Core Processor   "), number_of_cores: Some(6), number_of_logical_processors: Some(12) }],
+            ram: vec![KepingRam { capacity: Some(17_179_869_184), speed: Some(3200), configured_clock_speed: Some(2666) }; 2],
+            vga: vec![Vga { name: s("NVIDIA GeForce GTX 1650") }, Vga { name: s("Microsoft Remote Display Adapter") }],
+            os: vec![SistemOperasi { arsitektur: s("64-bit"), build_number: s("19045") }],
+            nic: vec![
+                KartuJaringan { interface_description: s("Realtek PCIe GbE Family Controller"), permanent_address: s("aabbccddeeff"), hardware_interface: Some(true) },
+                KartuJaringan { interface_description: s("Intel Wi-Fi 6 AX201"), permanent_address: s(""), hardware_interface: Some(true) },
+                KartuJaringan { interface_description: s("Hyper-V Virtual Ethernet Adapter"), permanent_address: s("00155D000001"), hardware_interface: Some(false) },
+            ],
+        });
+        assert_eq!((rakitan.pabrikan, rakitan.model), (None, None));
+        assert_eq!((rakitan.motherboard.as_deref(), rakitan.bios.as_deref()), (Some("ASRock B450M Pro4"), Some("P4.30, 2023-05-15")));
+        assert_eq!((rakitan.cpu.as_deref(), rakitan.cpu_core, rakitan.cpu_thread), (Some("AMD Ryzen 5 3600 6-Core Processor"), Some(6), Some(12)));
+        assert_eq!(rakitan.ram, vec![Ram { kapasitas_mb: 16384, kecepatan_mhz: Some(2666) }; 2]);
+        assert_eq!((rakitan.gpu, rakitan.os_build.as_deref()), (vec!["NVIDIA GeForce GTX 1650".to_owned()], Some("64-bit, build 19045")));
+        assert_eq!(rakitan.nic, [Nic { nama: "Realtek PCIe GbE Family Controller".into(), mac: "AA-BB-CC-DD-EE-FF".into() }]);
+        // Lenovo: nama jual dari Version
+        let lenovo = |versi: Option<String>| {
+            susun_spek(Mentah { produk: vec![Produk { vendor: s("LENOVO"), name: s("11DT0012ID"), version: versi }], ..Default::default() }).model
+        };
+        assert_eq!((lenovo(s("ThinkCentre M70q")), lenovo(None)), (s("ThinkCentre M70q"), s("11DT0012ID")));
+        assert_eq!(susun_spek(Mentah::default()), Spek::default());
     }
 
     #[test]
@@ -309,6 +531,8 @@ mod tes {
         assert_eq!(l.periksa(), Ok(()));
         assert!(serde_json::to_vec(&l).unwrap().len() < pantauit_shared::BATAS_BODY);
         assert!(l.drive.iter().any(|d| d.huruf == 'C'));
+        let spek = l.spek.expect("spesifikasi terbaca di PC developer");
+        assert!(spek.cpu.is_some() && spek.cpu_thread.is_some() && !spek.ram.is_empty(), "{spek:?}");
         // AC-12.7: bacaan disk kedua memakai hasil yang sama
         let t = k.disk_dibaca;
         k.laporan();

@@ -1,7 +1,7 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.8
+- Versi: 1.10
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
 - Terakhir diubah: 2026-12-21
@@ -17,6 +17,8 @@
 | 1.6 | 2026-12-19 | Agent mengirim token lamanya saat dipasang ulang, supaya PC tanpa nomor seri tidak menjadi aset dobel (BR-08, AC-05.5, EC-03). |
 | 1.7 | 2026-12-19 | Persiapan production: `paket.ps1` dan `pasang.ps1`, service server memakai akun `NT SERVICE\PantauIT` (bukan SYSTEM), lokasi di Program Files atau folder pilihan (`-Folder`), dan `BIND_ADDR` selain loopback ditolak (NFR-01, NFR-02, NFR-09). |
 | 1.8 | 2026-12-21 | FR-04: kolom `alias` (migration `0002`), tombol "Duplikat" untuk mencatat aset sejenis, dan ekspor daftar aset ke Excel sesuai filter (AC-04.9–04.11). FR-13: kolom `alias` di template; baris berisi `kode_aset` (dari file ekspor) ditolak supaya aset tidak dobel (EC-28, AC-13.11). Siapa pemakai perangkat tetap memakai kolom `pemakai`; aset rusak tetap memakai status Rusak. |
+| 1.9 | 2026-12-21 | FR-03: perintah pasang agent di halaman cabang mengunduh exe dari server (`/static/pantauit-agent.exe`, ikut di paket, tanpa login) lalu memasangnya; ada tautan unduh untuk pasang manual (AC-03.5). |
+| 1.10 | 2026-12-21 | FR-15 Spesifikasi PC: agent 1.1.0 mengirim pabrikan, model, motherboard, BIOS, prosesor, keping RAM, GPU, kapasitas disk, build Windows, dan MAC (dibaca maks 1 kali per 60 menit). Panel "Spesifikasi" di detail aset. Merek dan model aset yang kosong diisi otomatis, tercatat di audit (`agent.isi_aset`). Kolom `agent.spek`, `disk[].total_gb`, EC-29. Tanpa library baru. |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -59,7 +61,7 @@ Klien tidak login di versi 1.
 
 ### UF-02: Memasang agent di PC
 1. IT membuka halaman cabang dan menyalin perintah pemasangan yang sudah berisi kode pendaftaran.
-2. IT menjalankan perintah itu di PC sebagai Administrator.
+2. IT menjalankan perintah itu di PC sebagai Administrator; perintah itu mengunduh agent dari server lalu memasangnya.
 3. Agent mendaftar; sistem menautkannya ke aset dengan nomor seri yang cocok atau membuat aset baru berlabel "perlu dilengkapi" (BR-08).
 4. Agent terpasang sebagai Windows service dan mulai melapor setiap 60 detik.
 - Hasil akhir: aset tampil "Online" ≤ 2 menit setelah pemasangan.
@@ -106,6 +108,7 @@ Klien tidak login di versi 1.
 - FR-12 Program agent Windows
 - FR-13 Import aset dari CSV
 - FR-14 Kondisi PC (pemakaian dan kesehatan disk)
+- FR-15 Spesifikasi PC
 - Tampilan responsive untuk HP dan desktop
 
 ### Nanti
@@ -161,18 +164,19 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
 - Peran: Superadmin (ubah), IT (lihat klien sendiri)
 - Prioritas: Wajib
 - Terkait: BR-07, BR-16
-- Deskripsi: Superadmin mengelola klien dan cabang. Setiap cabang punya zona waktu dan kode pendaftaran agent. IT bisa melihat halaman cabang beserta perintah pemasangan agent.
+- Deskripsi: Superadmin mengelola klien dan cabang. Setiap cabang punya zona waktu dan kode pendaftaran agent. IT bisa melihat halaman cabang beserta perintah pemasangan agent: satu baris PowerShell yang mengunduh `pantauit-agent.exe` dari server ini lalu menjalankan `install`, plus tautan unduh exe untuk pasang manual. Exe disajikan dari folder `static` tanpa login, karena PC yang dipasang belum punya akun; isinya tidak rahasia (kode cabang ada di perintah, bukan di exe).
 - Kriteria penerimaan:
   - AC-03.1 Given Klien A punya cabang "Medan", When Superadmin menambah cabang " medan" di Klien A, Then ditolak dengan pesan "Nama cabang sudah ada di klien ini"; di Klien B nama itu boleh.
   - AC-03.2 Given cabang baru dibuat tanpa memilih zona waktu, When disimpan, Then zona waktu = WIB (offset 420) dan kode pendaftaran 12 karakter dibuat otomatis.
   - AC-03.3 Given kode cabang Medan dibuat ulang, When agent baru mendaftar dengan kode lama, Then ditolak; agent yang sudah terdaftar tetap bisa melapor.
   - AC-03.4 Given cabang Medan punya 3 aset, When dinonaktifkan, Then cabang hilang dari pilihan di form, 3 aset tetap ada, dan pendaftaran agent dengan kodenya ditolak.
+  - AC-03.5 Given `URL_PUBLIK=https://it.domainmu.com` dan kode cabang ABCD2345EFGH, When halaman cabang dibuka, Then perintahnya mengunduh `https://it.domainmu.com/static/pantauit-agent.exe` ke `%TEMP%` (TLS 1.2, jalan di PowerShell 5.1) lalu menjalankan `install --server https://it.domainmu.com --kode ABCD2345EFGH`; tautan "Unduh pantauit-agent.exe" mengunduh exe yang sama tanpa login.
 
 ### FR-04: Kelola aset
 - Peran: Superadmin, IT (klien sendiri)
 - Prioritas: Wajib
 - Terkait: BR-03, BR-05, BR-10, BR-15, BR-16, BR-18, EC-12, EC-15, EC-18, NFR-03, NFR-13
-- Deskripsi: Tambah, ubah, cari, filter, pensiunkan, dan hapus aset, termasuk harga beli (opsional). Pemakai = orang atau bagian yang memakai perangkat; alias = nama panggilan perangkat (keduanya opsional). Filter: klien, cabang, jenis, status, status pantau, perlu dilengkapi, perlu dicek. Pencarian: nama, alias, kode aset, nomor seri, pemakai. 50 baris per halaman. Detail aset menampilkan info agent, kondisi PC (FR-14), 30 riwayat status terakhir, dan aktivitas. Tombol "Duplikat" di detail aset membuka form tambah yang sudah terisi data aset itu, untuk mencatat banyak aset sejenis yang merek, model, atau statusnya berbeda (contoh: banyak UPS, sebagian rusak). Tombol "Ekspor Excel" di daftar aset mengunduh semua aset yang cocok dengan pencarian dan filter saat itu (tanpa batas halaman) sebagai .xlsx berkolom `kode_aset` + kolom template FR-13.
+- Deskripsi: Tambah, ubah, cari, filter, pensiunkan, dan hapus aset, termasuk harga beli (opsional). Pemakai = orang atau bagian yang memakai perangkat; alias = nama panggilan perangkat (keduanya opsional). Filter: klien, cabang, jenis, status, status pantau, perlu dilengkapi, perlu dicek. Pencarian: nama, alias, kode aset, nomor seri, pemakai. 50 baris per halaman. Detail aset menampilkan info agent, kondisi PC (FR-14), spesifikasi PC (FR-15), 30 riwayat status terakhir, dan aktivitas. Tombol "Duplikat" di detail aset membuka form tambah yang sudah terisi data aset itu, untuk mencatat banyak aset sejenis yang merek, model, atau statusnya berbeda (contoh: banyak UPS, sebagian rusak). Tombol "Ekspor Excel" di daftar aset mengunduh semua aset yang cocok dengan pencarian dan filter saat itu (tanpa batas halaman) sebagai .xlsx berkolom `kode_aset` + kolom template FR-13.
 - Kriteria penerimaan:
   - AC-04.1 Given Klien A punya aset dengan nomor seri "5CG1234XYZ", When IT menambah aset lain di Klien A dengan nomor seri "5cg1234xyz ", Then ditolak dengan pesan "Nomor seri sudah dipakai aset LAPTOP-FIN-03"; di Klien B nomor seri itu boleh.
   - AC-04.2 Given jadwal Sen–Sab 08:00–16:00, When disimpan, Then tersimpan; jadwal 08:00–08:00 ditolak dengan pesan "Jam mulai dan jam selesai tidak boleh sama".
@@ -274,7 +278,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
 - Peran: IT (memasang)
 - Prioritas: Wajib
 - Terkait: FR-05, FR-06, FR-14, BR-20, NFR-10, EC-05, EC-14, EC-24
-- Deskripsi: Satu file `pantauit-agent.exe` untuk Windows 10/11 dan Windows Server 2016+ (64-bit). Agent berjalan sebagai Windows service `PantauITAgent` (akun SYSTEM) yang menyala otomatis saat boot, dan menyala lagi 60 detik setelah mati tidak wajar. `install` menyalin exe ke `C:\Program Files\PantauIT\` supaya tidak bisa ditimpa pengguna biasa. Alamat server harus `https://`, kecuali `localhost`. Perintah lain: `cek` menampilkan kondisi PC tanpa mengirimnya, `jalankan` melapor dari jendela konsol. Log ada di `C:\ProgramData\PantauIT\agent.log`.
+- Deskripsi: Satu file `pantauit-agent.exe` untuk Windows 10/11 dan Windows Server 2016+ (64-bit). Agent berjalan sebagai Windows service `PantauITAgent` (akun SYSTEM) yang menyala otomatis saat boot, dan menyala lagi 60 detik setelah mati tidak wajar. `install` menyalin exe ke `C:\Program Files\PantauIT\` supaya tidak bisa ditimpa pengguna biasa. Alamat server harus `https://`, kecuali `localhost`. Perintah lain: `cek` menampilkan kondisi dan spesifikasi PC tanpa mengirimnya, `jalankan` melapor dari jendela konsol. Log ada di `C:\ProgramData\PantauIT\agent.log`.
 - Kriteria penerimaan:
   - AC-12.1 Given dijalankan sebagai Administrator: `pantauit-agent.exe install --server https://it.domainmu.com --kode ABCD2345EFGH`, When berhasil, Then agent mendaftar, token disimpan di `C:\ProgramData\PantauIT\agent.toml` yang hanya bisa dibaca Administrators dan SYSTEM, dan service terpasang serta berjalan.
   - AC-12.2 Given agent berjalan, When diamati 10 menit, Then laporan terkirim setiap 60 detik ± 10 detik acak (jitter, supaya ribuan agent tidak melapor bersamaan).
@@ -282,7 +286,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-12.4 Given server membalas 401, When siklus berikutnya, Then agent hanya mencoba setiap 15 menit dan menulis log "Token tidak berlaku. Daftarkan ulang agent."
   - AC-12.5 Given agent berjalan 24 jam, When diukur, Then RAM < 20 MB dan CPU rata-rata < 1%.
   - AC-12.6 Given `pantauit-agent.exe uninstall` dijalankan sebagai Administrator, When selesai, Then service dan file konfigurasi terhapus.
-  - AC-12.7 Given agent berjalan 3 jam, When diamati, Then kesehatan disk dibaca dari Windows maksimal 1 kali per 60 menit; laporan di antaranya memakai hasil bacaan terakhir.
+  - AC-12.7 Given agent berjalan 3 jam, When diamati, Then kesehatan disk dan spesifikasi (FR-15) dibaca dari Windows maksimal 1 kali per 60 menit; laporan di antaranya memakai hasil bacaan terakhir.
   - AC-12.8 Given pembacaan kesehatan disk gagal (layanan WMI error), When siklus lapor tiba, Then laporan tetap terkirim dengan `disk[]` kosong dan error ditulis di log agent.
 
 ### FR-13: Import aset dari Excel (.xlsx) atau CSV
@@ -318,6 +322,16 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-14.7 Given `cpu_persen` 100 dan `ram_persen` 98 di setiap laporan, When dashboard dibuka, Then aset tidak masuk Perlu dicek karena CPU atau RAM.
   - AC-14.8 Given aset di Perlu dicek lalu dipensiunkan (token dicabut), When dashboard dibuka, Then aset tidak lagi tampil di Perlu dicek.
 
+### FR-15: Spesifikasi PC
+- Peran: sistem (dikirim agent); Superadmin, IT (lihat klien sendiri)
+- Prioritas: Wajib
+- Terkait: FR-04, FR-06, FR-12, BR-20, EC-29, NFR-08
+- Deskripsi: Agent 1.1.0 ke atas membaca spesifikasi PC dari Windows (WMI) saat menyala lalu maks 1 kali per 60 menit, dan mengirimnya di laporan sebagai `spek` (BR-20). Kapasitas tiap disk fisik ikut di `disk[].total_gb`. Server hanya menyimpan spesifikasi terakhir; laporan tanpa `spek` (agent 1.0.0, atau Windows tidak menjawab) tidak menghapus yang lama. Detail aset menampilkan panel "Spesifikasi": pabrikan, model, motherboard, BIOS, prosesor (core/thread), RAM (total, keping, kecepatan), GPU, penyimpanan, Windows (edisi, arsitektur, build), dan MAC tiap kartu jaringan fisik. Isi yang tidak diketahui tidak ditampilkan. Merek dan model aset yang masih kosong diisi dari pabrikan dan model; isian manual tidak pernah ditimpa.
+- Kriteria penerimaan:
+  - AC-15.1 Given laporan berisi pabrikan "Dell Inc.", model "OptiPlex 7090", prosesor 6 core 12 thread, dua keping RAM 8 GB (3200 dan 2666 MHz), dan SSD 500 GB, When detail aset dibuka, Then panel Spesifikasi menampilkan "Intel Core i5-10500 (6 core, 12 thread)", "16 GB (2 × 8 GB, 2666 MHz)", dan "500 GB SSD", dan panel Kondisi PC menampilkan "· 500 GB" di samping model disk.
+  - AC-15.2 Given aset bermerek kosong dan bermodel "Manual", When laporan pertama berisi spesifikasi tiba, Then merek menjadi "Dell Inc.", model tetap "Manual", versi aset naik, dan audit `agent.isi_aset` mencatat `merek: [null, "Dell Inc."]`; laporan berikutnya tidak menambah audit.
+  - AC-15.3 Given agent 1.0.0, When detail aset dibuka, Then panel Spesifikasi hanya berisi Windows dan pesan untuk memasang ulang agent dari halaman cabang.
+
 ## 7. Aturan Bisnis
 | ID | Aturan | Contoh |
 |---|---|---|
@@ -340,7 +354,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
 | BR-17 | Pendaftaran agent dibatasi 10 percobaan gagal per IP per jam. | |
 | BR-18 | Harga beli: bilangan bulat Rupiah 0–10.000.000.000, boleh kosong. Input boleh memakai "Rp", spasi, titik pemisah ribuan, dan akhiran ",00" atau ",0"; selain itu ditolak. | "Rp 7.250.000,00" → 7250000; "1.250,50" → ditolak |
 | BR-19 | Import CSV: semua baris tersimpan atau tidak sama sekali. Maksimal 2.000 baris dan 2 MB per file. Hanya menambah aset baru, tidak mengubah aset yang sudah ada. Klien dan cabang dicocokkan berdasarkan nama (huruf besar/kecil dan spasi di ujung diabaikan) dan harus aktif. Jadwal pantau tidak ikut diimpor. Error ditampilkan per baris, maksimal 100 error pertama. | Lihat AC-13.1–13.8 |
-| BR-20 | Isi kondisi PC: `cpu_persen` = rata-rata sejak laporan sebelumnya (0–100). `ram_persen` = terpakai ÷ total (0–100). `drive[]` = drive lokal tetap saja (bukan USB, jaringan, atau CD), maks 26 item `{huruf, total_gb, sisa_persen}`. `disk[]` = disk fisik, maks 16 item `{model, jenis: ssd/hdd/lain, kesehatan: sehat/peringatan/rusak/tidak_diketahui, suhu_c, aus_persen}`; `suhu_c` dan `aus_persen` boleh kosong. Kesehatan disk dari penilaian Windows sendiri, dibaca agent maks 1 kali per 60 menit. Hanya nilai terakhir yang disimpan. | Lihat AC-14.1–14.3 |
+| BR-20 | Isi kondisi PC: `cpu_persen` = rata-rata sejak laporan sebelumnya (0–100). `ram_persen` = terpakai ÷ total (0–100). `drive[]` = drive lokal tetap saja (bukan USB, jaringan, atau CD), maks 26 item `{huruf, total_gb, sisa_persen}`. `disk[]` = disk fisik, maks 16 item `{model, jenis: ssd/hdd/lain, kesehatan: sehat/peringatan/rusak/tidak_diketahui, suhu_c, aus_persen}`; `suhu_c` dan `aus_persen` boleh kosong. Kesehatan disk dari penilaian Windows sendiri, dibaca agent maks 1 kali per 60 menit. `disk[].total_gb` = kapasitas disk dalam GB desimal (seperti di label disk), boleh kosong. `spek` (boleh tidak ada) = `{pabrikan, model, motherboard, bios, cpu, cpu_core, cpu_thread, ram[] maks 16 {kapasitas_mb, kecepatan_mhz}, gpu[] maks 4, os_build, nic[] maks 8 {nama, mac}}`; setiap teks 1–100 karakter dan setiap isi boleh kosong. Hanya nilai terakhir yang disimpan. | Lihat AC-14.1–14.3, AC-15.1 |
 | BR-21 | Aset "Perlu dicek" (kuning) jika punya agent aktif dan laporan terakhirnya memenuhi salah satu: kesehatan disk peringatan atau rusak; sisa drive < `BATAS_DISK_SISA_PERSEN` (10); suhu disk ≥ `BATAS_SUHU_DISK_C` (60); keausan SSD ≥ `BATAS_AUS_SSD_PERSEN` (90). CPU dan RAM tidak memicu. Tidak bergantung pada status pantau: aset bisa Bermasalah dan Perlu dicek sekaligus. | Drive D: sisa 9% → Perlu dicek |
 
 ## 8. Struktur Data
@@ -459,6 +473,7 @@ Alasan memakai offset menit, bukan nama zona waktu: Indonesia tidak memakai dayl
 | ram_total_mb | INTEGER | Tidak | > 0 |
 | drive | TEXT (JSON) | Tidak | daftar drive BR-20, ditulis ulang server setelah divalidasi |
 | disk | TEXT (JSON) | Tidak | daftar disk fisik BR-20, ditulis ulang server setelah divalidasi |
+| spek | TEXT (JSON) | Tidak | spesifikasi PC terakhir (FR-15, BR-20); kosong = agent 1.0.0 atau belum pernah terbaca |
 | perlu_dicek | INTEGER | Ya | 0/1, default 0; dihitung ulang setiap laporan (BR-21). Alasannya disusun saat tampil dari `drive` dan `disk` |
 | versi_agent | TEXT | Ya | |
 | status_koneksi | TEXT | Ya | `online` / `offline`; default `offline` |
@@ -590,6 +605,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | EC-26 | PC dengan disk Perlu dicek berhenti melapor | Tetap di Perlu dicek berdasarkan laporan terakhir, dengan waktu laporannya, sampai agent melapor lagi atau token dicabut |
 | EC-27 | Agent mendaftar dari PC yang asetnya sudah dipensiunkan | Ditolak 409 dengan pesan untuk mengaktifkan dulu asetnya di PantauIT; aset tidak dihidupkan diam-diam |
 | EC-28 | File hasil ekspor diimpor lagi apa adanya, dengan harapan mengubah aset lama | Baris yang `kode_aset`-nya terisi ditolak (AC-13.11), karena impor hanya menambah aset baru (BR-19). Mengubah aset tetap lewat form |
+| EC-29 | PC rakitan: BIOS berisi "To Be Filled By O.E.M." atau "System Product Name" sebagai pabrikan/model | Isian bawaan seperti itu dianggap kosong. Jika pabrikan kosong, model juga dikosongkan karena isinya nama motherboard. Merek/model aset tidak diisi; motherboard tetap tampil di panel Spesifikasi |
 
 ## 12. Teknologi & Batasan
 - Bahasa: Rust (stable), satu workspace berisi 3 bagian: `server`, `agent`, dan `shared` (format JSON yang dipakai keduanya)

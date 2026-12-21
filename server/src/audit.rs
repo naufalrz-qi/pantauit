@@ -54,7 +54,7 @@ pub async fn catat<'e>(db: impl SqliteExecutor<'e>, a: Audit<'_>) -> sqlx::Resul
 // ---------- Halaman log audit (FR-09), hanya Superadmin ----------
 
 /// Semua aksi yang dicatat (NFR-06) dan namanya di layar.
-const AKSI: [(&str, &str); 23] = [
+const AKSI: [(&str, &str); 24] = [
     ("login.sukses", "Login"),
     ("login.gagal", "Login gagal"),
     ("logout", "Keluar"),
@@ -75,6 +75,7 @@ const AKSI: [(&str, &str); 23] = [
     ("aktivitas.hapus", "Hapus aktivitas"),
     ("agent.daftar", "Daftar agent"),
     ("agent.cabut", "Cabut token"),
+    ("agent.isi_aset", "Agent mengisi aset"),
     ("backup.unduh", "Unduh backup"),
     ("backup.gagal", "Backup otomatis gagal"),
     ("restore", "Restore"),

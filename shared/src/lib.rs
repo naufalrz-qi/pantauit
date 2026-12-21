@@ -13,6 +13,9 @@ pub const MAKS_VERSI: usize = 20;
 pub const MAKS_IP: usize = 16;
 pub const MAKS_DRIVE: usize = 26;
 pub const MAKS_DISK: usize = 16;
+pub const MAKS_RAM: usize = 16;
+pub const MAKS_GPU: usize = 4;
+pub const MAKS_NIC: usize = 8;
 
 /// EC-03: nomor seri bawaan pabrik PC rakitan, sama di banyak PC.
 const SERI_SAMPAH: [&str; 5] = ["TO BE FILLED BY O.E.M.", "DEFAULT STRING", "SYSTEM SERIAL NUMBER", "0", "NONE"];
@@ -80,6 +83,65 @@ pub struct Disk {
     pub kesehatan: Kesehatan,
     pub suhu_c: Option<i64>,
     pub aus_persen: Option<i64>,
+    /// kosong dari agent 1.0.0
+    #[serde(default)]
+    pub total_gb: Option<i64>,
+}
+
+/// Satu keping RAM.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct Ram {
+    pub kapasitas_mb: i64,
+    pub kecepatan_mhz: Option<i64>,
+}
+
+/// Kartu jaringan fisik.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct Nic {
+    pub nama: String,
+    /// "AA-BB-CC-DD-EE-FF"
+    pub mac: String,
+}
+
+/// FR-15: spesifikasi PC, dibaca agent paling sering sekali per 60 menit. Semua isi boleh kosong
+/// (PC rakitan sering tidak mengisi pabrikan/model, mesin virtual tidak punya keping RAM).
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct Spek {
+    pub pabrikan: Option<String>,
+    pub model: Option<String>,
+    /// "ASRock B450M Pro4"
+    pub motherboard: Option<String>,
+    /// "P4.30, 2023-05-15"
+    pub bios: Option<String>,
+    pub cpu: Option<String>,
+    pub cpu_core: Option<i64>,
+    pub cpu_thread: Option<i64>,
+    pub ram: Vec<Ram>,
+    pub gpu: Vec<String>,
+    /// "64-bit, build 19045"
+    pub os_build: Option<String>,
+    pub nic: Vec<Nic>,
+}
+
+impl Spek {
+    fn periksa(&self) -> Result<(), &'static str> {
+        let teks = [&self.pabrikan, &self.model, &self.motherboard, &self.bios, &self.cpu, &self.os_build];
+        let teks_sah = |s: &str| (1..=MAKS_TEKS).contains(&panjang(s));
+        if !teks.iter().all(|t| t.as_deref().is_none_or(teks_sah)) || !self.gpu.iter().all(|g| teks_sah(g)) {
+            return Err("teks spek harus 1-100 karakter");
+        }
+        if self.ram.len() > MAKS_RAM || self.gpu.len() > MAKS_GPU || self.nic.len() > MAKS_NIC {
+            return Err("spek: ram maksimal 16, gpu 4, nic 8");
+        }
+        let jumlah = |n: Option<i64>| n.is_none_or(|n| (1..=4096).contains(&n));
+        let ram_sah = |r: &Ram| (1..=4_194_304).contains(&r.kapasitas_mb) && r.kecepatan_mhz.is_none_or(|k| (1..=100_000).contains(&k));
+        let nic_sah = |n: &Nic| teks_sah(&n.nama) && (1..=32).contains(&panjang(&n.mac));
+        if !jumlah(self.cpu_core) || !jumlah(self.cpu_thread) || !self.ram.iter().all(ram_sah) || !self.nic.iter().all(nic_sah) {
+            return Err("isi spek tidak valid");
+        }
+        Ok(())
+    }
 }
 
 /// Isi `POST /api/agent/lapor`
@@ -101,6 +163,9 @@ pub struct Laporan {
     pub drive: Vec<Drive>,
     #[serde(default)]
     pub disk: Vec<Disk>,
+    /// kosong dari agent 1.0.0, dan saat Windows tidak menjawab; server lalu menyimpan yang lama
+    #[serde(default)]
+    pub spek: Option<Spek>,
 }
 
 fn panjang(s: &str) -> usize {
@@ -149,11 +214,15 @@ impl Laporan {
         if !self.drive.iter().all(|d| d.huruf.is_ascii_uppercase() && d.total_gb >= 0 && persen(d.sisa_persen)) {
             return Err("isi drive tidak valid");
         }
-        let disk_sah =
-            |d: &Disk| (1..=MAKS_TEKS).contains(&panjang(&d.model)) && d.suhu_c.is_none_or(|s| (-50..=200).contains(&s)) && d.aus_persen.is_none_or(persen);
+        let disk_sah = |d: &Disk| {
+            (1..=MAKS_TEKS).contains(&panjang(&d.model))
+                && d.suhu_c.is_none_or(|s| (-50..=200).contains(&s))
+                && d.aus_persen.is_none_or(persen)
+                && d.total_gb.is_none_or(|g| g >= 0)
+        };
         if !self.disk.iter().all(disk_sah) {
             return Err("isi disk tidak valid");
         }
-        Ok(())
+        self.spek.as_ref().map_or(Ok(()), Spek::periksa)
     }
 }

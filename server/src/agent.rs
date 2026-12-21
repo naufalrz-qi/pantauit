@@ -1,4 +1,4 @@
-//! FR-05, FR-06, FR-14: API agent, status koneksi, kondisi PC, dan cabut token.
+//! FR-05, FR-06, FR-14, FR-15: API agent, status koneksi, kondisi dan spesifikasi PC, dan cabut token.
 //! Format JSON-nya ada di crate `shared`, dipakai bersama program agent.
 
 use std::net::IpAddr;
@@ -11,9 +11,9 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
-use pantauit_shared::{Disk, Drive, Galat, JenisDisk, Kesehatan, Laporan, Pendaftaran, Terdaftar, bersihkan_seri};
+use pantauit_shared::{Disk, Drive, Galat, JenisDisk, Kesehatan, Laporan, Pendaftaran, Spek, Terdaftar, bersihkan_seri};
 use serde_json::{Map, json};
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use crate::aset::{sekarang, tanggal_jam};
 use crate::audit::{self, Audit};
@@ -212,7 +212,7 @@ async fn terima(db: &SqlitePool, token: &str, l: &Laporan, ip: Option<&str>, kin
     sqlx::query(
         "UPDATE agent SET hostname = ?, nomor_seri_lapor = ?, os = ?, ip_lokal = ?, ip_publik = ?, uptime_detik = ?,
                 cpu_persen = ?, ram_persen = ?, ram_total_mb = ?, drive = ?, disk = ?, perlu_dicek = ?, versi_agent = ?,
-                status_koneksi = 'online', terakhir_melapor = strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch')
+                spek = coalesce(?, spek), status_koneksi = 'online', terakhir_melapor = strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch')
          WHERE id = ?",
     )
     .bind(&l.hostname)
@@ -228,10 +228,14 @@ async fn terima(db: &SqlitePool, token: &str, l: &Laporan, ip: Option<&str>, kin
     .bind(json!(l.disk).to_string())
     .bind(perlu_dicek)
     .bind(&l.versi_agent)
+    .bind(l.spek.as_ref().map(|s| json!(s).to_string()))
     .bind(kini)
     .bind(id)
     .execute(&mut *tx)
     .await?;
+    if let Some(s) = &l.spek {
+        isi_aset(&mut tx, aset_id, s, ip).await?;
+    }
     if !online {
         sqlx::query("INSERT INTO riwayat_status (aset_id, status, waktu) VALUES (?, 'online', strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch'))")
             .bind(aset_id)
@@ -241,6 +245,29 @@ async fn terima(db: &SqlitePool, token: &str, l: &Laporan, ip: Option<&str>, kin
     }
     tx.commit().await?;
     Ok(true)
+}
+
+/// FR-15: merek dan model aset yang masih kosong diisi dari spesifikasi. Isian manual tidak pernah ditimpa.
+async fn isi_aset(tx: &mut SqliteConnection, aset_id: i64, s: &Spek, ip: Option<&str>) -> sqlx::Result<()> {
+    let (merek, model, klien_id): (Option<String>, Option<String>, i64) =
+        sqlx::query_as("SELECT merek, model, klien_id FROM aset WHERE id = ?").bind(aset_id).fetch_one(&mut *tx).await?;
+    let merek_baru = merek.clone().or_else(|| s.pabrikan.as_deref().map(|p| p.chars().take(50).collect()));
+    let model_baru = model.clone().or_else(|| s.model.clone());
+    let mut detail = Map::new();
+    audit::beda(&mut detail, "merek", &merek, &merek_baru);
+    audit::beda(&mut detail, "model", &model, &model_baru);
+    if detail.is_empty() {
+        return Ok(());
+    }
+    // versi naik supaya form yang sedang dibuka tidak diam-diam mengosongkannya lagi (EC-12)
+    sqlx::query("UPDATE aset SET merek = ?, model = ?, versi = versi + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+        .bind(&merek_baru)
+        .bind(&model_baru)
+        .bind(aset_id)
+        .execute(&mut *tx)
+        .await?;
+    let a = Audit { aksi: "agent.isi_aset", objek_tipe: Some("aset"), objek_id: Some(aset_id), klien_id: Some(klien_id), detail: Some(detail.into()), ip, ..Default::default() };
+    audit::catat(&mut *tx, a).await
 }
 
 /// POST /api/agent/lapor
@@ -348,6 +375,7 @@ struct Baris {
     ram_total_mb: Option<i64>,
     drive: Option<String>,
     disk: Option<String>,
+    spek: Option<String>,
     versi_agent: String,
     didaftarkan: String,
 }
@@ -363,6 +391,8 @@ pub struct PanelDrive {
 pub struct PanelDisk {
     pub judul: &'static str,
     pub model: String,
+    /// " · 512 GB"; kosong dari agent 1.0.0
+    pub ukuran: String,
     pub teks: String,
     pub warn: bool,
 }
@@ -377,6 +407,8 @@ pub struct Panel {
     pub ram: Option<(i64, String)>,
     pub drive: Vec<PanelDrive>,
     pub disk: Vec<PanelDisk>,
+    /// FR-15: baris (judul, isi) panel Spesifikasi; kosong = agent belum mengirimnya
+    pub spek: Vec<(&'static str, String)>,
     pub versi: String,
     /// di zona cabang, tanpa nama zona
     pub didaftarkan: String,
@@ -407,10 +439,61 @@ fn teks_disk(d: &Disk) -> String {
     s
 }
 
+fn gb(mb: i64) -> String {
+    format!("{} GB", (mb + 512) / 1024)
+}
+
+/// "4 × 8 GB, 2400 MHz" atau "8 GB + 16 GB"
+fn teks_ram(ram: &[pantauit_shared::Ram]) -> String {
+    let mut s = match ram {
+        [r, sisa @ ..] if sisa.iter().all(|x| x.kapasitas_mb == r.kapasitas_mb) => format!("{} × {}", ram.len(), gb(r.kapasitas_mb)),
+        _ => ram.iter().map(|r| gb(r.kapasitas_mb)).collect::<Vec<_>>().join(" + "),
+    };
+    // keping berbeda kecepatan berjalan di kecepatan yang paling lambat
+    if let Some(mhz) = ram.iter().filter_map(|r| r.kecepatan_mhz).min() {
+        s += &format!(", {mhz} MHz");
+    }
+    s
+}
+
+/// Baris panel Spesifikasi. Yang tidak diketahui tidak ditampilkan.
+fn baris_spek(s: &Spek, windows: &str, disk: &[Disk]) -> Vec<(&'static str, String)> {
+    let mut b: Vec<(&'static str, Option<String>)> = vec![
+        ("Pabrikan", s.pabrikan.clone()),
+        ("Model", s.model.clone()),
+        ("Motherboard", s.motherboard.clone()),
+        ("BIOS", s.bios.clone()),
+        (
+            "Prosesor",
+            s.cpu.as_ref().map(|c| match (s.cpu_core, s.cpu_thread) {
+                (Some(core), Some(thread)) => format!("{c} ({core} core, {thread} thread)"),
+                _ => c.clone(),
+            }),
+        ),
+        ("RAM", (!s.ram.is_empty()).then(|| format!("{} ({})", gb(s.ram.iter().map(|r| r.kapasitas_mb).sum()), teks_ram(&s.ram)))),
+    ];
+    b.extend(s.gpu.iter().map(|g| ("GPU", Some(g.clone()))));
+    let penyimpanan: Vec<String> = disk
+        .iter()
+        .filter_map(|d| {
+            let jenis = match d.jenis {
+                JenisDisk::Ssd => " SSD",
+                JenisDisk::Hdd => " HDD",
+                JenisDisk::Lain => "",
+            };
+            Some(format!("{} GB{jenis}", d.total_gb?))
+        })
+        .collect();
+    b.push(("Penyimpanan", (!penyimpanan.is_empty()).then(|| penyimpanan.join(" + "))));
+    b.push(("Windows", Some(s.os_build.as_ref().map_or(windows.to_owned(), |o| format!("{windows}, {o}")))));
+    b.extend(s.nic.iter().map(|n| ("MAC", Some(format!("{} ({})", n.mac, n.nama)))));
+    b.into_iter().filter_map(|(k, v)| Some((k, v?))).collect()
+}
+
 /// Agent aktif aset ini; None jika tidak dipantau.
 pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64) -> sqlx::Result<Option<Panel>> {
     let b: Option<Baris> = sqlx::query_as(
-        "SELECT hostname, os, ip_lokal, ip_publik, uptime_detik, cpu_persen, ram_persen, ram_total_mb, drive, disk, versi_agent,
+        "SELECT hostname, os, ip_lokal, ip_publik, uptime_detik, cpu_persen, ram_persen, ram_total_mb, drive, disk, spek, versi_agent,
                 strftime('%Y-%m-%dT%H:%M', didaftarkan_at, ?2 || ' minutes') AS didaftarkan
          FROM agent WHERE aset_id = ?1 AND aktif = 1",
     )
@@ -424,7 +507,11 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64) -> sqlx::Result<O
         .into_iter()
         .map(|d| PanelDrive { huruf: d.huruf, total_gb: d.total_gb, sisa: d.sisa_persen, terpakai: 100 - d.sisa_persen, warn: d.sisa_persen < batas.sisa })
         .collect();
-    let disk = dari_json::<Disk>(b.disk.as_deref())
+    let disk_mentah = dari_json::<Disk>(b.disk.as_deref());
+    let windows = b.os.strip_prefix("Windows ").unwrap_or(&b.os).to_owned();
+    let spek = b.spek.as_deref().and_then(|s| serde_json::from_str::<Spek>(s).ok());
+    let spek = spek.map(|s| baris_spek(&s, &windows, &disk_mentah)).unwrap_or_default();
+    let disk = disk_mentah
         .into_iter()
         .map(|d| PanelDisk {
             judul: match d.jenis {
@@ -432,13 +519,14 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64) -> sqlx::Result<O
                 JenisDisk::Hdd => "Disk HDD",
                 JenisDisk::Lain => "Disk",
             },
+            ukuran: d.total_gb.map(|g| format!(" · {g} GB")).unwrap_or_default(),
             teks: teks_disk(&d),
             warn: !alasan(&[], std::slice::from_ref(&d), &batas).is_empty(),
             model: d.model,
         })
         .collect();
     Ok(Some(Panel {
-        windows: b.os.strip_prefix("Windows ").unwrap_or(&b.os).to_owned(),
+        windows,
         hostname: b.hostname,
         ip_lokal: b.ip_lokal.filter(|s| !s.is_empty()),
         ip_publik: b.ip_publik,
@@ -448,6 +536,7 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64) -> sqlx::Result<O
         ram: b.ram_persen.map(|p| (p, b.ram_total_mb.map(|m| format!(" dari {} GB", (m + 512) / 1024)).unwrap_or_default())),
         drive,
         disk,
+        spek,
         versi: b.versi_agent,
         didaftarkan: tanggal_jam(&b.didaftarkan),
     }))
@@ -610,6 +699,10 @@ mod tes {
             json!({"ram_total_mb": 0}),
             json!({"hostname": ""}),
             json!({"disk": [{"model": "", "jenis": "ssd", "kesehatan": "sehat", "suhu_c": null, "aus_persen": null}]}),
+            json!({"spek": {"cpu": ""}}),
+            json!({"spek": {"ram": [{"kapasitas_mb": 0}]}}),
+            json!({"spek": {"gpu": ["a", "b", "c", "d", "e"]}}),
+            json!({"spek": {"nic": [{"nama": "Realtek", "mac": ""}]}}),
         ] {
             assert!(laporan(salah.clone()).periksa().is_err(), "harusnya ditolak: {salah}");
         }
@@ -650,5 +743,54 @@ mod tes {
         assert_eq!((p.windows.as_str(), p.uptime.as_deref(), p.ip_lokal.as_deref()), ("11 Pro 23H2", Some("3 hari 4 jam"), Some("192.168.1.23")));
         let dicek: bool = sqlx::query_scalar("SELECT perlu_dicek = 1 FROM agent").fetch_one(&u.db).await.unwrap();
         assert!(!dicek);
+        // AC-15.3: agent 1.0.0 tidak mengirim spesifikasi
+        assert!(p.spek.is_empty() && p.disk[0].ukuran.is_empty());
+    }
+
+    #[tokio::test]
+    async fn spesifikasi_dan_isi_aset() {
+        let u = siapkan().await;
+        let t = token(&u, &daftar(&kode(&u, u.medan).await, "PC-01", "")).await;
+        let spek = json!({
+            "spek": {"pabrikan": "Dell Inc.", "model": "OptiPlex 7090", "cpu": "Intel Core i5-10500", "cpu_core": 6, "cpu_thread": 12,
+                     "ram": [{"kapasitas_mb": 8192, "kecepatan_mhz": 3200}, {"kapasitas_mb": 8192, "kecepatan_mhz": 2666}],
+                     "gpu": ["Intel UHD Graphics 630"], "os_build": "64-bit, build 22631",
+                     "nic": [{"nama": "Intel Ethernet I219-LM", "mac": "AA-BB-CC-DD-EE-FF"}]},
+            "disk": [{"model": "Samsung SSD 870 EVO", "jenis": "ssd", "kesehatan": "sehat", "suhu_c": 38, "aus_persen": 12, "total_gb": 500}]
+        });
+        // AC-15.2: model yang diisi manual tidak ditimpa, merek yang kosong diisi
+        sqlx::query("UPDATE aset SET model = 'Manual' WHERE id = 1").execute(&u.db).await.unwrap();
+        terima(&u.db, &t, &laporan(spek.clone()), None, JAM_10).await.unwrap();
+        let aset: (Option<String>, Option<String>, i64) = sqlx::query_as("SELECT merek, model, versi FROM aset WHERE id = 1").fetch_one(&u.db).await.unwrap();
+        assert_eq!(aset, (Some("Dell Inc.".into()), Some("Manual".into()), 2));
+        let audit = async || -> Vec<String> {
+            sqlx::query_scalar("SELECT detail FROM audit_log WHERE aksi = 'agent.isi_aset'").fetch_all(&u.db).await.unwrap()
+        };
+        assert_eq!(audit().await, [r#"{"merek":[null,"Dell Inc."]}"#]);
+        // AC-15.1
+        let p = panel(&u.db, 1, 420).await.unwrap().unwrap();
+        let s = |k: &'static str, v: &str| (k, v.to_owned());
+        assert_eq!(
+            p.spek,
+            [
+                s("Pabrikan", "Dell Inc."),
+                s("Model", "OptiPlex 7090"),
+                s("Prosesor", "Intel Core i5-10500 (6 core, 12 thread)"),
+                s("RAM", "16 GB (2 × 8 GB, 2666 MHz)"),
+                s("GPU", "Intel UHD Graphics 630"),
+                s("Penyimpanan", "500 GB SSD"),
+                s("Windows", "11 Pro 23H2, 64-bit, build 22631"),
+                s("MAC", "AA-BB-CC-DD-EE-FF (Intel Ethernet I219-LM)"),
+            ]
+        );
+        assert_eq!(p.disk[0].ukuran, " · 500 GB");
+        // AC-15.2: laporan berikutnya tidak mengisi lagi; laporan tanpa spesifikasi tidak menghapus yang lama
+        terima(&u.db, &t, &laporan(spek), None, JAM_10 + 60).await.unwrap();
+        terima(&u.db, &t, &laporan(json!({})), None, JAM_10 + 120).await.unwrap();
+        assert_eq!(audit().await.len(), 1);
+        assert_eq!(panel(&u.db, 1, 420).await.unwrap().unwrap().spek[0], s("Pabrikan", "Dell Inc."));
+        // RAM beda ukuran
+        let ram = |mb: &[i64]| teks_ram(&mb.iter().map(|m| pantauit_shared::Ram { kapasitas_mb: *m, kecepatan_mhz: None }).collect::<Vec<_>>());
+        assert_eq!((ram(&[8192, 16384]), ram(&[4096])), ("8 GB + 16 GB".into(), "1 × 4 GB".into()));
     }
 }

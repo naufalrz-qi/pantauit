@@ -69,15 +69,17 @@ Backup otomatis jalan setiap hari jam 02:00 WIB, 14 terbaru disimpan. Arahkan `B
 
 ## Agent di PC yang dipantau
 
-Build di komputer developer: `cargo build --release -p pantauit-agent`. Hasilnya satu file, `target\release\pantauit-agent.exe`, untuk Windows 10/11 dan Windows Server 2016+ 64-bit.
+Build di komputer developer: `cargo build --release -p pantauit-agent`. Hasilnya satu file, `target\release\pantauit-agent.exe`, untuk Windows 10/11 dan Windows Server 2016+ 64-bit. `paket.ps1` menaruhnya di folder `static` paket, jadi server menyajikannya di `/static/pantauit-agent.exe` tanpa login. Saat `cargo run`, salin exe itu ke `server\static\` jika ingin mencoba unduhannya.
 
-Pasang di PowerShell sebagai Administrator. Perintah lengkap dengan kodenya ada di halaman cabang:
+Pasang: buka halaman cabang, salin perintahnya, lalu jalankan di PowerShell sebagai Administrator di PC yang mau dipantau. Perintah itu mengunduh agent dari server lalu memasangnya. Cara manual: unduh exe dari tautan di halaman yang sama, salin ke PC itu, lalu di foldernya:
 
 ```powershell
 .\pantauit-agent.exe install --server https://it.domainmu.com --kode KODECABANG
 ```
 
-Update versi: jalankan perintah `install` yang sama dengan exe baru. PC tetap tertaut ke aset yang sama.
+Setelah terpasang, detail aset menampilkan kondisi PC dan spesifikasinya (pabrikan, model, motherboard, BIOS, prosesor, RAM, GPU, disk, Windows, MAC). Merek dan model aset yang masih kosong diisi otomatis dari spesifikasi itu.
+
+Update versi: jalankan perintah `install` yang sama dengan exe baru. PC tetap tertaut ke aset yang sama. PC dengan agent 1.0.0 belum mengirim spesifikasi; pasang ulang dengan perintah di halaman cabang.
 
 PC hasil clone (image Windows yang sudah berisi agent): jalankan `uninstall` dulu di PC hasil clone, baru `install`. Kalau tidak, dua PC memakai satu aset.
 
