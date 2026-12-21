@@ -10,6 +10,10 @@ mod klien;
 mod pengguna;
 mod web;
 
+/// Versi server. Juga ditempel di alamat CSS/JS/ikon (`?v=`) supaya browser mengambil yang baru setelah update,
+/// walau proxy seperti Cloudflare mengganti header cache-nya.
+pub const VERSI: &str = env!("CARGO_PKG_VERSION");
+
 use std::{env, error::Error, future::IntoFuture, str::FromStr, time::Duration};
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
@@ -93,7 +97,7 @@ fn jalankan(stop: Option<oneshot::Receiver<()>>) -> Hasil {
         }
         agent::mulai_masa_tenang(); // BR-14
         let tugas = tokio::spawn(tugas_berkala(db.clone()));
-        tracing::info!("PantauIT {} jalan di http://{}", env!("CARGO_PKG_VERSION"), cfg.bind_addr);
+        tracing::info!("PantauIT {} jalan di http://{}", VERSI, cfg.bind_addr);
         let (tx, diminta_stop) = oneshot::channel();
         let layani = axum::serve(listener, web::router(db)).with_graceful_shutdown(async move {
             match stop {

@@ -5,7 +5,7 @@
     <h1>Aset</h1>
     <div class="pagehead-act">
       <a class="btn" href="/aset/impor">Impor</a>
-      <a class="btn btn-primary" href="/aset/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg>Tambah aset</a>
+      <a class="btn btn-primary" href="/aset/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#plus"/></svg>Tambah aset</a>
     </div>
   </header>
   <div class="content">
@@ -15,11 +15,11 @@
     <section class="panel" aria-label="Daftar aset">
       <form class="panel-body toolbar" role="search" action="/aset">
         <div class="search">
-          <svg class="ico" aria-hidden="true"><use href="/static/icons.svg#search"/></svg>
+          <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#search"/></svg>
           <input type="search" name="q" value="{{ q }}" aria-label="Cari aset" placeholder="Cari nama, alias, kode, nomor seri, pemakai" data-autosubmit="400">
         </div>
         <details class="filters">
-          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#filter"/></svg>Filter{% if jumlah_filter > 0 %} ({{ jumlah_filter }}){% endif %}</summary>
+          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#filter"/></svg>Filter{% if jumlah_filter > 0 %} ({{ jumlah_filter }}){% endif %}</summary>
           <div class="filters-body">
             <div class="grid-2">
               <div class="field"><label for="f-klien">Klien</label>
@@ -75,7 +75,7 @@
         {% if k.unit.len() > 1 %}
         <li class="grup"><details>
           <summary class="row" data-status="{{ k.pantau }}">
-            <svg class="ico pilih buka" aria-hidden="true"><use href="/static/icons.svg#next"/></svg>
+            <svg class="ico pilih buka" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#next"/></svg>
             <span class="led" data-status="{{ k.pantau }}"><span class="sr">{{ k.pantau_label }}</span></span>
             <span class="row-name"><span>{{ k.nama }}</span><span class="row-alias small muted">{{ k.unit.len() }} unit</span>{% if k.perlu_dicek %}<span class="badge" data-status="perlu-dicek">Perlu dicek</span>{% endif %}{% if k.perlu_dilengkapi %}<span class="badge" data-status="perlu-dilengkapi">Perlu dilengkapi</span>{% endif %}{% if k.rusak > 0 %}<span class="badge" data-status="rusak">{{ k.rusak }} Rusak</span>{% endif %}{% if k.pensiun > 0 %}<span class="badge" data-status="dipensiunkan">{{ k.pensiun }} Dipensiunkan</span>{% endif %}</span>
             <span class="row-meta"><span>{{ k.unit[0].jenis_label }}</span><span>{{ k.unit[0].cabang }}</span><span>{{ k.unit[0].klien }}</span><span class="hide-sm muted">–</span></span>

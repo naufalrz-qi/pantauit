@@ -5,7 +5,7 @@
     <h1>Backup</h1>
     <form class="pagehead-act" method="post" action="/backup">
       <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
-      <button class="btn btn-primary"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#download"/></svg>Unduh backup sekarang</button>
+      <button class="btn btn-primary"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#download"/></svg>Unduh backup sekarang</button>
     </form>
   </header>
   <div class="content">
@@ -14,7 +14,7 @@
     {% endif %}
     {% if let Some(g) = info.gagal %}
     <div class="flash" data-status="warn" role="alert">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg#alert"/></svg>
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#alert"/></svg>
       <p>Backup otomatis gagal: {{ g }}{% if let Some(t) = info.terakhir %} ({{ t }} WIB){% endif %}. {% if g == "disk penuh" %}Kosongkan disk server. {% endif %}Backup otomatis dicoba lagi setiap jam.</p>
     </div>
     {% endif %}

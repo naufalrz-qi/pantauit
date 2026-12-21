@@ -3,10 +3,10 @@
 {% block isi %}
   <header class="pagehead">
     {% if let Some(id) = id %}
-    <a class="back" href="/aset/{{ id }}" aria-label="Kembali ke detail aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <a class="back" href="/aset/{{ id }}" aria-label="Kembali ke detail aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
     <h1>Ubah {{ d.nama }}</h1>
     {% else %}
-    <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
     <h1>Tambah aset</h1>
     {% endif %}
   </header>

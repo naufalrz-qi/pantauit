@@ -3,7 +3,7 @@
 {% block isi %}
   <header class="pagehead">
     <h1>Aktivitas</h1>
-    <div class="pagehead-act"><a class="btn btn-primary" href="/aktivitas/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg>Catat aktivitas</a></div>
+    <div class="pagehead-act"><a class="btn btn-primary" href="/aktivitas/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#plus"/></svg>Catat aktivitas</a></div>
   </header>
   <div class="content">
     {% if let Some(p) = pesan %}
@@ -13,7 +13,7 @@
       <form class="panel-body toolbar" action="/aktivitas">
         {% if let Some(a) = aset %}<input type="hidden" name="aset" value="{{ a.0 }}">{% endif %}
         <details class="filters">
-          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#filter"/></svg>Filter{% if jumlah_filter > 0 %} ({{ jumlah_filter }}){% endif %}</summary>
+          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#filter"/></svg>Filter{% if jumlah_filter > 0 %} ({{ jumlah_filter }}){% endif %}</summary>
           <div class="filters-body">
             <div class="grid-2">
               <div class="field"><label for="f-klien">Klien</label>

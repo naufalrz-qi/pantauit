@@ -6,7 +6,7 @@
     <section class="panel" aria-label="Log audit">
       <form class="panel-body toolbar" action="/audit">
         <details class="filters">
-          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#filter"/></svg>Filter{% if jumlah_filter > 0 %} ({{ jumlah_filter }}){% endif %}</summary>
+          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#filter"/></svg>Filter{% if jumlah_filter > 0 %} ({{ jumlah_filter }}){% endif %}</summary>
           <div class="filters-body">
             <div class="grid-2">
               <div class="field"><label for="f-pengguna">Pengguna</label>

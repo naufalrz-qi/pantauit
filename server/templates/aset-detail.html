@@ -2,7 +2,7 @@
 {% block judul %}{{ a.nama }}{% endblock %}
 {% block isi %}
   <header class="pagehead">
-    <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
     <h1>{{ a.nama }}</h1>
     <div class="pagehead-act"><a class="btn" href="/aset/baru?dari={{ a.id }}">Duplikat</a><a class="btn" href="/aset/{{ a.id }}/ubah">Ubah</a></div>
   </header>

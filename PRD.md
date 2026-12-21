@@ -1,7 +1,7 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.12
+- Versi: 1.13
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
 - Terakhir diubah: 2026-12-21
@@ -21,6 +21,7 @@
 | 1.10 | 2026-12-21 | FR-15 Spesifikasi PC: agent 1.1.0 mengirim pabrikan, model, motherboard, BIOS, prosesor, keping RAM, GPU, kapasitas disk, build Windows, dan MAC (dibaca maks 1 kali per 60 menit). Panel "Spesifikasi" di detail aset. Merek dan model aset yang kosong diisi otomatis, tercatat di audit (`agent.isi_aset`). Kolom `agent.spek`, `disk[].total_gb`, EC-29. Tanpa library baru. |
 | 1.11 | 2026-12-21 | FR-08: ekspor daftar aktivitas ke Excel sesuai filter, untuk laporan IT (AC-08.5). Tanpa migration dan library baru. |
 | 1.12 | 2026-12-21 | FR-04: "Jumlah unit" di form tambah aset (banyak aset sejenis sekaligus, nama bernomor urut) ubah status beberapa aset sekaligus lewat centang di daftar aset, dan unit sejenis di daftar aset digabung jadi satu baris yang bisa dibuka (AC-04.12–04.14). Tanpa migration dan library baru. |
+| 1.13 | 2026-12-21 | Alamat CSS, JS, dan ikon diberi versi server (`?v=`), karena proxy seperti Cloudflare memaksa browser menyimpan file lama sampai 4 jam setelah update (EC-30). |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -613,6 +614,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | EC-27 | Agent mendaftar dari PC yang asetnya sudah dipensiunkan | Ditolak 409 dengan pesan untuk mengaktifkan dulu asetnya di PantauIT; aset tidak dihidupkan diam-diam |
 | EC-28 | File hasil ekspor diimpor lagi apa adanya, dengan harapan mengubah aset lama | Baris yang `kode_aset`-nya terisi ditolak (AC-13.11), karena impor hanya menambah aset baru (BR-19). Mengubah aset tetap lewat form |
 | EC-29 | PC rakitan: BIOS berisi "To Be Filled By O.E.M." atau "System Product Name" sebagai pabrikan/model | Isian bawaan seperti itu dianggap kosong. Jika pabrikan kosong, model juga dikosongkan karena isinya nama motherboard. Merek/model aset tidak diisi; motherboard tetap tampil di panel Spesifikasi |
+| EC-30 | Setelah update, browser masih memakai CSS lama karena proxy (misalnya Cloudflare) mengganti header cache jadi `max-age` | Alamat CSS, JS, dan ikon memuat versi server (`/static/css/app.css?v=1.4.1`), jadi tiap rilis dianggap file baru. Contoh akibat tanpa ini: kotak centang di daftar aset tertutup link baris sehingga tidak bisa dicentang |
 
 ## 12. Teknologi & Batasan
 - Bahasa: Rust (stable), satu workspace berisi 3 bagian: `server`, `agent`, dan `shared` (format JSON yang dipakai keduanya)

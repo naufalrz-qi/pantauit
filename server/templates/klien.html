@@ -4,7 +4,7 @@
   <header class="pagehead">
     <h1>Klien dan cabang</h1>
     {% if sesi.peran == "superadmin" %}
-    <div class="pagehead-act"><a class="btn btn-primary" href="/klien/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg>Tambah klien</a></div>
+    <div class="pagehead-act"><a class="btn btn-primary" href="/klien/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#plus"/></svg>Tambah klien</a></div>
     {% endif %}
   </header>
   <div class="content">

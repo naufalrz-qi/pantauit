@@ -2,7 +2,7 @@
 {% block judul %}{% if id.is_some() %}Ubah pengguna{% else %}Tambah pengguna{% endif %}{% endblock %}
 {% block isi %}
   <header class="pagehead">
-    <a class="back" href="/pengguna" aria-label="Kembali ke daftar pengguna"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <a class="back" href="/pengguna" aria-label="Kembali ke daftar pengguna"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
     <h1>{% if id.is_some() %}Ubah {{ d.nama }}{% else %}Tambah pengguna{% endif %}</h1>
   </header>
   <div class="content">

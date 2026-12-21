@@ -2,7 +2,7 @@
 {% block judul %}{% if id.is_none() %}Catat aktivitas{% else if baca.is_some() %}Aktivitas{% else %}Ubah aktivitas{% endif %}{% endblock %}
 {% block isi %}
   <header class="pagehead">
-    <a class="back" href="{{ kembali() }}" aria-label="Kembali"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <a class="back" href="{{ kembali() }}" aria-label="Kembali"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
     <h1>{% if id.is_none() %}Catat aktivitas{% else if baca.is_some() %}Aktivitas{% else %}Ubah aktivitas{% endif %}</h1>
   </header>
   <div class="content">

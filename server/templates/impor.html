@@ -2,7 +2,7 @@
 {% block judul %}Impor aset{% endblock %}
 {% block isi %}
   <header class="pagehead">
-    <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
     <h1>Impor aset dari Excel</h1>
   </header>
   <div class="content">
@@ -18,7 +18,7 @@
             <h2>Unduh template</h2>
             <p class="small muted">Isinya baris judul kolom saja. Template Excel sudah mengatur semua kolom sebagai Text. Bisa juga pakai file dari tombol Ekspor Excel di halaman Aset: hapus baris aset lama, lalu tambah baris aset baru dengan kode_aset kosong.</p>
             <div class="toolbar">
-              <a class="btn" href="/aset/impor/template.xlsx" download><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#download"/></svg>Template Excel (.xlsx)</a>
+              <a class="btn" href="/aset/impor/template.xlsx" download><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#download"/></svg>Template Excel (.xlsx)</a>
               <a class="btn-text" href="/aset/impor/template.csv" download>Template CSV</a>
             </div>
           </div></li>
@@ -40,7 +40,7 @@
           <li><div>
             <h2>Impor</h2>
             <p class="small muted">Semua baris disimpan sekaligus. Jika ada satu error saja, tidak ada yang disimpan.</p>
-            <button class="btn btn-primary" name="aksi" value="impor" data-busy="Mengimpor…"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#upload"/></svg>Impor</button>
+            <button class="btn btn-primary" name="aksi" value="impor" data-busy="Mengimpor…"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#upload"/></svg>Impor</button>
           </div></li>
         </ol>
       </form>

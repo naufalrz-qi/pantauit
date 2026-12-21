@@ -200,3 +200,14 @@ async fn lainnya(sesi: Sesi) -> Response {
 async fn tidak_ditemukan() -> Response {
     tak_ada()
 }
+
+#[cfg(test)]
+mod tes {
+    #[tokio::test]
+    async fn aset_statis_berversi() {
+        // CSS lama di cache browser (Cloudflare memaksa max-age) membuat centang di daftar aset tertutup link baris
+        let r = super::galat(axum::http::StatusCode::NOT_FOUND, "x", "y");
+        let html = String::from_utf8(axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
+        assert!(html.contains(&format!("/static/css/app.css?v={}", crate::VERSI)), "{html}");
+    }
+}

@@ -6,14 +6,14 @@
     <section class="panel" aria-label="Menu lainnya">
       <p class="panel-body small muted">Masuk sebagai {{ sesi.nama }}, {% if sesi.peran == "superadmin" %}Superadmin{% else %}IT{% endif %}</p>
       <ul class="rows menu">
-        <li class="row"><span class="row-name"><a class="row-link" href="/klien"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#building"/></svg>Klien dan cabang</a></span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="/klien"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#building"/></svg>Klien dan cabang</a></span></li>
         {% if sesi.peran == "superadmin" %}
-        <li class="row"><span class="row-name"><a class="row-link" href="/pengguna"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#users"/></svg>Pengguna</a></span></li>
-        <li class="row"><span class="row-name"><a class="row-link" href="/audit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#file"/></svg>Log audit</a></span></li>
-        <li class="row"><span class="row-name"><a class="row-link" href="/backup"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#database"/></svg>Backup</a></span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="/pengguna"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#users"/></svg>Pengguna</a></span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="/audit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#file"/></svg>Log audit</a></span></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="/backup"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#database"/></svg>Backup</a></span></li>
         {% endif %}
-        <li class="row"><span class="row-name"><a class="row-link" href="/akun"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#user"/></svg>Akun</a></span></li>
-        <li class="row"><form method="post" action="/keluar"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"><button class="row-btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#logout"/></svg>Keluar</button></form></li>
+        <li class="row"><span class="row-name"><a class="row-link" href="/akun"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#user"/></svg>Akun</a></span></li>
+        <li class="row"><form method="post" action="/keluar"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"><button class="row-btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#logout"/></svg>Keluar</button></form></li>
       </ul>
     </section>
   </div>

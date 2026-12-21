@@ -17,7 +17,7 @@
   <div class="content">
     {% if let Some(g) = backup_gagal %}
     <div class="flash" data-status="warn" role="alert">
-      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg#alert"/></svg>
+      <svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#alert"/></svg>
       <p>Backup otomatis gagal: {{ g }}. <a href="/backup">Buka halaman backup</a></p>
     </div>
     {% endif %}

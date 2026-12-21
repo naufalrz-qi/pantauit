@@ -2,7 +2,7 @@
 {% block judul %}{{ c.nama }}{% endblock %}
 {% block isi %}
   <header class="pagehead">
-    <a class="back" href="/klien" aria-label="Kembali ke klien dan cabang"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#back"/></svg></a>
+    <a class="back" href="/klien" aria-label="Kembali ke klien dan cabang"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
     <h1>{{ c.nama }}</h1>
     {% if sesi.peran == "superadmin" %}
     <div class="pagehead-act"><a class="btn" href="/cabang/{{ c.id }}/ubah">Ubah</a></div>
@@ -33,7 +33,7 @@
           <li><div>
             <p>Di PC yang mau dipantau, buka PowerShell sebagai Administrator, lalu jalankan perintah ini. Agent diunduh dari server ini lalu dipasang.</p>
             <pre class="code" id="cmd">{{ perintah }}</pre>
-            <button type="button" class="btn" data-copy="#cmd"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#copy"/></svg><span>Salin perintah</span></button>
+            <button type="button" class="btn" data-copy="#cmd"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#copy"/></svg><span>Salin perintah</span></button>
             <p class="small muted">Mau pasang manual? <a href="/static/pantauit-agent.exe" download>Unduh pantauit-agent.exe</a>, salin ke PC itu, lalu jalankan <code>.\pantauit-agent.exe install --server {{ url }} --kode {{ c.kode }}</code> di folder file itu.</p>
           </div></li>
           <li><div>
