@@ -189,4 +189,26 @@ on('focusout', '[data-rupiah]', i => {
 });
 
 /* ---- Pesan berhasil hilang sendiri setelah 5 detik ---- */
-for (const f of $$('.flash[data-status="ok"]')) setTimeout(() => f.remove(), 5000);
+const diam = matchMedia('(prefers-reduced-motion: reduce)');
+for (const f of $$('.flash[data-status="ok"]')) setTimeout(() => {
+  if (diam.matches) return f.remove();
+  f.style.overflow = 'hidden';
+  f.animate({ height: [`${f.offsetHeight}px`, '0'], paddingBlock: ['12px', '0'], opacity: [1, 0] }, { duration: 220, easing: 'ease-out' }).onfinish = () => f.remove();
+}, 5000);
+
+/* ---- HP: sembunyikan menu bawah selama keyboard terbuka, supaya tidak melayang di tengah layar ---- */
+const vv = window.visualViewport, akar = document.documentElement;
+vv?.addEventListener('resize', () => akar.classList.toggle('kb', akar.clientHeight - vv.height * vv.scale > 150));
+
+/* ---- HP: menu yang ditekan berdenyut sampai halamannya datang ---- */
+on('click', '.nav a', a => a.classList.add('is-tuju'));
+addEventListener('pageshow', () => $$('.is-tuju').forEach(a => a.classList.remove('is-tuju')));
+// hasil pencarian muncul sambil mengetik: tanpa animasi pindah halaman
+addEventListener('pageswap', e => { if (document.activeElement?.type === 'search') e.viewTransition?.skipTransition(); });
+
+/* ---- Esc menutup filter dan menu titik tiga ---- */
+on('keydown', '.filters[open], .titik[open]', (d, e) => {
+  if (e.key !== 'Escape') return;
+  d.open = false;
+  d.querySelector('summary').focus();
+});

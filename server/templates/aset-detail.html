@@ -4,7 +4,12 @@
   <header class="pagehead">
     <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
     <h1>{{ a.nama }}</h1>
-    <div class="pagehead-act"><a class="btn" href="/aset/baru?dari={{ a.id }}">Duplikat</a><a class="btn" href="/aset/{{ a.id }}/ubah">Ubah</a></div>
+    <div class="pagehead-act"><a class="btn bukan-hp" href="/aset/baru?dari={{ a.id }}">Duplikat</a><a class="btn" href="/aset/{{ a.id }}/ubah">Ubah</a>
+      <details class="titik di-hp">
+        <summary class="btn" aria-label="Menu lain"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#more"/></svg></summary>
+        <div class="titik-isi"><a href="/aset/baru?dari={{ a.id }}"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#copy"/></svg>Duplikat</a></div>
+      </details>
+    </div>
   </header>
   <div class="content">
     {% if let Some(p) = pesan %}

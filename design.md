@@ -1,10 +1,10 @@
 # Design: PantauIT
 
 ## 0. Info Dokumen
-- Versi: 1.2
+- Versi: 1.4
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
-- Terakhir diubah: 2026-12-21
+- Terakhir diubah: 2026-12-22
 - Pasangan dari: `docs/PRD.md` v1.2. Jika ada yang bertentangan, PRD yang berlaku.
 
 | Versi | Tanggal | Perubahan |
@@ -13,6 +13,7 @@
 | 1.1 | 2026-12-18 | Kondisi PC (FR-14): bar pemakaian (5.11), panel "Perlu dicek" di beranda, panel "Kondisi PC" di detail aset. Pengecualian CSS inline untuk angka data (`--n`, `--p`). |
 | 1.2 | 2026-12-21 | Aset: tombol "Ekspor Excel" di baris cari/filter, alias di daftar aset, tombol "Duplikat" di detail aset (PRD v1.8). |
 | 1.3 | 2026-12-21 | Halaman cabang: tautan "Unduh pantauit-agent.exe" (PRD v1.9). Detail aset: panel "Spesifikasi" setelah Agent, kapasitas disk di Kondisi PC (PRD v1.10). |
+| 1.4 | 2026-12-22 | Tampilan HP: isi tidak boleh melebar (menu bawah selalu terlihat), menu titik tiga, filter dan dialog dari bawah layar, bar ubah status, animasi pindah halaman (bagian 5, 6, 8). |
 
 ## 1. Konsep: "warna hanya untuk status"
 PantauIT dipakai teknisi untuk satu pertanyaan utama: **perangkat mana yang bermasalah sekarang?** Karena itu tampilannya meniru lampu di rak server. Panelnya polos dan tenang, dan **lampu berwarna hanya menyala untuk status**. Semua yang lain hitam, putih, dan abu-abu, jadi mata langsung tertuju ke warna merah.
@@ -22,7 +23,7 @@ Prinsip:
 2. **Yang bermasalah selalu di depan.** Di setiap daftar dan strip status, merah ada di kiri atau paling atas.
 3. **Rapat tapi lega.** Banyak data per layar (compact), tapi setiap baris punya ruang napas yang konsisten (kelipatan 4px).
 4. **Baris, bukan kartu.** Data ditampilkan sebagai baris yang dipisah garis tipis, bukan tumpukan kartu berbayang.
-5. **Dinamis = data terasa hidup.** Angka memperbarui sendiri, waktu relatif berjalan, dan baris yang statusnya berubah ditandai sebentar. Tidak ada animasi hiasan.
+5. **Dinamis = data terasa hidup.** Angka memperbarui sendiri, waktu relatif berjalan, dan baris yang statusnya berubah ditandai sebentar. Di HP, gerak pendek menunjukkan asal dan tujuan (pindah halaman, panel yang naik). Tidak ada animasi hiasan.
 6. **Tetap jalan tanpa JavaScript.** JavaScript hanya menambah kenyamanan; semua form dan halaman tetap berfungsi tanpanya.
 
 Elemen yang paling khas: **strip status**, yaitu bar tipis yang dibagi proporsional menurut status (bagian 5.1). Kesehatan 11+ cabang terlihat dalam sekali lirik.
@@ -117,10 +118,12 @@ Salin blok ini ke awal `static/css/app.css`. Semua komponen hanya boleh memakai 
   /* Bentuk */
   --r-sm: 4px;   /* input, tombol, badge */
   --r-md: 8px;   /* panel, dialog */
+  --r-lg: 16px;  /* panel bawah di HP */
   --shadow-pop: 0 8px 24px rgb(28 36 48 / 0.16);  /* hanya dialog dan menu */
 
   /* Gerak */
   --fast: 120ms;
+  --sedang: 220ms;  /* pindah halaman, panel bawah (HP) */
   --flash: 2000ms;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
@@ -145,9 +148,9 @@ Bar horizontal yang dibagi proporsional menurut jumlah aset per status.
 
 ### 5.3 Baris data
 Semua daftar (aset, aktivitas, cabang, pengguna, audit) memakai satu markup: `<ul class="rows">`, dengan setiap `<li>` disusun memakai CSS grid.
-- **HP:** dua baris per item. Baris 1: lampu + nama (600) + waktu di kanan. Baris 2: keterangan kecil (`--muted`, 13px), misalnya jenis, cabang, dan klien, dipisah jarak, bukan tanda titik.
+- **HP:** dua baris per item. Baris 1: lampu + nama (600) + waktu di kanan. Baris 2: keterangan kecil (`--muted`, 13px), misalnya jenis, cabang, dan klien, dipisah jarak, bukan tanda titik. Di daftar aset, nama sendirian di baris pertama; alias dan badge turun ke bawahnya supaya nama tidak pernah hilang.
 - **Desktop (≥ 1024px):** item yang sama tampil sebagai kolom sejajar dengan baris judul kolom. Angka rata kanan.
-- Tinggi minimum 44px di HP dan 40px di desktop. Pemisah memakai garis 1px `--line`. Hover `--sunken`.
+- Tinggi minimum 44px di HP dan 40px di desktop. Pemisah memakai garis 1px `--line`. Hover `--sunken` hanya untuk mouse; di layar sentuh, baris menggelap selama ditekan.
 - Seluruh baris bisa diklik; link asli ada di nama, supaya keyboard dan screen reader tetap jelas.
 - Baris yang statusnya berubah setelah muat ulang otomatis mendapat latar tipis sesuai status barunya, lalu memudar dalam 2 detik.
 
@@ -165,6 +168,7 @@ Wadah untuk satu kelompok isi: latar putih, border 1px `--line`, sudut `--r-md`,
 - Maksimal 1 tombol utama per layar.
 - Tinggi 40px (desktop) dan 44px (HP). Sudut `--r-sm`.
 - Teks tombol diawali kata kerja dan menyebut hasilnya. Tidak memakai panah atau ikon dekoratif.
+- Di HP, aksi yang jarang dipakai di kepala halaman masuk menu titik tiga (`<details class="titik di-hp">`): Impor dan Ekspor Excel di Aset, Duplikat di Detail aset. Versi desktopnya memakai class `.bukan-hp`.
 - Setelah ditekan, tombol simpan berubah jadi "Menyimpan…" dan tidak bisa ditekan lagi sampai halaman berganti (mencegah data tersimpan dua kali).
 
 ### 5.6 Input dan form
@@ -186,7 +190,9 @@ Status aset (bukan status pantau) memakai badge teks kecil, sudut `--r-sm`:
 
 ### 5.8 Pesan dan dialog
 - **Pesan setelah aksi:** bar di atas isi halaman. Berhasil memakai `--ok-tint`/`--ok-text` dan hilang sendiri setelah 5 detik. Error memakai `--bad-tint`/`--bad-text`, tetap tampil, dan bisa ditutup.
-- **Dialog konfirmasi:** elemen `<dialog>` bawaan browser, latar putih, `--shadow-pop`, lebar maksimal 440px. Isinya judul berupa pertanyaan, akibatnya dalam 1 kalimat, lalu tombol Batal dan tombol Bahaya. Restore meminta pengguna mengetik `PULIHKAN`.
+- **Dialog konfirmasi:** elemen `<dialog>` bawaan browser, latar putih, `--shadow-pop`, lebar maksimal 440px. Isinya judul berupa pertanyaan, akibatnya dalam 1 kalimat, lalu tombol Batal dan tombol Bahaya. Restore meminta pengguna mengetik `PULIHKAN`. Di HP, dialog menempel di bawah layar selebar layar.
+- **Filter di HP:** panel dari bawah layar (`.filters-body`), maksimal 85% tinggi layar, dengan latar gelap. Tekan di luar panel atau tombol Esc untuk menutup.
+- **Ubah status di HP:** bar di atas menu bawah, muncul hanya saat ada aset yang dicentang.
 - **Kosong:** kalimat ajakan dan aksi, bukan permintaan maaf. Contoh: "Tambahkan aset pertama. Ketik satu per satu atau impor dari file CSV hasil Excel." dengan tombol [Tambah aset] dan [Impor CSV].
 
 ### 5.9 Teks mesin dan tombol salin
@@ -211,10 +217,13 @@ Dirancang untuk HP dulu, lalu diperlebar.
 | 768–1023px (tablet) | Rail kiri 64px berisi ikon + label kecil | 16px |
 | ≥ 1024px (desktop) | Sidebar kiri 224px berisi label lengkap | 24px; isi maksimal 1200px, rata kiri |
 
-- Lebar minimum yang didukung: 360px.
+- Lebar minimum yang didukung: 360px. Di 320px semua halaman tetap tidak melebar, hanya judul panjang yang dipotong.
+- **Isi tidak boleh lebih lebar dari layar.** Kalau melebar, browser HP menggeser menu bawah keluar layar. `.page` memakai `overflow-x: clip` sebagai pengaman; isi panjang tetap harus turun baris atau dipotong dengan elipsis.
+- HP dimiringkan (tinggi ≤ 430px): bar atas 48px, menu bawah 44px dengan ikon dan label sebaris.
 - Menu bawah di HP: Beranda, Aset, Aktivitas, Lainnya. "Lainnya" membuka halaman berisi Klien dan cabang, Pengguna\*, Log audit\*, Backup\*, Akun, dan Keluar.
 - Sidebar desktop berisi item yang sama tanpa "Lainnya". Item bertanda \* hanya tampil untuk Superadmin (server tetap memeriksa hak akses).
-- Menu aktif: latar `--sunken` dan teks tinta 600, plus garis tinta 2px di sisi kiri (desktop) atau di atas (HP).
+- Menu aktif: latar `--sunken` dan teks tinta 600, plus garis tinta 2px di sisi kiri (desktop). Di HP garisnya pendek (40 × 3px) di atas ikon dan bergeser ke menu yang dibuka.
+- Menu bawah turun keluar layar selama keyboard HP terbuka.
 - Menu bawah memperhitungkan `env(safe-area-inset-bottom)` untuk iPhone tanpa tombol home.
 - Semua teks rata kiri; angka di kolom rata kanan.
 
@@ -324,8 +333,8 @@ Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal, kanan Kondisi P
 |---|---|---|
 | Login | Kolom sempit (maks 360px) di tengah, tulisan "PantauIT", username, password | Masuk |
 | Beranda | Bagian 6.1 dan 6.2 | – |
-| Aset | Cari + filter (di HP dilipat jadi tombol "Filter (2)" memakai `<details>`) + tombol biasa "Ekspor Excel" di baris yang sama (turun ke baris baru di HP), daftar baris dengan alias kecil abu-abu di samping nama, halaman 50 per halaman | Tambah aset; Impor CSV sebagai tombol biasa |
-| Detail aset | Bagian 6.3; tombol biasa "Duplikat" di samping "Ubah" | Catat aktivitas |
+| Aset | Cari + filter (di HP dilipat jadi tombol "Filter (2)" memakai `<details>`) + tombol biasa "Ekspor Excel" di baris yang sama (di HP masuk menu titik tiga), daftar baris dengan alias kecil abu-abu di samping nama (di HP di bawahnya), halaman 50 per halaman | Tambah aset; Impor CSV sebagai tombol biasa |
+| Detail aset | Bagian 6.3; tombol biasa "Duplikat" di samping "Ubah" (di HP masuk menu titik tiga) | Catat aktivitas |
 | Form aset | Kelompok: Identitas (nama, alias, ...), Lokasi dan pemakai, Pembelian, Jadwal pantau, Catatan. Dari "Duplikat": pesan netral di atas form menyebut aset sumbernya | Simpan aset |
 | Impor CSV | 4 langkah bernomor (Unduh template, Isi dan simpan sebagai CSV UTF-8, Periksa, Impor). Hasil pemeriksaan: tabel Baris, Kolom, Masalah | Impor |
 | Aktivitas | Filter klien, cabang, jenis, tanggal; daftar baris | Catat aktivitas |
@@ -337,7 +346,7 @@ Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal, kanan Kondisi P
 | Halaman error | 403, 404, 500, dan 503 saat restore. Satu kalimat penyebab + satu jalan keluar | Kembali ke beranda |
 
 ## 8. Perilaku dinamis
-Semua ada di satu file `static/js/app.js` (maksimal ±200 baris, tanpa framework) dan diaktifkan lewat atribut `data-*`. Tanpa JavaScript, semua halaman tetap berfungsi; beranda menyediakan tombol "Muat ulang".
+Semua ada di satu file `static/js/app.js` (maksimal ±220 baris, tanpa framework) dan diaktifkan lewat atribut `data-*`. Tanpa JavaScript, semua halaman tetap berfungsi; beranda menyediakan tombol "Muat ulang".
 
 | Atribut | Perilaku |
 |---|---|
@@ -352,9 +361,11 @@ Semua ada di satu file `static/js/app.js` (maksimal ±200 baris, tanpa framework
 | `data-rupiah` | Memformat angka harga saat input ditinggalkan. |
 
 Gerak:
-- Hover dan fokus: transisi 120 ms. Tidak ada animasi masuk halaman atau animasi saat menggulir.
-- Hanya dua animasi otomatis: tanda baris berubah (2 detik) dan kedip lampu merah (3 kali).
-- `prefers-reduced-motion: reduce` mematikan keduanya. Sebagai gantinya, baris yang berubah diberi tanda statis selama 10 detik.
+- Hover dan fokus: transisi 120 ms. Tidak ada animasi saat menggulir.
+- **Hanya di HP (< 768px), 220 ms, CSS saja:** pindah halaman memakai `@view-transition`. Bar atas dan menu bawah diam, isi halaman naik pelan, dan halaman dalam (yang punya tombol kembali) masuk dari kanan. Panel filter dan dialog naik dari bawah. Browser yang belum mendukung pindah halaman seperti biasa.
+- Menu bawah yang ditekan berdenyut sampai halamannya datang. Hasil cari yang muncul sambil mengetik tidak dianimasikan.
+- Tablet dan desktop tidak memakai animasi pindah halaman. Hanya dua animasi otomatis: tanda baris berubah (2 detik) dan kedip lampu merah (3 kali).
+- `prefers-reduced-motion: reduce` mematikan semua gerak di atas. Sebagai gantinya, baris yang berubah diberi tanda statis selama 10 detik.
 - Baris "Diperbarui 12 detik lalu" memakai `aria-live="polite"`. Daftar di bawahnya tidak dibacakan ulang, supaya screen reader tidak berisik.
 
 ## 9. Teks di antarmuka
