@@ -1,7 +1,7 @@
 # Design: PantauIT
 
 ## 0. Info Dokumen
-- Versi: 1.4
+- Versi: 1.5
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
 - Terakhir diubah: 2026-12-22
@@ -14,6 +14,7 @@
 | 1.2 | 2026-12-21 | Aset: tombol "Ekspor Excel" di baris cari/filter, alias di daftar aset, tombol "Duplikat" di detail aset (PRD v1.8). |
 | 1.3 | 2026-12-21 | Halaman cabang: tautan "Unduh pantauit-agent.exe" (PRD v1.9). Detail aset: panel "Spesifikasi" setelah Agent, kapasitas disk di Kondisi PC (PRD v1.10). |
 | 1.4 | 2026-12-22 | Tampilan HP: isi tidak boleh melebar (menu bawah selalu terlihat), menu titik tiga, filter dan dialog dari bawah layar, bar ubah status, animasi pindah halaman (bagian 5, 6, 8). |
+| 1.5 | 2026-12-22 | Beranda jadi ringkasan saja (6.1, 6.2): satu panel ringkasan, lalu Cabang, Aset per jenis, dan Aktivitas IT dengan grafik kolom 14 hari (5.12). |
 
 ## 1. Konsep: "warna hanya untuk status"
 PantauIT dipakai teknisi untuk satu pertanyaan utama: **perangkat mana yang bermasalah sekarang?** Karena itu tampilannya meniru lampu di rak server. Panelnya polos dan tenang, dan **lampu berwarna hanya menyala untuk status**. Semua yang lain hitam, putih, dan abu-abu, jadi mata langsung tertuju ke warna merah.
@@ -208,6 +209,11 @@ Untuk CPU, RAM, dan drive di panel "Kondisi PC".
 - Jika melewati batas BR-21, teks dan bar memakai `--warn-text` di atas `--warn-tint`. CPU dan RAM tidak pernah kuning.
 - Suhu dan kesehatan disk ditulis sebagai teks ("Sehat, 41°C, aus 12%"), tanpa bar. "Sehat" tidak hijau, karena hijau hanya untuk Online.
 
+### 5.12 Grafik kolom (beranda)
+- Hanya untuk jumlah aktivitas per hari. Satu warna netral (`--field`), hari yang disorot `--ink`; warna status tidak dipakai.
+- Tinggi 64px, lebar kolom maksimal 14px, celah 2px. Hari kosong tetap punya garis dasar. Skala penuh = hari tersibuk, minimal 4 aktivitas.
+- Tiap kolom tautan ke laporan hari itu, dengan keterangan tanggal dan jumlah saat disorot atau difokus. Tanpa JavaScript.
+
 ## 6. Tata letak dan responsive
 Dirancang untuk HP dulu, lalu diperlebar.
 
@@ -228,56 +234,53 @@ Dirancang untuk HP dulu, lalu diperlebar.
 - Semua teks rata kiri; angka di kolom rata kanan.
 
 ### 6.1 Beranda di HP
+Ringkasan saja. Daftar perangkat ada di halaman Aset; angka di sini tautannya.
 ```
 +--------------------------------+
 | Beranda           Semua klien v|  bar atas
 +--------------------------------+
-|  7 Bermasalah    58 Tdk lapor  |
-|  1.204 Online    312 Tdk pantau|
-|  [#|==|##############|////]    |  strip status
-|  Diperbarui 12 detik lalu      |
+| 18 bermasalah di 5 cabang      |  merah hanya angkanya
+| 35 dari 53 ... online (66%)    |
+| [###|==============|////////]  |  strip status
+| 18 Bermasalah   0 Tdk melapor  |
+| 35 Online      26 Tdk dipantau |
+| ------------------------------ |
+| 79      25      15      25     |
+| Total   Dicek   Rusak   Belum  |
 +--------------------------------+
-| Bermasalah                     |
-|  Klien A > Medan            3  |
-|  (o) SRV-MDN-01    30 mnt lalu |
-|  (o) KASIR-02      18 mnt lalu |
-|  Klien B > Pusat            1  |
-|  (o) SRV-PST-01     9 mnt lalu |
+| Cabang            Semua cabang |
+| Medan             6 bermasalah |
+| [###|=======|///]              |
+| Klien A         9 dari 15 online|
 +--------------------------------+
-| Perlu dicek                    |
-|  SRV-MDN-01             Medan  |
-|  Disk WDC...: Windows mempre.. |  kuning
-|  LAPTOP-FIN-03          Medan  |
-|  Drive C: sisa 8%              |
+| Aset per jenis     Lihat semua |
+| PC      [##|========]  30 6 rusak
+| Laptop  [#|===]        16 2 rusak
 +--------------------------------+
-| Cabang                         |
-|  Medan    [#|=|#######|//] 3   |
-|  Binjai   [=|#########|//] 0   |
-+--------------------------------+
-| Aktivitas terbaru              |
-|  Ganti toner Printer Lt.2      |
-|  sari, Medan       10 mnt lalu |
+| Aktivitas IT       Lihat semua |
+| 22 Bulan ini    30 Bulan lalu  |
+| | . | : | . . | | : | |        |  14 hari
 +--------------------------------+
 | Beranda  Aset  Aktivitas  Lain |  menu bawah
 +--------------------------------+
 ```
-Daftar cabang diurutkan dari jumlah bermasalah terbanyak, lalu nama. Di desktop, "Perlu dicek" ada di bawah "Bermasalah" pada kolom kiri.
 
 ### 6.2 Beranda di desktop
+Muat satu layar 1280x800 untuk 5 cabang. Tablet: Cabang di kiri, dua panel lain bertumpuk di kanan.
 ```
 +-----------+--------------------------------------------------+
 | PantauIT  | Beranda                          Semua klien v   |
-|           | 7 Bermasalah  58 Tidak melapor  1.204 Online ... |
-| Beranda   | [#|==|################################|//////]   |
-| Aset      | Diperbarui 12 detik lalu                         |
+|           | 18 bermasalah di 5 cabang    | 79   25   15   25 |
+| Beranda   | [###|==============|///////] | aset dicek rusak  |
+| Aset      | 18 Bermasalah  0 ... 35 ...  |                   |
 | Aktivitas |                                                  |
-| Klien     | +-- Bermasalah ----------+ +-- Cabang ----------+|
-| Pengguna  | | Klien A > Medan     3  | | Medan  [#|=|###] 3 ||
-| Log audit | | (o) SRV-MDN-01  30 mnt | | Binjai [=|####]  0 ||
-| Backup    | | (o) KASIR-02    18 mnt | | ...                ||
-|           | +------------------------+ +--------------------+|
-| Akun      | +-- Aktivitas terbaru ---------------------------+|
-| Keluar    | | ...                                            ||
+| Klien     | +-- Cabang ----+ +-- Per jenis -+ +- Aktivitas -+|
+| Pengguna  | | Medan      6 | | PC  [#|===]30| | 22     30   ||
+| Log audit | | [##|===|//]  | | Lap [#|=] 16 | | ini    lalu ||
+| Backup    | | Binjai     3 | | ...          | | |.|:|..||:| ||
+|           | +--------------+ +--------------+ +-------------+|
+| Akun      | Diperbarui 12 detik lalu                         |
+| Keluar    |                                                  |
 +-----------+--------------------------------------------------+
 ```
 
@@ -420,6 +423,6 @@ server/
 
 ## 12. Tidak dikerjakan di versi 1
 - Mode gelap. Token sudah disiapkan sehingga bisa ditambahkan nanti tanpa mengubah komponen.
-- Grafik, ilustrasi, dan animasi hiasan.
+- Grafik selain 5.12, ilustrasi, dan animasi hiasan.
 - Framework CSS atau JavaScript (Tailwind, Bootstrap, React, htmx, dan sejenisnya).
 - PWA / pasang ke layar utama HP.

@@ -188,11 +188,6 @@ fn alasan(drive: &[Drive], disk: &[Disk], b: &Batas) -> Vec<String> {
     hasil
 }
 
-/// Alasan dari JSON yang tersimpan di tabel agent.
-pub fn alasan_tersimpan(drive: Option<&str>, disk: Option<&str>, b: &Batas) -> Vec<String> {
-    alasan(&dari_json(drive), &dari_json(disk), b)
-}
-
 fn dari_json<T: serde::de::DeserializeOwned>(s: Option<&str>) -> Vec<T> {
     s.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default()
 }

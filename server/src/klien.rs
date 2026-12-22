@@ -546,7 +546,7 @@ async fn isi_cabang(db: &SqlitePool, sesi: &Sesi, id: i64) -> sqlx::Result<(Hitu
     baris.retain(|b| b.pantau == "bermasalah");
     baris.truncate(10);
     let f = aktivitas::Filter { cabang, ..Default::default() };
-    Ok((h, baris, aktivitas::cari(db, sesi, &f, 10, 0, false).await?))
+    Ok((h, baris, aktivitas::cari(db, sesi, &f, 10, 0).await?))
 }
 
 type RowCabang = (String, bool, String, Option<String>, i64, String, bool, i64);

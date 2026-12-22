@@ -31,6 +31,8 @@ pub const JENIS: [(&str, &str); 8] = [
     ("lainnya", "Lainnya"),
 ];
 pub const STATUS: [(&str, &str); 3] = [("aktif", "Aktif"), ("rusak", "Rusak"), ("dipensiunkan", "Dipensiunkan")];
+/// Untuk filter daftar aset. "dipakai" = angka di beranda, yang tidak menghitung aset dipensiunkan.
+const STATUS_FILTER: [(&str, &str); 4] = [("dipakai", "Selain dipensiunkan"), STATUS[0], STATUS[1], STATUS[2]];
 pub const PANTAU: [(&str, &str); 4] =
     [("bermasalah", "Bermasalah"), ("tidak-melapor", "Tidak melapor"), ("online", "Online"), ("tidak-dipantau", "Tidak dipantau")];
 const HARI: [&str; 7] = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
@@ -218,6 +220,14 @@ impl Hitung {
         }
     }
 
+    pub fn total(&self) -> i64 {
+        self.terpantau() + self.tidak_dipantau
+    }
+    /// Aset yang punya agent.
+    pub fn terpantau(&self) -> i64 {
+        self.bermasalah + self.tidak_melapor + self.online
+    }
+
     /// (data-status, label, jumlah), urut dari kiri.
     fn bagian(&self) -> [(&'static str, &'static str, i64); 4] {
         [
@@ -322,7 +332,7 @@ impl Filter {
     }
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(sqlx::FromRow, Clone)]
 pub struct Baris {
     pub id: i64,
     pub nama: String,
@@ -449,7 +459,7 @@ pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter) -> sqlx::Result<Vec<
            AND (?2 IS NULL OR a.klien_id = ?2)
            AND (?3 IS NULL OR a.cabang_id = ?3)
            AND (?4 IS NULL OR a.jenis = ?4)
-           AND (?5 IS NULL OR a.status = ?5)
+           AND (?5 IS NULL OR a.status = ?5 OR (?5 = 'dipakai' AND a.status <> 'dipensiunkan'))
            AND (?6 = 0 OR a.perlu_dilengkapi = 1)
            AND (?7 = 0 OR g.perlu_dicek = 1)
            AND (?8 IS NULL OR a.nama LIKE ?8 ESCAPE '\\' OR a.kode_aset LIKE ?8 ESCAPE '\\'
@@ -507,7 +517,7 @@ pub async fn daftar(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<Fi
         klien_dipilih: angka(&f.klien).unwrap_or(0),
         cabang_dipilih: angka(&f.cabang).unwrap_or(0),
         jenis: opsi(&JENIS, isi(&f.jenis).unwrap_or_default()),
-        status: opsi(&STATUS, isi(&f.status).unwrap_or_default()),
+        status: opsi(&STATUS_FILTER, isi(&f.status).unwrap_or_default()),
         pantau: opsi(&PANTAU, isi(&f.pantau).unwrap_or_default()),
         dilengkapi: isi(&f.perlu_dilengkapi).is_some(),
         dicek: isi(&f.perlu_dicek).is_some(),
@@ -1235,7 +1245,7 @@ async fn muat_detail(db: &SqlitePool, sesi: &Sesi, id: i64, offset: i64) -> sqlx
     .fetch_all(db)
     .await?;
     let f = aktivitas::Filter { aset: Some(id.to_string()), ..Default::default() };
-    Ok((agent, riwayat, aktivitas::cari(db, sesi, &f, 10, 0, false).await?))
+    Ok((agent, riwayat, aktivitas::cari(db, sesi, &f, 10, 0).await?))
 }
 
 pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Query(q): Query<QueryTersimpan>) -> Response {

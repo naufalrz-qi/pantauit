@@ -1,72 +1,86 @@
       <section class="panel" aria-label="Ringkasan">
-        <div class="panel-body summary">
-          <div class="stats">
-            <a class="stat" href="/aset?{{ i.query }}pantau=bermasalah"><span class="stat-num{% if i.h.bermasalah > 0 %} bad{% endif %}">{{ i.h.bermasalah }}</span><span class="led" data-status="bermasalah">Bermasalah</span></a>
-            <a class="stat" href="/aset?{{ i.query }}pantau=tidak-melapor"><span class="stat-num">{{ i.h.tidak_melapor }}</span><span class="led" data-status="tidak-melapor">Tidak melapor</span></a>
-            <a class="stat" href="/aset?{{ i.query }}pantau=online"><span class="stat-num">{{ i.h.online }}</span><span class="led" data-status="online">Online</span></a>
-            <a class="stat" href="/aset?{{ i.query }}pantau=tidak-dipantau"><span class="stat-num">{{ i.h.tidak_dipantau }}</span><span class="led" data-status="tidak-dipantau">Tidak dipantau</span></a>
+        <div class="panel-body ringkas">
+          <div class="summary">
+            <div class="ringkas-atas">
+              <p class="ringkas-judul">{% if i.r.h.bermasalah > 0 %}<a class="bad" href="/aset?{{ i.query }}pantau=bermasalah">{{ i.r.h.bermasalah }} bermasalah</a> di {{ i.r.cabang_bermasalah }} cabang{% else if i.r.h.total() == 0 %}Belum ada aset{% else if i.r.h.terpantau() == 0 %}Belum ada aset yang dipantau{% else %}Tidak ada yang bermasalah{% endif %}</p>
+              <p class="small muted">{% if i.r.h.terpantau() > 0 %}{{ i.r.h.online }} dari {{ i.r.h.terpantau() }} yang dipantau sedang online ({{ i.r.h.online * 100 / i.r.h.terpantau() }}%){% else if !i.viewer && i.r.h.total() == 0 %}<a href="/aset/baru">Tambah aset</a> atau <a href="/aset/impor">impor dari Excel</a>{% endif %}</p>
+            </div>
+            {{ i.r.h.strip(i.nama, false)|safe }}
+            <div class="legenda">
+              <a href="/aset?{{ i.query }}pantau=bermasalah"><span class="led" data-status="bermasalah"><strong>{{ i.r.h.bermasalah }}</strong> Bermasalah</span></a>
+              <a href="/aset?{{ i.query }}pantau=tidak-melapor"><span class="led" data-status="tidak-melapor"><strong>{{ i.r.h.tidak_melapor }}</strong> Tidak melapor</span></a>
+              <a href="/aset?{{ i.query }}pantau=online"><span class="led" data-status="online"><strong>{{ i.r.h.online }}</strong> Online</span></a>
+              <a href="/aset?{{ i.query }}pantau=tidak-dipantau"><span class="led" data-status="tidak-dipantau"><strong>{{ i.r.h.tidak_dipantau }}</strong> Tidak dipantau</span></a>
+            </div>
           </div>
-          {{ i.h.strip(i.nama, false)|safe }}
-          <p class="small muted">Diperbarui <time data-time="{{ i.kini }}">baru saja</time> <a class="js-hide" href="/?{{ i.query }}">Muat ulang</a></p>
+          <div class="stats">
+            <a class="stat" href="/aset?{{ i.query }}status=dipakai"><span class="stat-num">{{ i.r.h.total() }}</span>Total aset</a>
+            <a class="stat" href="/aset?{{ i.query }}status=dipakai&amp;perlu_dicek=1"><span class="stat-num{% if i.r.perlu_dicek > 0 %} warn{% endif %}">{{ i.r.perlu_dicek }}</span>Perlu dicek</a>
+            <a class="stat" href="/aset?{{ i.query }}status=rusak"><span class="stat-num{% if i.r.rusak > 0 %} warn{% endif %}">{{ i.r.rusak }}</span>Rusak</a>
+            <a class="stat" href="/aset?{{ i.query }}status=dipakai&amp;perlu_dilengkapi=1"><span class="stat-num">{{ i.r.belum_lengkap }}</span>Belum lengkap</a>
+          </div>
         </div>
       </section>
 
-      <div class="cols-2">
-        <div class="stack">
-        <section class="panel" aria-labelledby="h-bermasalah">
-          <div class="panel-head"><h2 id="h-bermasalah">Bermasalah</h2>{% if !i.masalah.is_empty() %}<a class="btn-text" href="/aset?{{ i.query }}pantau=bermasalah">Lihat semua</a>{% endif %}</div>
-          {% for m in i.masalah %}
-          <h3 class="group-head"><span>{{ m.klien }} <span aria-hidden="true">›</span> {{ m.cabang }}</span><span class="bad">{{ m.jumlah }}</span></h3>
-          {% if let Some(p) = m.putus %}
-          <p class="group-note small">{{ p.0 }} agent di cabang ini berhenti melapor hampir bersamaan sekitar {{ p.1 }}, dan tidak ada yang online. Mungkin internet atau listrik cabang putus. <a href="/aset?cabang={{ m.cabang_id }}&amp;pantau=bermasalah">Lihat {{ m.jumlah }} aset</a></p>
-          {% else %}
-          <ul class="rows">
-            {% for b in m.baris %}
-            <li class="row" data-id="a{{ b.id }}" data-status="bermasalah"><span class="led" data-status="bermasalah"><span class="sr">Bermasalah</span></span><span class="row-name"><a class="row-link" href="/aset/{{ b.id }}">{{ b.nama }}</a></span>{% if let Some(t) = b.terakhir %}<time class="row-end" data-time="{{ t }}">{{ t }}</time>{% else %}<span class="row-end">Belum melapor</span>{% endif %}</li>
-            {% endfor %}
-          </ul>
-          {% if m.jumlah > m.baris.len() %}<p class="group-note small"><a href="/aset?cabang={{ m.cabang_id }}&amp;pantau=bermasalah">Lihat semua {{ m.jumlah }} aset</a></p>{% endif %}
-          {% endif %}
-          {% else %}
-          <p class="panel-body muted">Tidak ada aset bermasalah.</p>
-          {% endfor %}
-        </section>
-
-        {% if !i.dicek.is_empty() %}
-        <section class="panel" aria-labelledby="h-dicek">
-          <div class="panel-head"><h2 id="h-dicek">Perlu dicek</h2><a class="btn-text" href="/aset?{{ i.query }}perlu_dicek=1">Lihat semua</a></div>
-          <ul class="rows">
-            {% for d in i.dicek %}
-            <li class="row" data-id="w{{ d.id }}" data-status="perlu-dicek"><span class="row-name"><a class="row-link" href="/aset/{{ d.id }}">{{ d.nama }}</a></span><span class="row-end">{{ d.cabang }}</span><span class="row-meta warn"><span>{{ d.alasan }}</span>{% if let Some(t) = d.lama %}<span class="muted">laporan <time data-time="{{ t }}">{{ t }}</time></span>{% endif %}</span></li>
-            {% endfor %}
-          </ul>
-        </section>
-        {% endif %}
-        </div>
-
+      <div class="cols">
+        {% if !i.r.cabang.is_empty() %}
         <section class="panel" aria-labelledby="h-cabang">
           <div class="panel-head"><h2 id="h-cabang">Cabang</h2>{% if !i.viewer %}<a class="btn-text" href="/klien">Semua cabang</a>{% endif %}</div>
-          {% if i.cabang.is_empty() %}
-          <p class="panel-body muted">Belum ada aset.{% if !i.viewer %} <a href="/aset/baru">Tambah aset</a> atau <a href="/aset/impor">impor dari Excel</a>.{% endif %}</p>
-          {% else %}
-          <ul class="rows rows-cabang">
-            {% for c in i.cabang %}
-            <li class="row" data-id="c{{ c.id }}" data-status="{% if c.h.bermasalah > 0 %}bermasalah{% else %}online{% endif %}"><span class="row-name"><a class="row-link" href="{% if i.viewer %}/aset?cabang={% else %}/cabang/{% endif %}{{ c.id }}">{{ c.nama }}</a><span class="small muted">{{ c.klien }}</span></span>{{ c.h.strip(c.nama, true)|safe }}<span class="num r {% if c.h.bermasalah > 0 %}bad{% else %}muted{% endif %}">{{ c.h.bermasalah }}<span class="sr"> bermasalah</span></span></li>
+          <ul class="rows rows-ringkas">
+            {% for c in i.r.cabang %}
+            <li class="row" data-id="c{{ c.id }}" data-status="{% if c.h.bermasalah > 0 %}bermasalah{% else %}online{% endif %}">
+              <span class="row-name"><a class="row-link" href="/aset?cabang={{ c.id }}">{{ c.nama }}</a></span>
+              {% if c.h.bermasalah > 0 %}<span class="row-end bad">{{ c.h.bermasalah }} bermasalah</span>{% endif %}
+              {{ c.h.strip(c.nama, true)|safe }}
+              <span class="row-meta"><span>{{ c.klien }}</span><span>{% if c.h.terpantau() > 0 %}{{ c.h.online }} dari {{ c.h.terpantau() }} online{% else %}Tidak dipantau{% endif %}</span></span>
+              {% if let Some(p) = c.putus %}<span class="row-putus small">{{ p.0 }} agent berhenti bersamaan sekitar {{ p.1 }}. Mungkin internet atau listrik putus.</span>{% endif %}
+            </li>
+            {% endfor %}
+            {% if let Some(l) = i.r.lainnya %}
+            <li class="row">
+              <span class="row-name"><span>{{ l.0 }} cabang lainnya</span></span>
+              {% if l.1.bermasalah > 0 %}<span class="row-end bad">{{ l.1.bermasalah }} bermasalah</span>{% endif %}
+              {{ l.1.strip("Cabang lainnya", true)|safe }}
+              <span class="row-meta"><span></span><span>{% if l.1.terpantau() > 0 %}{{ l.1.online }} dari {{ l.1.terpantau() }} online{% else %}Tidak dipantau{% endif %}</span></span>
+            </li>
+            {% endif %}
+          </ul>
+        </section>
+
+        <section class="panel" aria-labelledby="h-jenis">
+          <div class="panel-head"><h2 id="h-jenis">Aset per jenis</h2><a class="btn-text" href="/aset?{{ i.query }}status=dipakai">Lihat semua</a></div>
+          <ul class="jenis">
+            {% for j in i.r.jenis %}
+            <li><a href="/aset?{{ i.query }}jenis={{ j.kode }}&amp;status=dipakai">
+              <span>{{ j.label }}</span>
+              <span class="strip" aria-hidden="true">{% if j.rusak > 0 %}<span data-status="rusak" style="--n:{{ j.rusak }}"></span>{% endif %}{% if j.jumlah > j.rusak %}<span style="--n:{{ j.jumlah - j.rusak }}"></span>{% endif %}{% if j.sisa > 0 %}<span class="sisa" style="--n:{{ j.sisa }}"></span>{% endif %}</span>
+              <span class="num"><strong>{{ j.jumlah }}</strong>{% if j.rusak > 0 %} <span class="small warn">{{ j.rusak }} rusak</span>{% endif %}</span>
+            </a></li>
             {% endfor %}
           </ul>
-          {% endif %}
+        </section>
+        {% endif %}
+
+        <section class="panel" aria-labelledby="h-akt">
+          <div class="panel-head"><h2 id="h-akt">Aktivitas IT</h2><a class="btn-text" href="/aktivitas?{{ i.query }}">Lihat semua</a></div>
+          <div class="panel-body summary kerja">
+            <div class="stats">
+              <a class="stat" href="/aktivitas?{{ i.kerja.bulan_ini.1 }}"><span class="stat-num">{{ i.kerja.bulan_ini.0 }}</span>Bulan ini</a>
+              <a class="stat" href="/aktivitas?{{ i.kerja.bulan_lalu.1 }}"><span class="stat-num">{{ i.kerja.bulan_lalu.0 }}</span>Bulan lalu</a>
+            </div>
+            {% if !i.kerja.jenis.is_empty() %}<p class="small muted">Bulan ini: {{ i.kerja.jenis }}</p>{% endif %}
+            {% if i.kerja.maks == 0 %}
+            <p class="small muted">Belum ada aktivitas dalam 14 hari terakhir.</p>
+            {% else %}
+            <figure>
+              <figcaption class="kolom-sumbu small muted"><span>14 hari terakhir</span><span>terbanyak {{ i.kerja.maks }} sehari</span></figcaption>
+              <ol class="kolom">
+                {% for h in i.kerja.hari %}<li><a href="/aktivitas?{{ i.query }}periode=tanggal&amp;dari={{ h.iso }}&amp;sampai={{ h.iso }}" style="--p:{{ h.persen }}%" data-tip="{{ h.label }}: {{ h.jumlah }}"><span class="sr">{{ h.label }}: {{ h.jumlah }} aktivitas</span></a></li>{% endfor %}
+              </ol>
+              <p class="kolom-sumbu small muted" aria-hidden="true"><span>{{ i.kerja.hari[0].label }}</span><span>Hari ini</span></p>
+            </figure>
+            {% endif %}
+          </div>
         </section>
       </div>
-
-      <section class="panel" aria-labelledby="h-akt">
-        <div class="panel-head"><h2 id="h-akt">Aktivitas terbaru</h2><a class="btn-text" href="/aktivitas?{{ i.query }}">Lihat semua</a></div>
-        {% if i.aktivitas.is_empty() %}
-        <p class="panel-body muted">Belum ada aktivitas.</p>
-        {% else %}
-        <ul class="rows">
-          {% for b in i.aktivitas %}
-          <li class="row"><span class="row-name"><a class="row-link" href="/aktivitas/{{ b.id }}">{{ b.judul() }}</a></span><time class="row-end" data-time="{{ b.created_at }}">{{ b.tgl() }}</time><span class="row-meta"><span>{{ b.teknisi }}</span><span>{{ b.cabang }}</span>{% if let Some(a) = b.aset %}<span>{{ a }}</span>{% endif %}<span>{{ b.jenis() }}</span></span></li>
-          {% endfor %}
-        </ul>
-        {% endif %}
-      </section>
+      <p class="small muted pad">Diperbarui <time data-time="{{ i.kini }}">baru saja</time> <a class="js-hide" href="/?{{ i.query }}">Muat ulang</a></p>

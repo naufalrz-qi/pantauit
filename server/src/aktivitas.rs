@@ -25,7 +25,7 @@ use crate::web::{Gagal, angka, galat, gagal_server, halaman, id_url, isi, query,
 pub const JENIS: [(&str, &str); 4] =
     [("perbaikan", "Perbaikan"), ("instalasi", "Instalasi"), ("maintenance", "Maintenance"), ("lainnya", "Lainnya")];
 
-// ---------- Daftar (juga dipakai beranda, detail aset, dan cabang) ----------
+// ---------- Daftar (juga dipakai detail aset dan cabang) ----------
 
 #[derive(sqlx::FromRow)]
 pub struct Baris {
@@ -33,7 +33,6 @@ pub struct Baris {
     jenis: String,
     tgl_kerja: String,
     keterangan: String,
-    pub created_at: String,
     pub aset: Option<String>,
     kode_aset: Option<String>,
     klien: String,
@@ -165,15 +164,81 @@ macro_rules! ikat {
     }};
 }
 
-/// `urut_catat`: yang baru dicatat di atas (beranda); selain itu urut tanggal kerja.
-pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter, batas: i64, lewati: i64, urut_catat: bool) -> sqlx::Result<Vec<Baris>> {
+pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter, batas: i64, lewati: i64) -> sqlx::Result<Vec<Baris>> {
     let sql = concat!(
-        "SELECT t.id, t.jenis, t.tgl_kerja, t.keterangan, t.created_at, a.nama AS aset, a.kode_aset, k.nama AS klien,
+        "SELECT t.id, t.jenis, t.tgl_kerja, t.keterangan, a.nama AS aset, a.kode_aset, k.nama AS klien,
                 c.nama AS cabang, p.username AS teknisi, count(*) OVER () AS total",
         saring!(),
-        "ORDER BY CASE WHEN ?8 THEN t.id END DESC, t.tgl_kerja DESC, t.id DESC LIMIT ?9 OFFSET ?10"
+        "ORDER BY t.tgl_kerja DESC, t.id DESC LIMIT ?8 OFFSET ?9"
     );
-    ikat!(sql, sesi, f).bind(urut_catat).bind(batas).bind(lewati).fetch_all(db).await
+    ikat!(sql, sesi, f).bind(batas).bind(lewati).fetch_all(db).await
+}
+
+/// Panel "Aktivitas IT" di beranda.
+pub struct Ringkas {
+    /// (jumlah, query laporan bulan itu)
+    pub bulan_ini: (i64, String),
+    pub bulan_lalu: (i64, String),
+    /// "9 perbaikan, 3 instalasi" bulan ini
+    pub jenis: String,
+    /// 14 hari terakhir, hari ini paling akhir
+    pub hari: Vec<Hari>,
+    /// jumlah di hari tersibuk
+    pub maks: i64,
+}
+
+pub struct Hari {
+    pub iso: String,
+    /// "12 Des"
+    pub label: String,
+    pub jumlah: i64,
+    /// tinggi kolom, 0–100; 100 = hari tersibuk, minimal 4 aktivitas supaya 1 aktivitas tidak tampak penuh
+    pub persen: i64,
+}
+
+/// `hari_ini` = tanggal WIB "2026-12-22".
+pub async fn ringkas(db: &SqlitePool, sesi: &Sesi, klien: Option<String>, hari_ini: &str) -> sqlx::Result<Ringkas> {
+    let awal: String = sqlx::query_scalar("SELECT date(?, 'start of month', '-1 month')").bind(hari_ini).fetch_one(db).await?;
+    let tgl: Vec<String> =
+        sqlx::query_scalar("WITH RECURSIVE h(i) AS (SELECT 13 UNION ALL SELECT i - 1 FROM h WHERE i > 0) SELECT date(?, '-' || i || ' days') FROM h")
+            .bind(hari_ini)
+            .fetch_all(db)
+            .await?;
+    let f = Filter { klien, dari: Some(awal.clone()), ..Default::default() };
+    let rows: Vec<(String, String, i64)> =
+        ikat!(concat!("SELECT t.tgl_kerja, t.jenis, count(*)", saring!(), "GROUP BY 1, 2"), sesi, f).fetch_all(db).await?;
+    let jumlah = |awalan: &str, jenis: Option<&str>| -> i64 {
+        rows.iter().filter(|r| r.0.starts_with(awalan) && jenis.is_none_or(|j| r.1 == j)).map(|r| r.2).sum()
+    };
+    let bulan = |iso: &str| {
+        let q = Filter {
+            klien: f.klien.clone(),
+            periode: Some("bulan".into()),
+            tahun: iso.get(..4).map(Into::into),
+            bulan: iso.get(5..7).map(Into::into),
+            ..Default::default()
+        };
+        let b = iso.get(..7).unwrap_or(iso);
+        (jumlah(b, None), q.rapikan().query())
+    };
+    let ini = hari_ini.get(..7).unwrap_or(hari_ini);
+    let jenis: Vec<String> = JENIS
+        .iter()
+        .map(|(kode, label)| (jumlah(ini, Some(kode)), label.to_lowercase()))
+        .filter(|j| j.0 > 0)
+        .map(|(n, label)| format!("{n} {label}"))
+        .collect();
+    let per_hari: Vec<i64> = tgl.iter().map(|t| jumlah(t, None)).collect();
+    let maks = per_hari.iter().copied().max().unwrap_or(0);
+    let hari = tgl
+        .into_iter()
+        .zip(per_hari)
+        .map(|(iso, jumlah)| {
+            let label = tanggal(&iso).rsplit_once(' ').map_or_else(|| iso.clone(), |x| x.0.to_owned());
+            Hari { iso, label, jumlah, persen: jumlah * 100 / maks.max(4) }
+        })
+        .collect();
+    Ok(Ringkas { bulan_ini: bulan(hari_ini), bulan_lalu: bulan(&awal), jenis: jenis.join(", "), hari, maks })
 }
 
 /// Satu kolom di panel Ringkasan: jumlah aktivitas per bulan, jenis, cabang, atau teknisi.
@@ -257,7 +322,7 @@ type IsiDaftar = (Vec<Grup>, Vec<Baris>, Option<(i64, String)>, Vec<Rekap>, (Opt
 
 async fn muat_daftar(db: &SqlitePool, sesi: &Sesi, f: &Filter, dari: i64) -> sqlx::Result<IsiDaftar> {
     let grup = pilihan_cabang(db, sesi, false, None, 0).await?;
-    let baris = cari(db, sesi, f, PER_HALAMAN as i64, dari, false).await?;
+    let baris = cari(db, sesi, f, PER_HALAMAN as i64, dari).await?;
     let aset: Option<(i64, String, i64)> =
         sqlx::query_as("SELECT id, nama, cabang_id FROM aset WHERE id = ?").bind(angka(&f.aset)).fetch_optional(db).await?;
     let aset = aset.filter(|a| sesi.boleh_cabang(a.2)).map(|(id, nama, _)| (id, nama));
@@ -367,7 +432,7 @@ pub fn buat_ekspor(baris: &[Baris]) -> Result<Vec<u8>, XlsxError> {
 pub async fn ekspor(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<Filter>) -> Response {
     let f = f.rapikan();
     let (baris, waktu) = match tokio::try_join!(
-        cari(&db, &sesi, &f, -1, 0, false),
+        cari(&db, &sesi, &f, -1, 0),
         sqlx::query_scalar::<_, String>("SELECT strftime('%Y%m%d-%H%M', 'now', '+7 hours')").fetch_one(&db)
     ) {
         Ok(x) => x,
@@ -782,13 +847,48 @@ mod tes {
         simpan(&u.db, &sari, None, &kerja(None, u.binjai, "Tarik kabel LAN", "2026-11-15")).await.unwrap();
         simpan(&u.db, &u.admin, None, &kerja(None, u.denpasar, "Pasang AP baru", "2026-11-20")).await.unwrap();
         // AC-08.5: tanpa batas halaman, klien lain tidak ikut (BR-04)
-        let b = cari(&u.db, &sari, &Filter::default(), -1, 0, false).await.unwrap();
+        let b = cari(&u.db, &sari, &Filter::default(), -1, 0).await.unwrap();
         let file = buat_ekspor(&b).unwrap();
         let baris: Vec<_> = crate::impor::baca_file(&file).unwrap().into_iter().map(|(_, r)| r).collect();
         assert_eq!(baris.len(), 3);
         assert_eq!(baris[0], ["Tanggal kerja", "Jenis", "Klien", "Cabang", "Aset", "Kode aset", "Teknisi", "Keterangan"]);
         assert_eq!(baris[1], ["2026-12-01", "Perbaikan", "Klien A", "Medan", "Printer Lt.2", "AST-000001", "sari", "Ganti toner\nCek roller"]);
         assert_eq!(baris[2], ["2026-11-15", "Perbaikan", "Klien A", "Binjai", "Tanpa aset", "", "sari", "Tarik kabel LAN"]);
+    }
+
+    #[tokio::test]
+    async fn ringkas_beranda() {
+        let u = siapkan().await;
+        for (cabang, jenis, tgl, n) in [
+            (u.medan, "perbaikan", "2026-11-30", 3),
+            (u.medan, "perbaikan", "2026-12-01", 1),
+            (u.medan, "instalasi", "2026-12-13", 2),
+            (u.denpasar, "perbaikan", "2026-12-13", 2),
+            (u.medan, "perbaikan", "2026-12-14", 1),
+            (u.medan, "lainnya", "2026-10-31", 9),
+        ] {
+            for _ in 0..n {
+                sqlx::query("INSERT INTO aktivitas (cabang_id, jenis, tgl_kerja, keterangan, dibuat_oleh) VALUES (?, ?, ?, 'Ganti toner', 1)")
+                    .bind(cabang)
+                    .bind(jenis)
+                    .bind(tgl)
+                    .execute(&u.db)
+                    .await
+                    .unwrap();
+            }
+        }
+        let r = ringkas(&u.db, &u.admin, None, "2026-12-14").await.unwrap();
+        assert_eq!((r.bulan_ini.0, r.bulan_ini.1.as_str()), (6, "periode=bulan&tahun=2026&bulan=12&"));
+        assert_eq!((r.bulan_lalu.0, r.bulan_lalu.1.as_str()), (3, "periode=bulan&tahun=2026&bulan=11&"));
+        assert_eq!(r.jenis, "4 perbaikan, 2 instalasi");
+        assert_eq!((r.hari.len(), r.hari[0].iso.as_str(), r.hari[0].label.as_str()), (14, "2026-12-01", "1 Des"));
+        assert_eq!(r.hari.iter().map(|h| h.persen).collect::<Vec<_>>(), [25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 25]);
+        assert_eq!(r.maks, 4);
+        // Januari dibandingkan dengan Desember tahun lalu; Viewer hanya menghitung cabangnya
+        let bos = Sesi { peran: "viewer".into(), cabang_boleh: Some(vec![u.denpasar]), ..u.admin.clone() };
+        let r = ringkas(&u.db, &bos, None, "2027-01-02").await.unwrap();
+        assert_eq!((r.bulan_ini.0, r.bulan_lalu.0, r.jenis.as_str()), (0, 2, ""));
+        assert_eq!(r.bulan_lalu.1, "periode=bulan&tahun=2026&bulan=12&");
     }
 
     #[tokio::test]
@@ -824,7 +924,7 @@ mod tes {
             (f(&[("periode", "bulan"), ("tahun", "2026"), ("bulan", "13")]), 4, "Tahun 2026", "periode=tahun&tahun=2026&"),
             (f(&[("periode", "tahun"), ("tahun", "x")]), 5, "Semua waktu", ""),
         ] {
-            assert_eq!(cari(&u.db, &u.admin, &filter, -1, 0, false).await.unwrap().len(), jumlah, "{judul}");
+            assert_eq!(cari(&u.db, &u.admin, &filter, -1, 0).await.unwrap().len(), jumlah, "{judul}");
             assert_eq!((filter.judul_periode().as_str(), filter.query().as_str()), (judul, query));
         }
         // rekap memakai saringan yang sama, termasuk batas cabang Viewer
@@ -838,7 +938,7 @@ mod tes {
         assert_eq!(rekap(&u.db, &bos, &penuh("bulan")).await.unwrap().len(), 3);
         // cabang di luar akses tidak bisa diminta lewat filter
         let binjai = Filter { cabang: Some(u.binjai.to_string()), ..Default::default() };
-        assert!(cari(&u.db, &bos, &binjai, -1, 0, false).await.unwrap().is_empty());
+        assert!(cari(&u.db, &bos, &binjai, -1, 0).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -851,10 +951,10 @@ mod tes {
         // AC-08.4: tanpa aset
         simpan(&u.db, &sari, None, &kerja(None, u.medan, "Tarik kabel LAN lantai 2", "2026-12-02")).await.unwrap();
         let f = Filter { aset: Some(printer.to_string()), ..Default::default() };
-        let b = cari(&u.db, &sari, &f, 10, 0, false).await.unwrap();
+        let b = cari(&u.db, &sari, &f, 10, 0).await.unwrap();
         assert_eq!((b.len(), b[0].judul(), b[0].teknisi.as_str(), b[0].aset.as_deref()), (1, "Ganti toner", "sari", Some("Printer Lt.2")));
         let f = Filter { cabang: Some(u.medan.to_string()), ..Default::default() };
-        let b = cari(&u.db, &sari, &f, 10, 0, false).await.unwrap();
+        let b = cari(&u.db, &sari, &f, 10, 0).await.unwrap();
         assert_eq!(b.iter().map(|b| b.judul()).collect::<Vec<_>>(), ["Tarik kabel LAN lantai 2", "Ganti toner"]);
 
         // AC-08.2
@@ -873,9 +973,7 @@ mod tes {
         // klien lain: tidak bisa dicatat dan tidak terlihat
         assert_eq!(gagal(&u, &sari, None, kerja(None, u.denpasar, "Ganti toner", "2026-12-01")).await, "404");
         simpan(&u.db, &u.admin, None, &kerja(None, u.denpasar, "Pasang AP baru", "2026-11-03")).await.unwrap();
-        assert!(cari(&u.db, &sari, &Filter::default(), 50, 0, true).await.unwrap().iter().all(|b| b.cabang == "Medan"));
-        // beranda: yang baru dicatat di atas walau tanggal kerjanya lebih lama
-        assert_eq!(cari(&u.db, &u.admin, &Filter::default(), 1, 0, true).await.unwrap()[0].judul(), "Pasang AP baru");
+        assert!(cari(&u.db, &sari, &Filter::default(), 50, 0).await.unwrap().iter().all(|b| b.cabang == "Medan"));
     }
 
     #[tokio::test]

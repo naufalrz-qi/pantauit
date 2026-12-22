@@ -11,52 +11,55 @@ use axum::{
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
-use crate::agent::{Batas, alasan_tersimpan};
-use crate::aset::{self, Grup, Hitung, hitung_per_cabang, pilihan_cabang, waktu_lokal};
+use crate::aset::{self, Grup, Hitung, JENIS, hitung_per_cabang, pilihan_cabang, waktu_lokal};
 use crate::auth::Sesi;
 use crate::web::{angka, gagal_server, halaman};
 use crate::{aktivitas, backup};
 
-/// Baris aset per cabang di panel Bermasalah, dan baris di panel Perlu dicek. Sisanya lewat tautan.
-const BATAS_BARIS: usize = 10;
-
-struct Masalah {
-    cabang_id: i64,
-    klien: String,
-    cabang: String,
-    jumlah: usize,
-    /// EC-02: (jumlah agent, jam) jika semuanya berhenti hampir bersamaan; barisnya tidak ditampilkan satu per satu
-    putus: Option<(usize, String)>,
-    baris: Vec<aset::Baris>,
-}
+/// Beranda hanya ringkasan. Cabang selebihnya dijumlahkan jadi satu baris.
+const BATAS_CABANG: usize = 6;
 
 struct Cabang {
     id: i64,
     nama: String,
     klien: String,
     h: Hitung,
+    /// EC-02: (jumlah agent, jam) jika semuanya berhenti hampir bersamaan
+    putus: Option<(usize, String)>,
 }
 
-struct Dicek {
-    id: i64,
-    nama: String,
-    cabang: String,
-    alasan: String,
-    /// waktu laporan terakhir, hanya jika agentnya sudah tidak melapor (EC-26)
-    lama: Option<String>,
+struct Jenis {
+    kode: &'static str,
+    label: &'static str,
+    /// termasuk yang rusak, tanpa yang dipensiunkan
+    jumlah: i64,
+    rusak: i64,
+    /// selisih dengan jenis terbanyak, supaya panjang bar sebanding
+    sisa: i64,
+}
+
+/// Semua angka dari daftar aset. Aset dipensiunkan tidak dihitung.
+struct Ringkas {
+    h: Hitung,
+    cabang_bermasalah: usize,
+    perlu_dicek: usize,
+    rusak: usize,
+    belum_lengkap: usize,
+    /// terbanyak di atas
+    jenis: Vec<Jenis>,
+    cabang: Vec<Cabang>,
+    /// cabang yang tidak muat: (jumlah cabang, hitungannya)
+    lainnya: Option<(usize, Hitung)>,
 }
 
 struct Isi {
     /// "klien=1&" atau kosong, untuk tautan ke daftar aset
     query: String,
     nama: String,
-    h: Hitung,
     kini: String,
-    masalah: Vec<Masalah>,
-    dicek: Vec<Dicek>,
-    cabang: Vec<Cabang>,
-    aktivitas: Vec<aktivitas::Baris>,
-    /// tautan ke halaman cabang dan tombol tambah tidak ditampilkan
+    r: Ringkas,
+    kerja: aktivitas::Ringkas,
+    /// tautan ke halaman klien dan tombol tambah tidak ditampilkan
     viewer: bool,
 }
 
@@ -66,7 +69,7 @@ pub struct Filter {
 }
 
 /// Semua agent cabang mati hampir bersamaan (dalam 10 menit) dan tidak ada yang online → mungkin internet/listrik putus.
-fn cabang_putus(baris: &[aset::Baris], h: &Hitung) -> Option<(usize, String)> {
+fn cabang_putus(baris: &[&aset::Baris], h: &Hitung) -> Option<(usize, String)> {
     if h.online > 0 || baris.len() < 3 {
         return None;
     }
@@ -80,75 +83,78 @@ fn cabang_putus(baris: &[aset::Baris], h: &Hitung) -> Option<(usize, String)> {
     Some((bersamaan.len(), format!("{:02}:{:02}", menit / 60, menit % 60)))
 }
 
-/// Pengelompokan murni dari daftar aset, supaya bisa dites tanpa jam server.
-fn kelompokkan(baris: Vec<aset::Baris>) -> (Hitung, Vec<Masalah>, Vec<Cabang>) {
-    let mut total = Hitung::default();
-    baris.iter().for_each(|b| total.tambah(b));
+/// Hitungan murni dari daftar aset, supaya bisa dites tanpa jam server.
+fn hitung(mut baris: Vec<aset::Baris>) -> Ringkas {
+    baris.retain(|b| b.status != "dipensiunkan");
+    let mut h = Hitung::default();
+    baris.iter().for_each(|b| h.tambah(b));
+    let jumlah = |cocok: fn(&aset::Baris) -> bool| baris.iter().filter(|b| cocok(b)).count();
+
+    let mut jenis: Vec<Jenis> = JENIS
+        .iter()
+        .map(|&(kode, label)| {
+            let sejenis = baris.iter().filter(|b| b.jenis == kode);
+            Jenis { kode, label, jumlah: sejenis.clone().count() as i64, rusak: sejenis.filter(|b| b.status == "rusak").count() as i64, sisa: 0 }
+        })
+        .filter(|j| j.jumlah > 0)
+        .collect();
+    jenis.sort_by_key(|j| -j.jumlah);
+    let maks = jenis.first().map_or(0, |j| j.jumlah);
+    jenis.iter_mut().for_each(|j| j.sisa = maks - j.jumlah);
+
     let mut per_cabang = hitung_per_cabang(&baris);
-    let mut nama: HashMap<i64, (String, String)> = HashMap::new();
-    let mut masalah: HashMap<i64, Vec<aset::Baris>> = HashMap::new();
-    for b in baris {
-        nama.entry(b.cabang_id).or_insert_with(|| (b.klien.clone(), b.cabang.clone()));
+    let mut masalah: HashMap<i64, Vec<&aset::Baris>> = HashMap::new();
+    let mut nama: HashMap<i64, (&str, &str)> = HashMap::new();
+    for b in &baris {
+        nama.entry(b.cabang_id).or_insert((&b.cabang, &b.klien));
         if b.pantau == "bermasalah" {
             masalah.entry(b.cabang_id).or_default().push(b);
         }
     }
-    let mut masalah: Vec<Masalah> = masalah
-        .into_iter()
-        .map(|(id, mut baris)| {
-            let (klien, cabang) = nama[&id].clone();
-            let (jumlah, putus) = (baris.len(), cabang_putus(&baris, &per_cabang[&id]));
-            baris.truncate(if putus.is_some() { 0 } else { BATAS_BARIS });
-            Masalah { cabang_id: id, klien, cabang, jumlah, putus, baris }
-        })
-        .collect();
-    masalah.sort_by(|a, b| (&a.klien, &a.cabang).cmp(&(&b.klien, &b.cabang)));
     let mut cabang: Vec<Cabang> = nama
         .into_iter()
-        .map(|(id, (klien, nama))| Cabang { id, nama, klien, h: per_cabang.remove(&id).unwrap_or_default() })
+        .map(|(id, (nama, klien))| {
+            let h = per_cabang.remove(&id).unwrap_or_default();
+            let putus = masalah.get(&id).and_then(|m| cabang_putus(m, &h));
+            Cabang { id, nama: nama.into(), klien: klien.into(), h, putus }
+        })
         .collect();
-    cabang.sort_by(|a, b| b.h.bermasalah.cmp(&a.h.bermasalah).then_with(|| a.nama.cmp(&b.nama)));
-    (total, masalah, cabang)
+    cabang.sort_by(|a, b| b.h.bermasalah.cmp(&a.h.bermasalah).then_with(|| (&a.nama, &a.klien).cmp(&(&b.nama, &b.klien))));
+    let lainnya = (cabang.len() > BATAS_CABANG).then(|| {
+        let sisa = cabang.split_off(BATAS_CABANG - 1);
+        let mut h = Hitung::default();
+        for c in &sisa {
+            h.bermasalah += c.h.bermasalah;
+            h.tidak_melapor += c.h.tidak_melapor;
+            h.online += c.h.online;
+            h.tidak_dipantau += c.h.tidak_dipantau;
+        }
+        (sisa.len(), h)
+    });
+
+    Ringkas {
+        cabang_bermasalah: masalah.len(),
+        perlu_dicek: jumlah(|b| b.perlu_dicek),
+        rusak: jumlah(|b| b.status == "rusak"),
+        belum_lengkap: jumlah(|b| b.perlu_dilengkapi),
+        h,
+        jenis,
+        cabang,
+        lainnya,
+    }
 }
 
 async fn muat(db: &SqlitePool, sesi: &Sesi, klien: Option<i64>, nama: String) -> sqlx::Result<Isi> {
     let klien_teks = klien.map(|k| k.to_string());
     let baris = aset::cari(db, sesi, &aset::Filter { klien: klien_teks.clone(), ..Default::default() }).await?;
-    let (h, masalah, cabang) = kelompokkan(baris);
-
-    type Row = (i64, String, String, Option<String>, Option<String>, Option<String>);
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT a.id, a.nama, c.nama, g.drive, g.disk, CASE WHEN g.status_koneksi = 'offline' THEN g.terakhir_melapor END
-         FROM agent g JOIN aset a ON a.id = g.aset_id JOIN cabang c ON c.id = a.cabang_id
-         WHERE g.aktif = 1 AND g.perlu_dicek = 1
-           AND (?1 IS NULL OR a.cabang_id IN (SELECT value FROM json_each(?1)))
-           AND (?2 IS NULL OR a.klien_id = ?2)
-         ORDER BY a.nama COLLATE NOCASE LIMIT ?3",
-    )
-    .bind(sesi.filter_cabang())
-    .bind(klien)
-    .bind(BATAS_BARIS as i64)
-    .fetch_all(db)
-    .await?;
-    let batas = Batas::baca();
-    let dicek = rows
-        .into_iter()
-        .map(|(id, nama, cabang, drive, disk, lama)| {
-            let alasan = alasan_tersimpan(drive.as_deref(), disk.as_deref(), &batas).join(", ");
-            Dicek { id, nama, cabang, alasan, lama }
-        })
-        .collect();
-
-    let f = aktivitas::Filter { klien: klien_teks, ..Default::default() };
+    let (kini, hari_ini): (String, String) =
+        sqlx::query_as("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), date('now', '+7 hours')").fetch_one(db).await?;
     Ok(Isi {
         query: klien.map(|k| format!("klien={k}&")).unwrap_or_default(),
         nama,
-        h,
-        kini: sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')").fetch_one(db).await?,
-        masalah,
-        dicek,
-        cabang,
-        aktivitas: aktivitas::cari(db, sesi, &f, 10, 0, true).await?,
+        kini,
+        r: hitung(baris),
+        kerja: aktivitas::ringkas(db, sesi, klien_teks, &hari_ini).await?,
         viewer: sesi.viewer(),
     })
 }
@@ -224,22 +230,30 @@ mod tes {
         agent(&u, "PC-DPS-01", u.denpasar, "online", 0, "[]").await;
         let lama = aset::simpan(&u.db, &u.admin, None, &aset::Data { status: "dipensiunkan".into(), ..data("PC-LAMA", u.medan) }).await.unwrap();
 
-        // AC-07.6: IT yang dibatasi hanya menghitung klien sendiri; aset dipensiunkan tidak dihitung
+        // AC-07.6: Viewer yang dibatasi hanya menghitung cabangnya; aset dipensiunkan tidak dihitung
         let sari = pengguna_it(&u, 2, "sari", Some(1)).await;
-        let i = muat(&u.db, &sari, None, String::new()).await.unwrap();
-        assert_eq!((i.h.teks(), i.cabang.len()), ("1 tidak melapor".into(), 1));
-        let i = muat(&u.db, &u.admin, None, String::new()).await.unwrap();
-        assert_eq!(i.h.teks(), "1 tidak melapor, 1 online");
-        // AC-07.7, EC-26: alasan + waktu laporan terakhir
-        assert_eq!((i.dicek.len(), i.dicek[0].id, i.dicek[0].alasan.as_str(), i.dicek[0].lama.is_some()), (1, srv, "Disk WDC WD20EFRX: Windows memprediksi kerusakan", true));
-        // AC-14.8: dipensiunkan → token dicabut → keluar dari daftar
+        let r = muat(&u.db, &sari, None, String::new()).await.unwrap().r;
+        assert_eq!((r.h.teks(), r.h.total(), r.cabang.len()), ("1 tidak melapor".into(), 1, 1));
+        let r = muat(&u.db, &u.admin, None, String::new()).await.unwrap().r;
+        assert_eq!((r.h.teks(), r.h.terpantau()), ("1 tidak melapor, 1 online".into(), 2));
+        // AC-07.7: tidak melapor sekaligus perlu dicek
+        assert_eq!((r.perlu_dicek, r.rusak, r.belum_lengkap), (1, 0, 0));
+        // AC-07.8: jumlah per jenis, dan angkanya sama dengan daftar yang dibuka tautannya
+        let printer = aset::Data { status: "rusak".into(), jenis: "printer".into(), ..data("PRN-01", u.medan) };
+        aset::simpan(&u.db, &u.admin, None, &printer).await.unwrap();
+        let r = muat(&u.db, &u.admin, None, String::new()).await.unwrap().r;
+        assert_eq!(r.jenis.iter().map(|j| (j.kode, j.jumlah, j.rusak)).collect::<Vec<_>>(), [("laptop", 2, 0), ("printer", 1, 1)]);
+        let dipakai = aset::Filter { status: Some("dipakai".into()), ..Default::default() };
+        assert_eq!(aset::cari(&u.db, &u.admin, &dipakai).await.unwrap().len() as i64, r.h.total());
+        // AC-14.8: dipensiunkan → token dicabut → tidak dihitung lagi
         let d = aset::Data { status: "dipensiunkan".into(), versi: 1, ..data("SRV-MDN-01", u.medan) };
         aset::simpan(&u.db, &u.admin, Some(srv), &d).await.unwrap();
-        assert!(muat(&u.db, &u.admin, None, String::new()).await.unwrap().dicek.is_empty());
+        assert_eq!(muat(&u.db, &u.admin, None, String::new()).await.unwrap().r.perlu_dicek, 0);
 
         // filter "tidak dipantau" cocok dengan angka beranda
         let f = |status: Option<&str>| aset::Filter { status: status.map(Into::into), pantau: Some("tidak-dipantau".into()), ..Default::default() };
-        assert!(aset::cari(&u.db, &u.admin, &f(None)).await.unwrap().is_empty());
+        let nama: Vec<String> = aset::cari(&u.db, &u.admin, &f(None)).await.unwrap().into_iter().map(|b| b.nama).collect();
+        assert_eq!(nama, ["PRN-01"]);
         assert!(aset::cari(&u.db, &u.admin, &f(Some("dipensiunkan"))).await.unwrap().iter().any(|b| b.id == lama));
     }
 
@@ -259,15 +273,32 @@ mod tes {
             baris.into_iter().map(|b| aset::Baris { pantau: if b.koneksi.as_deref() == Some("online") { "online" } else { "bermasalah" }, ..b }).collect()
         };
         let baris = semua(aset::cari(&u.db, &u.admin, &aset::Filter::default()).await.unwrap());
-        let (h, masalah, cabang) = kelompokkan(baris);
-        assert_eq!(h.bermasalah, 15);
-        let m: Vec<_> = masalah.iter().map(|m| (m.cabang.as_str(), m.jumlah, m.putus.as_ref().map(|p| p.0), m.baris.len())).collect();
-        assert_eq!(m, [("Binjai", 2, None, 2), ("Medan", 13, Some(12), 0)]);
-        assert_eq!(cabang.iter().map(|c| c.nama.as_str()).collect::<Vec<_>>(), ["Medan", "Binjai"]);
+        let r = hitung(baris);
+        assert_eq!((r.h.bermasalah, r.cabang_bermasalah), (15, 2));
+        let c: Vec<_> = r.cabang.iter().map(|c| (c.nama.as_str(), c.h.bermasalah, c.putus.as_ref().map(|p| p.0))).collect();
+        assert_eq!(c, [("Medan", 13, Some(12)), ("Binjai", 2, None)]);
 
-        // masih ada yang online → baris biasa, maksimal 10
+        // masih ada yang online → bukan putus
         agent(&u, "PC-HIDUP", u.medan, "online", 0, "[]").await;
-        let (_, masalah, _) = kelompokkan(semua(aset::cari(&u.db, &u.admin, &aset::Filter::default()).await.unwrap()));
-        assert_eq!((masalah[1].putus.is_none(), masalah[1].baris.len()), (true, BATAS_BARIS));
+        let r = hitung(semua(aset::cari(&u.db, &u.admin, &aset::Filter::default()).await.unwrap()));
+        assert!(r.cabang[0].putus.is_none());
+    }
+
+    #[tokio::test]
+    async fn cabang_banyak_dijumlahkan() {
+        // AC-07.9: 9 cabang → 5 baris + "4 cabang lainnya"; jumlahnya tetap sama
+        let u = siapkan().await;
+        agent(&u, "PC-A", u.medan, "online", 0, "[]").await;
+        let asal = aset::cari(&u.db, &u.admin, &aset::Filter::default()).await.unwrap();
+        let baris = |n: i64| -> Vec<aset::Baris> {
+            let satu = |i| aset::Baris { cabang_id: i, cabang: format!("C{i}"), pantau: if i == n { "bermasalah" } else { "online" }, ..asal[0].clone() };
+            (1..=n).map(satu).collect()
+        };
+        let r = hitung(baris(9));
+        assert_eq!((r.cabang.len(), r.cabang[0].nama.as_str()), (5, "C9"));
+        let (n, h) = r.lainnya.unwrap();
+        assert_eq!((n, h.online, h.bermasalah), (4, 4, 0));
+        let r = hitung(baris(6));
+        assert_eq!((r.cabang.len(), r.lainnya.is_none()), (6, true));
     }
 }

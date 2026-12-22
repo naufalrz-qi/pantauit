@@ -1,7 +1,7 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.14
+- Versi: 1.15
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
 - Terakhir diubah: 2026-12-22
@@ -23,6 +23,7 @@
 | 1.12 | 2026-12-21 | FR-04: "Jumlah unit" di form tambah aset (banyak aset sejenis sekaligus, nama bernomor urut) ubah status beberapa aset sekaligus lewat centang di daftar aset, dan unit sejenis di daftar aset digabung jadi satu baris yang bisa dibuka (AC-04.12–04.14). Tanpa migration dan library baru. |
 | 1.13 | 2026-12-21 | Alamat CSS, JS, dan ikon diberi versi server (`?v=`), karena proxy seperti Cloudflare memaksa browser menyimpan file lama sampai 4 jam setelah update (EC-30). |
 | 1.14 | 2026-12-22 | FR-16 Peran Viewer: hanya melihat beranda, aset, dan laporan aktivitas, untuk semua klien (owner, GM) atau klien/cabang tertentu. Pembatasan klien untuk IT dihapus (BR-04). Data sensitif bisa disembunyikan per akun (BR-22). FR-08: laporan aktivitas per tahun, bulan, atau tanggal dengan ringkasan jumlah (AC-08.6–08.7). Migration `0004`, tanpa library baru. |
+| 1.15 | 2026-12-22 | FR-07: beranda jadi ringkasan saja. Daftar per perangkat dan aktivitas terbaru diganti angka yang bertautan ke daftarnya, ditambah kesehatan per cabang, aset per jenis, dan grafik aktivitas IT 14 hari (AC-07.7–AC-07.10). Filter status aset "Selain dipensiunkan". |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -226,15 +227,18 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 - Peran: Superadmin, IT; Viewer (lihat)
 - Prioritas: Wajib
 - Terkait: BR-02, BR-03, BR-21, EC-02, EC-07, NFR-05, NFR-07, NFR-12
-- Deskripsi: Menampilkan jumlah aset per status pantau (Online, Bermasalah, Tidak melapor, Tidak dipantau), daftar aset Bermasalah yang dikelompokkan per klien lalu cabang, daftar aset Perlu dicek beserta alasannya (BR-21), dan 10 aktivitas terbaru. Bisa difilter per klien. Memuat ulang otomatis setiap 60 detik. Superadmin melihat banner jika backup otomatis terakhir gagal.
+- Deskripsi: Ringkasan saja, tanpa daftar per perangkat; setiap angka bertautan ke daftar yang sudah difilter. Aset dipensiunkan tidak dihitung. Isinya: (1) jumlah aset Bermasalah dan di berapa cabang, persentase online, strip dan jumlah per status pantau (Online, Bermasalah, Tidak melapor, Tidak dipantau), lalu total aset, Perlu dicek (BR-21), Rusak, dan Belum lengkap; (2) kesehatan per cabang, yang paling bermasalah di atas, paling banyak 6 baris; (3) jumlah aset per jenis beserta yang rusak; (4) aktivitas IT bulan ini, bulan lalu, dan per hari selama 14 hari terakhir (WIB). Bisa difilter per klien. Memuat ulang otomatis setiap 60 detik. Superadmin melihat banner jika backup otomatis terakhir gagal.
 - Kriteria penerimaan (semua contoh: cabang WIB kecuali disebut lain, status agent "offline"):
-  - AC-07.1 Given aset dengan jadwal Sen–Sab 08:00–16:00, terakhir melapor Senin 09:00, When dashboard dibuka Senin 09:30, Then aset tampil merah "Bermasalah, terakhir melapor 30 menit lalu".
+  - AC-07.1 Given aset dengan jadwal Sen–Sab 08:00–16:00, terakhir melapor Senin 09:00, When dashboard dibuka Senin 09:30, Then aset dihitung Bermasalah (merah) dan di daftar aset tampil "Bermasalah, terakhir melapor 30 menit lalu".
   - AC-07.2 Given aset yang sama, When dibuka Senin 17:00, Then tampil abu-abu "Tidak melapor".
   - AC-07.3 Given aset jadwal Sen–Sab 08:00–16:00 yang mati sejak Minggu, When dibuka Senin 08:10, Then abu-abu "Tidak melapor"; When dibuka Senin 08:16, Then merah "Bermasalah".
   - AC-07.4 Given aset jadwal Senin 06:00–02:00, When dibuka Selasa 01:30, Then merah; When dibuka Selasa 02:30, Then abu-abu.
   - AC-07.5 Given aset di cabang WITA (offset 480) dengan jadwal Senin 08:00–16:00, When dibuka Senin 07:30 WIB (08:30 WITA), Then merah.
-  - AC-07.6 Given Viewer dibatasi ke Klien A, When membuka dashboard, Then semua angka dan daftar hanya menghitung aset Klien A.
-  - AC-07.7 Given aset SRV-MDN-01 berstatus Bermasalah dan disknya dinilai Windows "peringatan", When dashboard dibuka, Then aset tampil di daftar Bermasalah (merah) dan juga di Perlu dicek (kuning) dengan alasan "Disk WDC WD20EFRX: Windows memprediksi kerusakan".
+  - AC-07.6 Given Viewer dibatasi ke Klien A, When membuka dashboard, Then semua angka hanya menghitung aset dan aktivitas Klien A.
+  - AC-07.7 Given aset SRV-MDN-01 berstatus Bermasalah dan disknya dinilai Windows "peringatan", When dashboard dibuka, Then aset dihitung di Bermasalah (merah) dan juga di Perlu dicek (kuning); alasannya tampil di detail aset.
+  - AC-07.8 Given 79 aset dipakai dan 7 dipensiunkan, When dashboard dibuka, Then Total aset 79, dan menekan angka mana pun membuka daftar dengan jumlah aset yang sama.
+  - AC-07.9 Given 9 cabang, When dashboard dibuka, Then tampil 5 cabang paling bermasalah dan satu baris "4 cabang lainnya" berisi jumlah sisanya.
+  - AC-07.10 Given hari ini 2 Jan 2027, When dashboard dibuka, Then "Bulan lalu" menghitung aktivitas Desember 2026.
 
 ### FR-08: Catatan aktivitas
 - Peran: Superadmin, IT; Viewer (lihat)
@@ -612,7 +616,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | ID | Situasi | Perilaku yang diharapkan |
 |---|---|---|
 | EC-01 | Server pusat baru menyala setelah mati | Selama 10 menit pertama tidak ada agent yang ditandai offline (BR-14) |
-| EC-02 | Internet satu cabang putus, semua agent di sana berhenti melapor | Dashboard menampilkannya terkelompok di bawah cabang itu dengan jumlah, bukan puluhan baris lepas |
+| EC-02 | Internet satu cabang putus, semua agent di sana berhenti melapor | Dashboard menampilkannya di baris cabang itu: jumlah agent, perkiraan jam berhenti, dan "Mungkin internet atau listrik putus" |
 | EC-03 | Nomor seri "sampah" pada PC rakitan: kosong, "To be filled by O.E.M.", "Default string", "System Serial Number", "0", "None" | Dianggap kosong; hanya bisa dicocokkan lewat token pemasangan sebelumnya (BR-08). Jika agent sudah di-uninstall atau Windows diinstal ulang, tetap menjadi aset baru |
 | EC-04 | Agent dipasang ulang atau Windows diinstal ulang di PC yang sama | Dicocokkan lewat nomor seri ke aset yang sama; token lama dicabut (BR-09) |
 | EC-05 | Token agent dicabut | Laporan dibalas 401; agent hanya mencoba setiap 15 menit dan menulis log |
