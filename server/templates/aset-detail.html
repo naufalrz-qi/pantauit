@@ -4,12 +4,14 @@
   <header class="pagehead">
     <a class="back" href="/aset" aria-label="Kembali ke daftar aset"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
     <h1>{{ a.nama }}</h1>
+    {% if !sesi.viewer() %}
     <div class="pagehead-act"><a class="btn bukan-hp" href="/aset/baru?dari={{ a.id }}">Duplikat</a><a class="btn" href="/aset/{{ a.id }}/ubah">Ubah</a>
       <details class="titik di-hp">
         <summary class="btn" aria-label="Menu lain"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#more"/></svg></summary>
         <div class="titik-isi"><a href="/aset/baru?dari={{ a.id }}"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#copy"/></svg>Duplikat</a></div>
       </details>
     </div>
+    {% endif %}
   </header>
   <div class="content">
     {% if let Some(p) = pesan %}
@@ -31,7 +33,7 @@
             {% if let Some(x) = a.alias %}<dt>Alias</dt><dd>{{ x }}</dd>{% endif %}
             <dt>Jenis</dt><dd>{{ jenis() }}</dd>
             <dt>Klien</dt><dd>{{ a.klien }}</dd>
-            <dt>Cabang</dt><dd><a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a></dd>
+            <dt>Cabang</dt><dd>{% if sesi.viewer() %}{{ a.cabang }}{% else %}<a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>{% endif %}</dd>
             {% if let Some(p) = a.pemakai %}<dt>Pemakai</dt><dd>{{ p }}</dd>{% endif %}
             {% if a.merek.is_some() || a.model.is_some() %}<dt>Merek dan model</dt><dd>{% if let Some(m) = a.merek %}{{ m }} {% endif %}{% if let Some(m) = a.model %}{{ m }}{% endif %}</dd>{% endif %}
             {% if let Some(s) = a.nomor_seri %}<dt>Nomor seri</dt><dd class="mono">{{ s }}</dd>{% endif %}
@@ -70,9 +72,9 @@
         </section>
         {% endif %}
         <section class="panel" id="p-agent" aria-labelledby="h-agent">
-          <div class="panel-head"><h2 id="h-agent">Agent</h2><button class="btn-text" form="f-cabut" data-confirm="#dlg-cabut">Cabut token</button></div>
+          <div class="panel-head"><h2 id="h-agent">Agent</h2>{% if !sesi.viewer() %}<button class="btn-text" form="f-cabut" data-confirm="#dlg-cabut">Cabut token</button>{% endif %}</div>
           <dl class="panel-body kv">
-            <dt>Hostname</dt><dd class="mono">{{ g.hostname }}</dd>
+            {% if let Some(h) = g.hostname %}<dt>Hostname</dt><dd class="mono">{{ h }}</dd>{% endif %}
             {% if let Some(i) = g.ip_lokal %}<dt>IP lokal</dt><dd class="mono">{{ i }}</dd>{% endif %}
             {% if let Some(i) = g.ip_publik %}<dt>IP publik</dt><dd class="mono">{{ i }}</dd>{% endif %}
             {% if let Some(u) = g.uptime %}<dt>Uptime</dt><dd>{{ u }}</dd>{% endif %}
@@ -86,12 +88,12 @@
             {% for s in g.spek %}<dt>{{ s.0 }}</dt><dd>{{ s.1 }}</dd>{% endfor %}
             {% if g.spek.is_empty() %}<dt>Windows</dt><dd>{{ g.windows }}</dd>{% endif %}
           </dl>
-          {% if g.spek.is_empty() %}<p class="panel-body small muted">Agent {{ g.versi }} belum mengirim spesifikasi lengkap. Pasang ulang agent dengan perintah di halaman cabang <a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>.</p>{% endif %}
+          {% if g.spek.is_empty() && !sesi.viewer() %}<p class="panel-body small muted">Agent {{ g.versi }} belum mengirim spesifikasi lengkap. Pasang ulang agent dengan perintah di halaman cabang <a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>.</p>{% endif %}
         </section>
         {% else %}
         <section class="panel" id="p-agent" aria-labelledby="h-agent">
           <div class="panel-head"><h2 id="h-agent">Agent</h2></div>
-          <p class="panel-body">Belum ada agent di aset ini. Cara memasangnya ada di halaman cabang <a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>.</p>
+          <p class="panel-body">Belum ada agent di aset ini.{% if !sesi.viewer() %} Cara memasangnya ada di halaman cabang <a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>.{% endif %}</p>
         </section>
         {% endif %}
         {% if !riwayat.is_empty() %}
@@ -107,7 +109,7 @@
       </div>
 
       <section class="panel" id="p-akt" aria-labelledby="h-akt">
-        <div class="panel-head"><h2 id="h-akt">Aktivitas</h2><a class="btn btn-primary" href="/aktivitas/baru?aset={{ a.id }}">Catat aktivitas</a></div>
+        <div class="panel-head"><h2 id="h-akt">Aktivitas</h2>{% if !sesi.viewer() %}<a class="btn btn-primary" href="/aktivitas/baru?aset={{ a.id }}">Catat aktivitas</a>{% endif %}</div>
         {% if aktivitas.is_empty() %}
         <p class="panel-body muted">Belum ada aktivitas di aset ini.</p>
         {% else %}
@@ -122,7 +124,7 @@
     </div>
   </div>
 
-{% if agent.is_some() %}
+{% if agent.is_some() && !sesi.viewer() %}
 <form id="f-cabut" method="post" action="/aset/{{ a.id }}/cabut"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"></form>
 <dialog id="dlg-cabut" aria-labelledby="dlg-cabut-h">
   <h2 id="dlg-cabut-h">Cabut token agent {{ a.nama }}?</h2>

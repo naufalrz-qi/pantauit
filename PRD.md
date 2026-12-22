@@ -1,10 +1,10 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.13
+- Versi: 1.14
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
-- Terakhir diubah: 2026-12-21
+- Terakhir diubah: 2026-12-22
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
@@ -22,6 +22,7 @@
 | 1.11 | 2026-12-21 | FR-08: ekspor daftar aktivitas ke Excel sesuai filter, untuk laporan IT (AC-08.5). Tanpa migration dan library baru. |
 | 1.12 | 2026-12-21 | FR-04: "Jumlah unit" di form tambah aset (banyak aset sejenis sekaligus, nama bernomor urut) ubah status beberapa aset sekaligus lewat centang di daftar aset, dan unit sejenis di daftar aset digabung jadi satu baris yang bisa dibuka (AC-04.12–04.14). Tanpa migration dan library baru. |
 | 1.13 | 2026-12-21 | Alamat CSS, JS, dan ikon diberi versi server (`?v=`), karena proxy seperti Cloudflare memaksa browser menyimpan file lama sampai 4 jam setelah update (EC-30). |
+| 1.14 | 2026-12-22 | FR-16 Peran Viewer: hanya melihat beranda, aset, dan laporan aktivitas, untuk semua klien (owner, GM) atau klien/cabang tertentu. Pembatasan klien untuk IT dihapus (BR-04). Data sensitif bisa disembunyikan per akun (BR-22). FR-08: laporan aktivitas per tahun, bulan, atau tanggal dengan ringkasan jumlah (AC-08.6–08.7). Migration `0004`, tanpa library baru. |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -51,15 +52,16 @@ PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan b
 | Peran | Siapa | Kebutuhan utama |
 |---|---|---|
 | Superadmin | Pemilik / kepala IT | Kelola pengguna, klien, cabang; backup dan restore; lihat log audit |
-| IT | Teknisi IT | Kelola aset, pasang agent, pantau perangkat, catat aktivitas, untuk semua klien atau hanya klien yang ditugaskan |
+| IT | Teknisi IT | Kelola aset, pasang agent, pantau perangkat, catat aktivitas, untuk semua klien |
+| Viewer | Owner, GM, atau orang cabang | Melihat kondisi perangkat, daftar aset, dan laporan kerja IT; tidak bisa mengubah apa pun (FR-16) |
 
-Klien tidak login di versi 1.
+Orang dari pihak klien bisa diberi akun Viewer yang dibatasi ke klien atau cabangnya.
 
 ## 4. Alur Utama
 ### UF-01: Menyiapkan klien baru
 1. Superadmin membuat klien dan cabang-cabangnya, termasuk zona waktu tiap cabang.
 2. Sistem membuat kode pendaftaran untuk setiap cabang.
-3. Superadmin membuat akun IT dan, jika perlu, membatasi klien yang boleh diakses (BR-04).
+3. Superadmin membuat akun IT dan, jika perlu, akun Viewer beserta klien atau cabang yang boleh dilihat (BR-04).
 - Hasil akhir: klien siap diisi aset dan dipasangi agent.
 
 ### UF-02: Memasang agent di PC
@@ -98,7 +100,7 @@ Klien tidak login di versi 1.
 ## 5. Scope
 ### Wajib (versi 1)
 - FR-01 Login, sesi, dan ganti password sendiri
-- FR-02 Kelola pengguna dan pembatasan klien
+- FR-02 Kelola pengguna
 - FR-03 Kelola klien dan cabang
 - FR-04 Kelola aset (termasuk jadwal pantau)
 - FR-05 Pendaftaran agent
@@ -112,6 +114,7 @@ Klien tidak login di versi 1.
 - FR-13 Import aset dari CSV
 - FR-14 Kondisi PC (pemakaian dan kesehatan disk)
 - FR-15 Spesifikasi PC
+- FR-16 Peran Viewer
 - Tampilan responsive untuk HP dan desktop
 
 ### Nanti
@@ -123,7 +126,6 @@ Klien tidak login di versi 1.
 - Label QR aset, pengingat garansi habis
 - Update agent otomatis; pemasangan agent massal (GPO)
 - Code signing untuk file agent
-- Portal login klien
 - Agent untuk Linux/Mac
 - Halaman pengaturan (versi 1 memakai file `.env`)
 
@@ -135,10 +137,10 @@ Klien tidak login di versi 1.
 - Suhu CPU (alasan: Windows tidak menyediakannya secara andal; butuh driver kernel yang sering ditandai antivirus dan punya celah keamanan)
 
 ## 6. Kebutuhan Fungsional
-Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hanya klien yang ditugaskan bagi IT yang dibatasi (BR-04).
+Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang dipilih untuk akun itu (BR-04), tanpa data sensitif (BR-22).
 
 ### FR-01: Login, sesi, dan ganti password sendiri
-- Peran: Superadmin, IT
+- Peran: Superadmin, IT, Viewer
 - Prioritas: Wajib
 - Terkait: BR-13, NFR-01, NFR-02, NFR-06
 - Deskripsi: Pengguna login dengan username dan password. Sesi berakhir setelah 8 jam tidak aktif. Pengguna bisa mengganti password sendiri; setelah diganti, sesi di perangkat lain diakhiri. Superadmin pertama dibuat lewat perintah di server, bukan lewat web.
@@ -151,20 +153,20 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-01.6 Given budi mengganti password menjadi "abc123" (6 karakter), When disimpan, Then ditolak dengan pesan "Password minimal 10 karakter".
   - AC-01.7 Given server baru dipasang, When menjalankan `pantauit-server.exe buat-superadmin --username admin`, Then sistem meminta password dua kali dan membuat akun Superadmin.
 
-### FR-02: Kelola pengguna dan pembatasan klien
+### FR-02: Kelola pengguna
 - Peran: Superadmin
 - Prioritas: Wajib
 - Terkait: BR-04, BR-07, EC-13
-- Deskripsi: Superadmin membuat, mengubah, mereset password, dan menonaktifkan pengguna, serta memilih klien yang boleh diakses IT. Username tidak bisa diubah setelah dibuat. Reset password atau menonaktifkan akun langsung mengakhiri sesi pengguna itu.
+- Deskripsi: Superadmin membuat, mengubah, mereset password, dan menonaktifkan pengguna, serta memilih peran dan apa saja yang boleh dilihat (FR-16). Username tidak bisa diubah setelah dibuat. Reset password atau menonaktifkan akun langsung mengakhiri sesi pengguna itu.
 - Kriteria penerimaan:
-  - AC-02.1 Given IT "sari" dibatasi ke Klien A, When membuka daftar aset, Then hanya aset Klien A yang tampil; membuka URL aset Klien B menghasilkan 404.
-  - AC-02.2 Given IT "doni" tanpa pembatasan, When membuka daftar aset, Then aset semua klien tampil.
+  - AC-02.1 (diganti AC-16.2)
+  - AC-02.2 Given pengguna IT, When membuka daftar aset, Then aset semua klien tampil, walau di versi server sebelum 1.6.0 ia dibatasi ke satu klien.
   - AC-02.3 Given pengguna IT, When membuka `/pengguna`, Then ditolak 403 dengan pesan "Kamu tidak punya akses ke halaman ini."
-  - AC-02.4 Given hanya ada 1 Superadmin aktif, When ia menonaktifkan dirinya atau mengubah perannya menjadi IT, Then ditolak dengan pesan "Minimal harus ada 1 Superadmin aktif."
+  - AC-02.4 Given hanya ada 1 Superadmin aktif, When ia menonaktifkan dirinya atau mengubah perannya menjadi IT atau Viewer, Then ditolak dengan pesan "Minimal harus ada 1 Superadmin aktif."
   - AC-02.5 Given username "Sari" dibuat saat "sari" sudah ada, When disimpan, Then ditolak dengan pesan "Username sudah dipakai".
 
 ### FR-03: Kelola klien dan cabang
-- Peran: Superadmin (ubah), IT (lihat klien sendiri)
+- Peran: Superadmin (ubah), IT (lihat)
 - Prioritas: Wajib
 - Terkait: BR-07, BR-16
 - Deskripsi: Superadmin mengelola klien dan cabang. Setiap cabang punya zona waktu dan kode pendaftaran agent. IT bisa melihat halaman cabang beserta perintah pemasangan agent: satu baris PowerShell yang mengunduh `pantauit-agent.exe` dari server ini lalu menjalankan `install`, plus tautan unduh exe untuk pasang manual. Exe disajikan dari folder `static` tanpa login, karena PC yang dipasang belum punya akun; isinya tidak rahasia (kode cabang ada di perintah, bukan di exe).
@@ -176,7 +178,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-03.5 Given `URL_PUBLIK=https://it.domainmu.com` dan kode cabang ABCD2345EFGH, When halaman cabang dibuka, Then perintahnya mengunduh `https://it.domainmu.com/static/pantauit-agent.exe` ke `%TEMP%` (TLS 1.2, jalan di PowerShell 5.1) lalu menjalankan `install --server https://it.domainmu.com --kode ABCD2345EFGH`; tautan "Unduh pantauit-agent.exe" mengunduh exe yang sama tanpa login.
 
 ### FR-04: Kelola aset
-- Peran: Superadmin, IT (klien sendiri)
+- Peran: Superadmin, IT; Viewer (lihat)
 - Prioritas: Wajib
 - Terkait: BR-03, BR-05, BR-10, BR-15, BR-16, BR-18, EC-12, EC-15, EC-18, NFR-03, NFR-13
 - Deskripsi: Tambah, ubah, cari, filter, pensiunkan, dan hapus aset, termasuk harga beli (opsional). Pemakai = orang atau bagian yang memakai perangkat; alias = nama panggilan perangkat (keduanya opsional). Filter: klien, cabang, jenis, status, status pantau, perlu dilengkapi, perlu dicek. Pencarian: nama, alias, kode aset, nomor seri, pemakai. 50 baris per halaman. Detail aset menampilkan info agent, kondisi PC (FR-14), spesifikasi PC (FR-15), 30 riwayat status terakhir, dan aktivitas. Tombol "Duplikat" di detail aset membuka form tambah yang sudah terisi data aset itu, untuk mencatat banyak aset sejenis yang merek, model, atau statusnya berbeda (contoh: banyak UPS, sebagian rusak). Form tambah punya "Jumlah unit" (1–100): lebih dari 1 berarti disimpan sebagai beberapa aset dengan data sama dan nama bernomor urut (UPS-01 jadi UPS-01 sampai UPS-04; nama tanpa angka di akhir diberi -01, -02, dan seterusnya), nomor seri harus kosong. Di daftar aset, aset bisa dicentang lalu diubah statusnya sekaligus (misalnya 2 dari 4 UPS jadi Rusak), maksimal 500 per kali. Unit sejenis (nama dasar tanpa nomor urut, cabang, dan jenis sama) tampil sebagai satu baris, misalnya "UPS APC · 4 unit · 2 Rusak", yang dibuka untuk melihat dan mencentang unitnya; 50 baris per halaman dihitung dari baris ini. Tombol "Ekspor Excel" di daftar aset mengunduh semua aset yang cocok dengan pencarian dan filter saat itu (tanpa batas halaman) sebagai .xlsx berkolom `kode_aset` + kolom template FR-13.
@@ -191,7 +193,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-04.8 Given harga beli diisi "12.500.000", When disimpan, Then tersimpan 12500000 dan tampil "Rp12.500.000"; Given "-5000", Then ditolak dengan pesan "Harga beli tidak boleh negatif"; Given "1.250,50", Then ditolak dengan pesan "Harga beli harus bilangan bulat Rupiah".
   - AC-04.9 Given aset UPS-09 beralias "UPS kasir depan", When mencari "kasir dep", Then UPS-09 tampil dengan aliasnya di daftar dan di detail; alias lebih dari 100 karakter ditolak dengan pesan "Alias maksimal 100 karakter".
   - AC-04.10 Given aset UPS-09 (merek APC, nomor seri AS1, pemakai Kasir), When menekan "Duplikat", Then form tambah terisi nama "UPS-10", merek APC, dan data lainnya, dengan nomor seri, pemakai, dan alias kosong; menyimpannya membuat aset baru. Given aset klien lain, When membuka `/aset/baru?dari=<id>`, Then 404.
-  - AC-04.11 Given IT "sari" dibatasi ke Klien A dan filter status Rusak, When menekan "Ekspor Excel", Then file .xlsx berisi aset rusak di Klien A saja; harga tersimpan sebagai angka; tanpa login dialihkan ke halaman login.
+  - AC-04.11 Given Viewer dibatasi ke Klien A dan filter status Rusak, When menekan "Ekspor Excel", Then file .xlsx berisi aset rusak di Klien A saja; harga tersimpan sebagai angka; tanpa login dialihkan ke halaman login.
   - AC-04.12 Given form tambah aset berisi nama "UPS APC" dan jumlah unit 4, When disimpan, Then tersimpan 4 aset "UPS APC-01" sampai "UPS APC-04" dengan data yang sama, masing-masing tercatat di audit, lalu daftar aset menampilkan keempatnya; Given jumlah unit 2 dan nomor seri terisi, Then ditolak dan tidak ada yang tersimpan.
   - AC-04.13 Given IT "sari" mencentang UPS APC-02 dan UPS APC-03 lalu memilih status Rusak, When menekan "Ubah status", Then kedua aset jadi Rusak, audit mencatat status lama dan baru per aset, dan daftar kembali dengan pencarian yang sama; Given salah satu aset yang dicentang milik klien lain, Then semuanya batal (404); dipensiunkan sekaligus juga mencabut token agent (BR-15).
   - AC-04.14 Given UPS APC-01 sampai UPS APC-04 di Medan (2 rusak) dan UPS-05 di Binjai, When daftar aset dibuka, Then UPS APC tampil satu baris "4 unit · 2 Rusak" dengan status pantau terburuk unitnya dan bisa dibuka untuk melihat keempat unit; UPS-05 tetap baris sendiri karena cabangnya beda; aset satu-satunya tampil seperti biasa.
@@ -221,7 +223,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-06.5 Given laporan berisi `cpu_persen` = 250, atau `drive[]` berisi 27 item, When dikirim, Then dibalas 400 dan tidak ada data yang berubah.
 
 ### FR-07: Dashboard monitoring
-- Peran: Superadmin, IT (klien sendiri)
+- Peran: Superadmin, IT; Viewer (lihat)
 - Prioritas: Wajib
 - Terkait: BR-02, BR-03, BR-21, EC-02, EC-07, NFR-05, NFR-07, NFR-12
 - Deskripsi: Menampilkan jumlah aset per status pantau (Online, Bermasalah, Tidak melapor, Tidak dipantau), daftar aset Bermasalah yang dikelompokkan per klien lalu cabang, daftar aset Perlu dicek beserta alasannya (BR-21), dan 10 aktivitas terbaru. Bisa difilter per klien. Memuat ulang otomatis setiap 60 detik. Superadmin melihat banner jika backup otomatis terakhir gagal.
@@ -231,20 +233,22 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-07.3 Given aset jadwal Sen–Sab 08:00–16:00 yang mati sejak Minggu, When dibuka Senin 08:10, Then abu-abu "Tidak melapor"; When dibuka Senin 08:16, Then merah "Bermasalah".
   - AC-07.4 Given aset jadwal Senin 06:00–02:00, When dibuka Selasa 01:30, Then merah; When dibuka Selasa 02:30, Then abu-abu.
   - AC-07.5 Given aset di cabang WITA (offset 480) dengan jadwal Senin 08:00–16:00, When dibuka Senin 07:30 WIB (08:30 WITA), Then merah.
-  - AC-07.6 Given IT "sari" dibatasi ke Klien A, When membuka dashboard, Then semua angka dan daftar hanya menghitung aset Klien A.
+  - AC-07.6 Given Viewer dibatasi ke Klien A, When membuka dashboard, Then semua angka dan daftar hanya menghitung aset Klien A.
   - AC-07.7 Given aset SRV-MDN-01 berstatus Bermasalah dan disknya dinilai Windows "peringatan", When dashboard dibuka, Then aset tampil di daftar Bermasalah (merah) dan juga di Perlu dicek (kuning) dengan alasan "Disk WDC WD20EFRX: Windows memprediksi kerusakan".
 
 ### FR-08: Catatan aktivitas
-- Peran: Superadmin, IT (klien sendiri)
+- Peran: Superadmin, IT; Viewer (lihat)
 - Prioritas: Wajib
 - Terkait: BR-06, BR-11
-- Deskripsi: Mencatat pekerjaan IT. Cabang wajib diisi, aset boleh kosong (A-07). Jenis: perbaikan, instalasi, maintenance, lainnya. Teknisi = pengguna yang mencatat. Tombol "Ekspor Excel" di daftar aktivitas mengunduh semua aktivitas yang cocok dengan filter saat itu (tanpa batas halaman) sebagai .xlsx untuk laporan, berkolom Tanggal kerja, Jenis, Klien, Cabang, Aset, Kode aset, Teknisi, dan Keterangan lengkap. Tanggal kerja berupa tanggal Excel dan baris judul punya filter, jadi bisa dipilah per bulan di Excel.
+- Deskripsi: Mencatat pekerjaan IT. Cabang wajib diisi, aset boleh kosong (A-07). Jenis: perbaikan, instalasi, maintenance, lainnya. Teknisi = pengguna yang mencatat. Tombol "Ekspor Excel" di daftar aktivitas mengunduh semua aktivitas yang cocok dengan filter saat itu (tanpa batas halaman) sebagai .xlsx untuk laporan, berkolom Tanggal kerja, Jenis, Klien, Cabang, Aset, Kode aset, Teknisi, dan Keterangan lengkap. Tanggal kerja berupa tanggal Excel dan baris judul punya filter, jadi bisa dipilah per bulan di Excel. Daftar dan ekspor bisa dibatasi per periode: per tahun, per bulan, atau per tanggal (dari–sampai), dengan tautan cepat Hari ini, Bulan ini, dan Tahun ini (WIB). Panel ringkasan di atas daftar menghitung aktivitas pada periode dan filter itu per jenis, cabang, dan teknisi, ditambah per bulan untuk periode tahun.
 - Kriteria penerimaan:
   - AC-08.1 Given IT "sari" mencatat "Ganti toner" berjenis perbaikan untuk aset Printer Lt.2, When disimpan, Then aktivitas muncul di riwayat aset dan daftar aktivitas cabang dengan teknisi "sari".
   - AC-08.2 Given keterangan kosong, When disimpan, Then ditolak dengan pesan "Keterangan wajib diisi"; Given tanggal kerja besok (zona cabang), Then ditolak dengan pesan "Tanggal kerja tidak boleh di masa depan".
   - AC-08.3 Given aktivitas buatan "sari", When IT "doni" mencoba mengubahnya, Then ditolak 403; When Superadmin mengubahnya, Then tersimpan dan audit mencatat nilai lama dan baru.
   - AC-08.4 Given aktivitas "Tarik kabel LAN lantai 2" tanpa aset di cabang Medan, When disimpan, Then tersimpan dan muncul di daftar aktivitas cabang Medan.
-  - AC-08.5 Given IT "sari" dibatasi ke Klien A dan ada aktivitas di Klien A dan Klien B, When menekan "Ekspor Excel", Then file .xlsx berisi aktivitas Klien A saja sesuai filter, aktivitas tanpa aset tertulis "Tanpa aset"; tanpa login dialihkan ke halaman login.
+  - AC-08.5 Given Viewer dibatasi ke Klien A dan ada aktivitas di Klien A dan Klien B, When menekan "Ekspor Excel", Then file .xlsx berisi aktivitas Klien A saja sesuai filter, aktivitas tanpa aset tertulis "Tanpa aset"; tanpa login dialihkan ke halaman login.
+  - AC-08.6 Given aktivitas bertanggal 31 Des 2025, 1 Jan 2026, dan 28 Feb 2026, When memilih periode tahun 2026, Then hanya 2 aktivitas yang tampil dan ikut diekspor; When memilih Februari 2026, Then hanya 1.
+  - AC-08.7 Given periode tahun 2026, When ringkasan tampil, Then jumlahnya sama dengan jumlah baris daftar, dan menekan "Februari" membuka laporan bulan itu dengan filter lain tetap sama.
 
 ### FR-09: Log audit
 - Peran: Superadmin (lihat); sistem (catat)
@@ -297,7 +301,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-12.8 Given pembacaan kesehatan disk gagal (layanan WMI error), When siklus lapor tiba, Then laporan tetap terkirim dengan `disk[]` kosong dan error ditulis di log agent.
 
 ### FR-13: Import aset dari Excel (.xlsx) atau CSV
-- Peran: Superadmin, IT (klien sendiri)
+- Peran: Superadmin, IT
 - Prioritas: Wajib
 - Terkait: UF-06, BR-10, BR-18, BR-19, EC-19, EC-20, EC-21, EC-22, EC-23, NFR-04
 - Deskripsi: Pengguna mengunduh template .xlsx (semua kolom berformat Text) atau CSV (baris judul saja), mengisinya di Excel, lalu mengunggahnya sebagai .xlsx atau CSV. Untuk .xlsx hanya lembar pertama yang dibaca; sel angka dan tanggal dibaca dari nilainya, jadi nomor seri angka tidak berubah jadi notasi ilmiah. Kolom template: `klien`, `cabang`, `nama`, `jenis`, `merek`, `model`, `nomor_seri`, `pemakai`, `alias`, `tgl_beli`, `garansi_sampai`, `harga_beli`, `status`, `catatan`. Kolom dicocokkan berdasarkan judul, jadi template lama tanpa `alias` tetap bisa dipakai. File hasil ekspor (FR-04) juga bisa dipakai sebagai template; kolom `kode_aset` yang terisi berarti aset sudah ada (EC-28). Wajib diisi: `klien`, `cabang`, `nama`, `jenis`. Nilai `jenis`: PC, Laptop, Server, Printer, Router, CCTV, HP, Lainnya (huruf besar/kecil bebas). `status` kosong = aktif. Tanggal boleh `DD/MM/YYYY` atau `YYYY-MM-DD`. Ada dua tombol: "Periksa saja" (hanya validasi) dan "Impor" (validasi lalu simpan).
@@ -306,7 +310,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-13.2 Given file 152 baris dan baris 15 memakai nomor seri yang sudah dipakai aset LAPTOP-FIN-03 di klien yang sama, When menekan "Impor", Then tidak ada aset yang tersimpan dan tampil "Baris 15: nomor seri 5CG1234XYZ sudah dipakai aset LAPTOP-FIN-03".
   - AC-13.3 Given baris 20 berharga "12.500.000" dan baris 21 "Rp 7.250.000,00", When diimpor, Then tersimpan 12500000 dan 7250000; Given baris 22 berharga "1.250,50", Then muncul error "Baris 22: harga beli harus bilangan bulat Rupiah".
   - AC-13.4 Given baris 30 bertanggal beli "31/12/2025", When diimpor, Then tersimpan 2025-12-31; Given "31/13/2025", Then muncul error "Baris 30: tanggal beli tidak valid".
-  - AC-13.5 Given IT "sari" dibatasi ke Klien A dan baris 8 berisi Klien B, When diperiksa, Then muncul error "Baris 8: klien 'Klien B' tidak ditemukan" dan tidak ada yang tersimpan.
+  - AC-13.5 Given baris 8 berisi Klien B yang belum terdaftar, When diperiksa, Then muncul error "Baris 8: klien 'Klien B' tidak ditemukan" dan tidak ada yang tersimpan.
   - AC-13.6 Given baris 40 bernomor seri "1.23457E+11", When diperiksa, Then muncul error "Baris 40: nomor seri rusak karena format angka Excel. Ubah format kolom menjadi Text, lalu simpan ulang."
   - AC-13.7 Given file berisi 2.001 baris data, When diunggah, Then ditolak dengan pesan "Maksimal 2.000 baris per file".
   - AC-13.8 Given file valid, When menekan "Periksa saja", Then tampil ringkasan "152 aset siap diimpor ke 2 klien, 12 cabang" dan tidak ada yang tersimpan.
@@ -315,7 +319,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-13.11 Given file hasil ekspor yang baris 2-nya berkode AST-000001, When diperiksa, Then muncul error "Baris 2: Aset AST-000001 sudah ada. Impor hanya untuk aset baru: hapus baris ini, atau kosongkan kode_aset jika memang aset lain." dan tidak ada yang tersimpan; baris dengan `kode_aset` kosong diimpor sebagai aset baru, termasuk aliasnya.
 
 ### FR-14: Kondisi PC
-- Peran: sistem (dikirim agent); Superadmin, IT (lihat klien sendiri)
+- Peran: sistem (dikirim agent); Superadmin, IT, Viewer (lihat)
 - Prioritas: Wajib
 - Terkait: FR-06, FR-07, FR-12, BR-20, BR-21, EC-24, EC-25, EC-26, NFR-08, NFR-10
 - Deskripsi: Agent mengirim pemakaian CPU dan RAM, sisa ruang tiap drive, serta kesehatan, suhu, dan keausan tiap disk fisik di setiap laporan. Server hanya menyimpan nilai terakhir. Detail aset menampilkan panel "Kondisi PC" beserta waktu laporannya; nilai yang melewati batas ditandai kuning. Aset yang memenuhi BR-21 masuk daftar "Perlu dicek" di beranda dan bisa difilter di daftar aset.
@@ -330,7 +334,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-14.8 Given aset di Perlu dicek lalu dipensiunkan (token dicabut), When dashboard dibuka, Then aset tidak lagi tampil di Perlu dicek.
 
 ### FR-15: Spesifikasi PC
-- Peran: sistem (dikirim agent); Superadmin, IT (lihat klien sendiri)
+- Peran: sistem (dikirim agent); Superadmin, IT, Viewer (lihat)
 - Prioritas: Wajib
 - Terkait: FR-04, FR-06, FR-12, BR-20, EC-29, NFR-08
 - Deskripsi: Agent 1.1.0 ke atas membaca spesifikasi PC dari Windows (WMI) saat menyala lalu maks 1 kali per 60 menit, dan mengirimnya di laporan sebagai `spek` (BR-20). Kapasitas tiap disk fisik ikut di `disk[].total_gb`. Server hanya menyimpan spesifikasi terakhir; laporan tanpa `spek` (agent 1.0.0, atau Windows tidak menjawab) tidak menghapus yang lama. Detail aset menampilkan panel "Spesifikasi": pabrikan, model, motherboard, BIOS, prosesor (core/thread), RAM (total, keping, kecepatan), GPU, penyimpanan, Windows (edisi, arsitektur, build), dan MAC tiap kartu jaringan fisik. Isi yang tidak diketahui tidak ditampilkan. Merek dan model aset yang masih kosong diisi dari pabrikan dan model; isian manual tidak pernah ditimpa.
@@ -339,15 +343,27 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
   - AC-15.2 Given aset bermerek kosong dan bermodel "Manual", When laporan pertama berisi spesifikasi tiba, Then merek menjadi "Dell Inc.", model tetap "Manual", versi aset naik, dan audit `agent.isi_aset` mencatat `merek: [null, "Dell Inc."]`; laporan berikutnya tidak menambah audit.
   - AC-15.3 Given agent 1.0.0, When detail aset dibuka, Then panel Spesifikasi hanya berisi Windows dan pesan untuk memasang ulang agent dari halaman cabang.
 
+### FR-16: Peran Viewer
+- Peran: Superadmin (atur); Viewer
+- Prioritas: Wajib
+- Terkait: FR-02, FR-04, FR-07, FR-08, BR-04, BR-06, BR-22, EC-13
+- Deskripsi: Akun yang hanya melihat: beranda, daftar dan detail aset, daftar dan detail aktivitas, ekspor Excel keduanya, dan ganti password sendiri. Cakupannya "Semua klien dan cabang" (owner, GM) atau klien dan/atau cabang tertentu. Memilih klien mencakup semua cabangnya, termasuk yang dibuat kemudian. Halaman klien dan cabang tertutup karena berisi kode pendaftaran agent. Server menolak semua alamat di luar daftar yang diizinkan, jadi halaman baru otomatis tertutup sampai sengaja dibuka.
+- Kriteria penerimaan:
+  - AC-16.1 Given Viewer "owner" bercakupan semua klien, When membuka daftar aset, Then aset semua klien tampil; perubahan cakupan oleh Superadmin berlaku di halaman berikutnya tanpa login ulang.
+  - AC-16.2 Given Viewer dengan Klien A dan cabang Denpasar (Klien B), When membuka beranda, aset, aktivitas, dan ekspornya, Then hanya data semua cabang Klien A dan Denpasar yang terhitung; URL aset cabang Ubud (Klien B) menghasilkan 404.
+  - AC-16.3 Given Viewer mana pun, When membuka atau mengirim ke alamat di luar daftar yang diizinkan (misalnya `/klien`, `/aset/baru`, `/backup`), Then ditolak 403.
+  - AC-16.4 Given akun IT dengan "Sembunyikan IP address, MAC, dan hostname", When membuka detail aset, Then ketiganya tidak ada di halaman, sedangkan harga dan catatan tetap tampil.
+  - AC-16.5 Given cakupan "Klien atau cabang tertentu" tanpa satu pun centang, When disimpan, Then ditolak dengan pesan "Centang minimal satu klien atau cabang, atau pilih Semua klien."
+
 ## 7. Aturan Bisnis
 | ID | Aturan | Contoh |
 |---|---|---|
 | BR-01 | Agent "online" jika laporan terakhir ≤ 5 menit lalu (`BATAS_TIDAK_MELAPOR_MENIT=5`). Pemeriksaan berjalan setiap 60 detik. | Lapor 10:00, cek 10:05:30 → offline |
 | BR-02 | Status pantau yang tampil: **Online** (hijau) = agent aktif dan status "online". **Bermasalah** (merah) = agent aktif, status "offline", dan sekarang di dalam jadwal efektif. **Tidak melapor** (abu-abu) = agent aktif, status "offline", dan di luar jadwal efektif atau tanpa jadwal. **Tidak dipantau** = tidak ada agent aktif. | Lihat AC-07.1–07.5 |
 | BR-03 | Jadwal pantau per aset: hari (Sen–Min) + jam mulai + jam selesai, dalam zona waktu cabang. Jadwal dimulai pada hari yang dicentang. Jam selesai < jam mulai berarti lewat tengah malam. Jam mulai = jam selesai ditolak. Jadwal efektif = [jam mulai + 15 menit, jam selesai). | Senin 06:00–02:00 berlaku sampai Selasa 02:00 |
-| BR-04 | IT tanpa pembatasan bisa mengakses semua klien. IT dengan pembatasan hanya bisa mengakses klien yang dipilih. Superadmin selalu semua klien. Data klien lain → 404. | Sari dibatasi Klien A → aset Klien B = 404 |
+| BR-04 | Superadmin dan IT mengakses semua klien. Viewer mengakses semua klien, atau hanya klien dan cabang yang dipilih. Data di luar itu → 404. | Viewer dibatasi Klien A → aset Klien B = 404 |
 | BR-05 | Hapus aset permanen hanya oleh Superadmin dan hanya untuk aset tanpa aktivitas. Selain itu, aset dipensiunkan. | Aset dengan 2 aktivitas → ditolak |
-| BR-06 | Aktivitas bisa diubah oleh pembuatnya atau Superadmin; hanya Superadmin yang bisa menghapus. | Doni ubah aktivitas Sari → 403 |
+| BR-06 | Aktivitas bisa diubah oleh pembuatnya atau Superadmin; hanya Superadmin yang bisa menghapus. Viewer tidak bisa mengubah, walau dulu ia IT yang mencatatnya. | Doni ubah aktivitas Sari → 403 |
 | BR-07 | Pengguna, klien, dan cabang tidak bisa dihapus, hanya dinonaktifkan. Minimal 1 Superadmin aktif. | |
 | BR-08 | Saat agent mendaftar: jika nomor seri tidak termasuk "nomor seri sampah" (EC-03) dan cocok dengan aset di klien yang sama → tautkan ke aset itu. Jika nomor seri kosong atau sampah dan `token_lama` milik aset di klien yang sama → tautkan ke aset itu. Selain itu → buat aset baru (nama = hostname, jenis "pc", cabang dari kode, `perlu_dilengkapi` = 1). | Lihat AC-05.1, AC-05.2, AC-05.5 |
 | BR-09 | Satu aset maksimal punya 1 agent aktif. Pendaftaran ulang mencabut token lama. | |
@@ -363,6 +379,7 @@ Catatan: "klien sendiri" berarti semua klien bagi IT tanpa pembatasan, atau hany
 | BR-19 | Import CSV: semua baris tersimpan atau tidak sama sekali. Maksimal 2.000 baris dan 2 MB per file. Hanya menambah aset baru, tidak mengubah aset yang sudah ada. Klien dan cabang dicocokkan berdasarkan nama (huruf besar/kecil dan spasi di ujung diabaikan) dan harus aktif. Jadwal pantau tidak ikut diimpor. Error ditampilkan per baris, maksimal 100 error pertama. | Lihat AC-13.1–13.8 |
 | BR-20 | Isi kondisi PC: `cpu_persen` = rata-rata sejak laporan sebelumnya (0–100). `ram_persen` = terpakai ÷ total (0–100). `drive[]` = drive lokal tetap saja (bukan USB, jaringan, atau CD), maks 26 item `{huruf, total_gb, sisa_persen}`. `disk[]` = disk fisik, maks 16 item `{model, jenis: ssd/hdd/lain, kesehatan: sehat/peringatan/rusak/tidak_diketahui, suhu_c, aus_persen}`; `suhu_c` dan `aus_persen` boleh kosong. Kesehatan disk dari penilaian Windows sendiri, dibaca agent maks 1 kali per 60 menit. `disk[].total_gb` = kapasitas disk dalam GB desimal (seperti di label disk), boleh kosong. `spek` (boleh tidak ada) = `{pabrikan, model, motherboard, bios, cpu, cpu_core, cpu_thread, ram[] maks 16 {kapasitas_mb, kecepatan_mhz}, gpu[] maks 4, os_build, nic[] maks 8 {nama, mac}}`; setiap teks 1–100 karakter dan setiap isi boleh kosong. Hanya nilai terakhir yang disimpan. | Lihat AC-14.1–14.3, AC-15.1 |
 | BR-21 | Aset "Perlu dicek" (kuning) jika punya agent aktif dan laporan terakhirnya memenuhi salah satu: kesehatan disk peringatan atau rusak; sisa drive < `BATAS_DISK_SISA_PERSEN` (10); suhu disk ≥ `BATAS_SUHU_DISK_C` (60); keausan SSD ≥ `BATAS_AUS_SSD_PERSEN` (90). CPU dan RAM tidak memicu. Tidak bergantung pada status pantau: aset bisa Bermasalah dan Perlu dicek sekaligus. | Drive D: sisa 9% → Perlu dicek |
+| BR-22 | Data sensitif disaring di server, bukan hanya disembunyikan di tampilan. IP lokal, IP publik, MAC, dan hostname: Superadmin selalu melihat; IT melihat kecuali disembunyikan; Viewer tidak melihat kecuali diizinkan. Harga beli: Viewer tidak melihat kecuali diizinkan. Catatan aset: Viewer tidak pernah melihat, karena teks bebas bisa berisi password. Kolom yang tidak boleh dilihat tidak ada di Excel. | Nama aset yang sama dengan hostname tetap tampil |
 
 ## 8. Struktur Data
 Konvensi SQLite:
@@ -380,7 +397,10 @@ Konvensi SQLite:
 | username | TEXT | Ya | unik (`COLLATE NOCASE`), 3–30 karakter: huruf kecil, angka, titik, garis bawah |
 | nama | TEXT | Ya | 1–100 karakter |
 | password_hash | TEXT | Ya | argon2id |
-| peran | TEXT | Ya | `superadmin` / `it` |
+| peran | TEXT | Ya | `superadmin` / `it`; Viewer disimpan sebagai `it` dengan `viewer` terisi |
+| viewer | TEXT | Tidak | kosong = bukan Viewer; `semua` / `terbatas` (BR-04) |
+| lihat_jaringan | INTEGER | Ya | 0/1, default 1 (BR-22) |
+| lihat_harga | INTEGER | Ya | 0/1, default 1 (BR-22) |
 | aktif | INTEGER | Ya | 0/1, default 1 |
 | created_at | TEXT (UTC) | Ya | otomatis |
 | updated_at | TEXT (UTC) | Ya | otomatis |
@@ -388,10 +408,16 @@ Konvensi SQLite:
 ### Tabel: pengguna_klien
 | Kolom | Tipe | Wajib | Aturan |
 |---|---|---|---|
-| pengguna_id | INTEGER FK pengguna | Ya | PK gabungan dengan klien_id; hanya untuk peran `it` |
+| pengguna_id | INTEGER FK pengguna | Ya | PK gabungan dengan klien_id; hanya untuk Viewer `terbatas` |
 | klien_id | INTEGER FK klien | Ya | |
 
-Tidak ada baris untuk seorang IT = boleh semua klien (BR-04).
+Sisa baris milik akun IT dari versi server sebelum 1.6.0 diabaikan.
+
+### Tabel: pengguna_cabang
+| Kolom | Tipe | Wajib | Aturan |
+|---|---|---|---|
+| pengguna_id | INTEGER FK pengguna | Ya | PK gabungan dengan cabang_id; hanya untuk Viewer `terbatas` |
+| cabang_id | INTEGER FK cabang | Ya | cabang yang kliennya sudah dipilih tidak dicatat |
 
 ### Tabel: sesi
 | Kolom | Tipe | Wajib | Aturan |
@@ -537,31 +563,31 @@ Versi skema dibaca dari tabel `_sqlx_migrations` milik SQLx.
 - aset 1—N riwayat_status
 - cabang 1—N aktivitas; aset 1—N aktivitas (opsional)
 - pengguna 1—N aktivitas (dibuat_oleh)
-- pengguna N—N klien lewat pengguna_klien
+- pengguna N—N klien lewat pengguna_klien; pengguna N—N cabang lewat pengguna_cabang
 - pengguna 1—N sesi; pengguna 1—N audit_log
 
 ## 9. Hak Akses
-> Semua dicek di server pada setiap request, bukan hanya disembunyikan di tampilan. "Klien sendiri" mengikuti BR-04.
+> Semua dicek di server pada setiap request, bukan hanya disembunyikan di tampilan. Yang dilihat Viewer mengikuti BR-04 dan BR-22.
 
-| Aksi | Superadmin | IT |
-|---|---|---|
-| Login, ganti password sendiri | Ya | Ya |
-| Kelola pengguna dan pembatasan klien | Ya | Tidak |
-| Tambah, ubah, nonaktifkan klien dan cabang | Ya | Tidak |
-| Lihat klien, cabang, dan kode pendaftaran | Ya | Ya (klien sendiri) |
-| Buat ulang kode pendaftaran | Ya | Tidak |
-| Lihat dashboard dan aset | Ya | Ya (klien sendiri) |
-| Tambah, ubah, pensiunkan aset | Ya | Ya (klien sendiri) |
-| Unduh template dan import aset dari CSV | Ya | Ya (klien sendiri) |
-| Ekspor daftar aset ke Excel | Ya | Ya (klien sendiri) |
-| Hapus aset permanen | Ya (BR-05) | Tidak |
-| Cabut token agent | Ya | Ya (klien sendiri) |
-| Catat aktivitas | Ya | Ya (klien sendiri) |
-| Ekspor aktivitas ke Excel | Ya | Ya (klien sendiri) |
-| Ubah aktivitas | Ya | Hanya buatan sendiri |
-| Hapus aktivitas | Ya | Tidak |
-| Lihat log audit | Ya | Tidak |
-| Unduh backup, restore | Ya | Tidak |
+| Aksi | Superadmin | IT | Viewer |
+|---|---|---|---|
+| Login, ganti password sendiri | Ya | Ya | Ya |
+| Kelola pengguna dan aksesnya | Ya | Tidak | Tidak |
+| Tambah, ubah, nonaktifkan klien dan cabang | Ya | Tidak | Tidak |
+| Lihat klien, cabang, dan kode pendaftaran | Ya | Ya | Tidak |
+| Buat ulang kode pendaftaran | Ya | Tidak | Tidak |
+| Lihat dashboard dan aset | Ya | Ya | Ya |
+| Tambah, ubah, pensiunkan aset | Ya | Ya | Tidak |
+| Unduh template dan import aset dari CSV | Ya | Ya | Tidak |
+| Ekspor daftar aset ke Excel | Ya | Ya | Ya |
+| Hapus aset permanen | Ya (BR-05) | Tidak | Tidak |
+| Cabut token agent | Ya | Ya | Tidak |
+| Catat aktivitas | Ya | Ya | Tidak |
+| Ekspor aktivitas ke Excel | Ya | Ya | Ya |
+| Ubah aktivitas | Ya | Hanya buatan sendiri | Tidak |
+| Hapus aktivitas | Ya | Tidak | Tidak |
+| Lihat log audit | Ya | Tidak | Tidak |
+| Unduh backup, restore | Ya | Tidak | Tidak |
 
 Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan hash password semua pengguna.
 
@@ -597,7 +623,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | EC-10 | Backup otomatis terlewat karena server mati jam 02:00 | Saat menyala, jika backup otomatis terakhir > 24 jam, backup langsung dibuat |
 | EC-11 | Disk server penuh saat backup | Backup gagal, file setengah jadi dihapus, error dicatat, banner untuk Superadmin |
 | EC-12 | Dua pengguna mengubah aset atau aktivitas yang sama bersamaan | Yang menyimpan belakangan ditolak: "Data sudah diubah orang lain. Muat ulang halaman." |
-| EC-13 | IT yang dibatasi membuka URL data klien lain langsung | Dibalas 404, bukan 403, supaya keberadaan data tidak bocor |
+| EC-13 | Viewer yang dibatasi membuka URL data klien atau cabang lain langsung | Dibalas 404, bukan 403, supaya keberadaan data tidak bocor |
 | EC-14 | Fitur keamanan Cloudflare menantang request agent (agent bukan browser) | Bot Fight Mode dimatikan untuk domain itu, karena di paket Free tidak bisa dikecualikan per path; diuji di Fase 3. Agent mencatat kode HTTP yang diterima di log |
 | EC-15 | Laptop pindah cabang (masih di klien yang sama) | IT mengubah cabang aset secara manual; agent tetap tertaut |
 | EC-16 | File restore yang diunggah > 100 MB | Ditolak Cloudflare (413). Solusi: salin file ke folder backup di server, lalu restore dari daftar |
@@ -661,7 +687,7 @@ Library di luar daftar ini harus disetujui dulu.
 |---|---|---|
 | 1 | Kerangka: workspace Rust, `.env`, migration awal, log, layout responsive, perintah `buat-superadmin`, Windows service, Cloudflare Tunnel | - |
 | 2 | FR-01 Login dan sesi + fungsi pencatat audit (bagian dari FR-09) | 1 |
-| 3 | FR-02 Pengguna dan pembatasan klien | 2 |
+| 3 | FR-02 Pengguna | 2 |
 | 4 | FR-03 Klien dan cabang | 3 |
 | 5 | FR-04 Aset | 4 |
 | 6 | FR-13 Import aset dari CSV | 5 |
@@ -681,9 +707,9 @@ Library di luar daftar ini harus disetujui dulu.
 - A-05: Kapasitas target 1.000 aset dan 30 pengguna.
 - A-06: Bahasa antarmuka Indonesia.
 - A-07: Aktivitas boleh tanpa aset, tetapi cabang wajib diisi (untuk pekerjaan seperti menarik kabel).
-- A-08: Pembatasan klien per IT masuk versi 1 (dikonfirmasi 2026-12-18).
+- A-08: Pembatasan klien per IT dihapus dan diganti Viewer yang bisa dibatasi per klien atau cabang (dikonfirmasi 2026-12-22).
 - A-09: Agent dipasang manual oleh IT per komputer; pemasangan massal masuk "Nanti".
-- A-10: Harga beli bisa dilihat dan diubah Superadmin dan IT (klien sendiri).
+- A-10: Harga beli bisa dilihat dan diubah Superadmin dan IT; Viewer hanya melihatnya jika diizinkan (BR-22).
 - A-11: Kesehatan, suhu, dan keausan disk dibaca dari fitur Storage bawaan Windows (`MSFT_PhysicalDisk`, `MSFT_StorageReliabilityCounter`). Agent berjalan sebagai SYSTEM sehingga punya hak akses yang dibutuhkan. Belum diuji di PC klien; diuji saat FR-12 dikerjakan.
 
 ### Pertanyaan terbuka

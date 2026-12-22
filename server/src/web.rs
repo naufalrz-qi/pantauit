@@ -203,6 +203,117 @@ async fn tidak_ditemukan() -> Response {
 
 #[cfg(test)]
 mod tes {
+    use crate::aset::tes::{Uji, data, siapkan};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Server sungguhan di port acak, supaya yang dites sama dengan yang dilayani: route, sesi, dan pagar Viewer.
+    async fn nyalakan(u: &Uji) -> std::net::SocketAddr {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let alamat = l.local_addr().unwrap();
+        let app = super::router(u.db.clone());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        alamat
+    }
+
+    async fn minta(alamat: std::net::SocketAddr, token: &str, metode: &str, jalur: &str) -> (u16, String) {
+        let kirim = format!(
+            "{metode} {jalur} HTTP/1.1\r\nHost: x\r\nCookie: sesi={token}\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 0\r\n\r\n"
+        );
+        loop {
+            let mut s = tokio::net::TcpStream::connect(alamat).await.unwrap();
+            s.write_all(kirim.as_bytes()).await.unwrap();
+            let mut balasan = Vec::new();
+            s.read_to_end(&mut balasan).await.unwrap();
+            let teks = String::from_utf8_lossy(&balasan).into_owned();
+            let status = teks[9..12].parse().unwrap();
+            if status != 503 {
+                return (status, teks);
+            }
+            // tes restore yang jalan bersamaan sedang menyalakan mode pemeliharaan (berlaku satu proses)
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn viewer_hanya_melihat() {
+        let u = siapkan().await;
+        let d = |nama: &str, cabang| crate::aset::Data { harga: "7654321".into(), catatan: "sandi-wifi-rahasia".into(), ..data(nama, cabang) };
+        let medan = crate::aset::simpan(&u.db, &u.admin, None, &d("PC-MEDAN", u.medan)).await.unwrap();
+        let denpasar = crate::aset::simpan(&u.db, &u.admin, None, &d("PC-DENPASAR", u.denpasar)).await.unwrap();
+        sqlx::query(
+            "INSERT INTO agent (aset_id, token_hash, aktif, hostname, os, versi_agent, ip_lokal, ip_publik, spek)
+             VALUES (?, 'x', 1, 'HOST-RAHASIA', 'Windows 11', '1.1.0', '10.9.8.7', '203.0.113.9', '{\"nic\":[{\"nama\":\"Realtek\",\"mac\":\"AA-BB-CC-DD-EE-FF\"}]}')",
+        )
+        .bind(medan)
+        .execute(&u.db)
+        .await
+        .unwrap();
+        for (cabang, ket) in [(u.medan, "Kerja di Medan"), (u.denpasar, "Kerja di Denpasar")] {
+            sqlx::query("INSERT INTO aktivitas (id, cabang_id, jenis, tgl_kerja, keterangan, dibuat_oleh) VALUES (?1, ?1, 'perbaikan', '2026-12-01', ?2, 1)")
+                .bind(cabang)
+                .bind(ket)
+                .execute(&u.db)
+                .await
+                .unwrap();
+        }
+        // password sembarang: sesinya dibuat langsung
+        sqlx::raw_sql(
+            "INSERT INTO pengguna (id, username, nama, password_hash, peran, viewer, lihat_jaringan, lihat_harga) VALUES
+               (2, 'cabang', 'Orang Medan', 'x', 'it', 'terbatas', 0, 0), (3, 'owner', 'Owner', 'x', 'it', 'semua', 1, 1), (4, 'sari', 'Sari', 'x', 'it', NULL, 0, 1)",
+        )
+        .execute(&u.db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO pengguna_cabang VALUES (2, ?)").bind(u.medan).execute(&u.db).await.unwrap();
+        for (id, token) in [(2, "t-cabang"), (3, "t-owner"), (4, "t-sari")] {
+            let hash = crate::auth::hash_token(token);
+            sqlx::query("INSERT INTO sesi (id_hash, pengguna_id, csrf_token) VALUES (?, ?, 'c')").bind(hash).bind(id).execute(&u.db).await.unwrap();
+        }
+        let alamat = nyalakan(&u).await;
+        let rahasia = ["HOST-RAHASIA", "10.9.8.7", "203.0.113.9", "AA-BB-CC-DD-EE-FF"];
+
+        // AC-16.3: setiap route di router(), kecuali yang memang untuk melihat, ditolak. Route baru ikut dites sendiri.
+        let sumber = include_str!("web.rs").split("#[cfg(test)]").next().unwrap();
+        let rute: Vec<&str> = sumber.split(".route(").skip(1).filter_map(|s| s.split('"').nth(1)).collect();
+        assert!(rute.len() > 35, "{rute:?}");
+        let boleh = ["/", "/beranda/fragmen", "/lainnya", "/akun", "/aset", "/aset/ekspor.xlsx", "/aset/{id}", "/aktivitas", "/aktivitas/ekspor.xlsx", "/aktivitas/{id}"];
+        let id = medan.to_string();
+        for r in rute.iter().filter(|r| !r.starts_with("/api/") && **r != "/login" && !r.ends_with("template.csv")) {
+            let jalur = r.replace("{id}", &id).replace("{nama}", "x.db");
+            for token in ["t-cabang", "t-owner"] {
+                let (get, _) = minta(alamat, token, "GET", &jalur).await;
+                assert!(if boleh.contains(r) { get == 200 } else { get == 403 || get == 405 }, "GET {r}: {get}");
+                if *r != "/akun" && *r != "/keluar" {
+                    let (post, _) = minta(alamat, token, "POST", &jalur).await;
+                    assert!(post == 403 || post == 405, "POST {r}: {post}");
+                }
+            }
+        }
+
+        // AC-16.2: orang cabang hanya melihat cabangnya, dan data sensitif tidak ada di HTML
+        let (status, html) = minta(alamat, "t-cabang", "GET", &format!("/aset/{medan}")).await;
+        assert!(status == 200 && html.contains("PC-MEDAN"));
+        for r in rahasia.iter().chain(&["7.654.321", "sandi-wifi-rahasia", "/ubah", "/aktivitas/baru", "/cabang/"]) {
+            assert!(!html.contains(r), "{r} bocor");
+        }
+        assert_eq!(minta(alamat, "t-cabang", "GET", &format!("/aset/{denpasar}")).await.0, 404);
+        assert_eq!(minta(alamat, "t-cabang", "GET", &format!("/aktivitas/{}", u.denpasar)).await.0, 404);
+        for jalur in ["/", "/beranda/fragmen", "/aset", "/aset?q=PC", "/aktivitas", &format!("/aset?cabang={}", u.denpasar), &format!("/aktivitas?cabang={}", u.denpasar)] {
+            let (status, html) = minta(alamat, "t-cabang", "GET", jalur).await;
+            assert!(status == 200 && !html.contains("Denpasar") && !html.contains("DENPASAR"), "{jalur}");
+            assert!(!html.contains("/cabang/") && !html.contains("href=\"/klien\"") && !html.contains("/aset/baru"), "{jalur}");
+        }
+
+        // AC-16.1: owner melihat semua cabang, dan data sensitif sesuai izinnya; catatan tetap tidak
+        let (_, html) = minta(alamat, "t-owner", "GET", &format!("/aset/{medan}")).await;
+        assert!(rahasia.iter().all(|r| html.contains(r)) && html.contains("7.654.321") && !html.contains("sandi-wifi-rahasia"));
+        assert_eq!(minta(alamat, "t-owner", "GET", &format!("/aset/{denpasar}")).await.0, 200);
+        // AC-16.4: IT juga bisa ditutup data jaringannya, selain itu tetap penuh
+        let (_, html) = minta(alamat, "t-sari", "GET", &format!("/aset/{medan}")).await;
+        assert!(rahasia.iter().all(|r| !html.contains(r)) && html.contains("7.654.321") && html.contains("sandi-wifi-rahasia"));
+        assert_eq!(minta(alamat, "t-sari", "GET", "/klien").await.0, 200);
+    }
+
     #[tokio::test]
     async fn aset_statis_berversi() {
         // CSS lama di cache browser (Cloudflare memaksa max-age) membuat centang di daftar aset tertutup link baris

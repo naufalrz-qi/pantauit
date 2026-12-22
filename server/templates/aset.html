@@ -3,6 +3,7 @@
 {% block isi %}
   <header class="pagehead">
     <h1>Aset</h1>
+    {% if !sesi.viewer() %}
     <div class="pagehead-act">
       <a class="btn bukan-hp" href="/aset/impor">Impor</a>
       <a class="btn btn-primary" href="/aset/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#plus"/></svg>Tambah aset</a>
@@ -11,6 +12,7 @@
         <div class="titik-isi"><a href="/aset/impor"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#upload"/></svg>Impor</a><a href="/aset/ekspor.xlsx?{{ query }}"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#download"/></svg>Ekspor Excel</a></div>
       </details>
     </div>
+    {% endif %}
   </header>
   <div class="content">
     {% if let Some(p) = pesan %}
@@ -52,18 +54,21 @@
             <div class="filters-act"><button class="btn">Terapkan filter</button><a class="btn-text" href="/aset">Hapus filter</a></div>
           </div>
         </details>
-        <a class="btn bukan-hp" href="/aset/ekspor.xlsx?{{ query }}">Ekspor Excel</a>
+        <a class="btn{% if !sesi.viewer() %} bukan-hp{% endif %}" href="/aset/ekspor.xlsx?{{ query }}">Ekspor Excel</a>
       </form>
 
       {% if kelompok.is_empty() %}
       <div class="panel-body">
-        {% if q.is_empty() && jumlah_filter == 0 %}
+        {% if q.is_empty() && jumlah_filter == 0 && sesi.viewer() %}
+        <p>Belum ada aset yang bisa kamu lihat.</p>
+        {% else if q.is_empty() && jumlah_filter == 0 %}
         <p>Tambahkan aset pertama. Ketik satu per satu, atau <a href="/aset/impor">impor dari file Excel</a>.</p>
         {% else %}
         <p>Tidak ada aset yang cocok. <a href="/aset">Hapus pencarian dan filter</a></p>
         {% endif %}
       </div>
       {% else %}
+      {% if !sesi.viewer() %}
       <form class="panel-body toolbar toolbar-pilih" id="ubah-status" method="post" action="/aset/status" data-once>
         <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
         <input type="hidden" name="kembali" value="{{ query }}hal={{ hal }}&">
@@ -73,7 +78,8 @@
         </select>
         <button class="btn">Ubah status</button>
       </form>
-      <ul class="rows rows-cols rows-aset">
+      {% endif %}
+      <ul class="rows rows-cols rows-aset{% if sesi.viewer() %} tanpa-pilih{% endif %}">
         <li class="row row-head" aria-hidden="true"><span></span><span></span><span class="row-name">Nama</span><span class="row-meta"><span>Jenis</span><span>Cabang</span><span>Klien</span><span class="hide-sm">Pemakai</span></span><span class="row-end">Terakhir melapor</span></li>
         {% for k in kelompok %}
         {% if k.unit.len() > 1 %}
@@ -89,7 +95,7 @@
         {% endif %}
         {% for b in k.unit %}
         <li class="row" data-status="{{ b.pantau }}">
-          <label class="pilih"><input type="checkbox" name="id" value="{{ b.id }}" form="ubah-status" aria-label="Pilih {{ b.nama }}"></label>
+          {% if sesi.viewer() %}<span class="pilih"></span>{% else %}<label class="pilih"><input type="checkbox" name="id" value="{{ b.id }}" form="ubah-status" aria-label="Pilih {{ b.nama }}"></label>{% endif %}
           <span class="led" data-status="{{ b.pantau }}"><span class="sr">{{ b.pantau_label }}</span></span>
           <span class="row-name"><a class="row-link" href="/aset/{{ b.id }}">{{ b.nama }}</a>{% if let Some(x) = b.alias %}<span class="row-alias small muted">{{ x }}</span>{% endif %}{% if b.perlu_dicek %}<span class="badge" data-status="perlu-dicek">Perlu dicek</span>{% endif %}{% if b.perlu_dilengkapi %}<span class="badge" data-status="perlu-dilengkapi">Perlu dilengkapi</span>{% endif %}{% if b.status != "aktif" %}<span class="badge" data-status="{{ b.status }}">{{ b.status_label }}</span>{% endif %}</span>
           <span class="row-meta"><span>{{ b.jenis_label }}</span><span>{{ b.cabang }}</span><span>{{ b.klien }}</span><span class="hide-sm{% if b.pemakai.is_none() %} muted{% endif %}">{% if let Some(p) = b.pemakai %}{{ p }}{% else %}–{% endif %}</span></span>

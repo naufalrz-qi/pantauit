@@ -45,13 +45,13 @@
         </div>
 
         <section class="panel" aria-labelledby="h-cabang">
-          <div class="panel-head"><h2 id="h-cabang">Cabang</h2><a class="btn-text" href="/klien">Semua cabang</a></div>
+          <div class="panel-head"><h2 id="h-cabang">Cabang</h2>{% if !i.viewer %}<a class="btn-text" href="/klien">Semua cabang</a>{% endif %}</div>
           {% if i.cabang.is_empty() %}
-          <p class="panel-body muted">Belum ada aset. <a href="/aset/baru">Tambah aset</a> atau <a href="/aset/impor">impor dari Excel</a>.</p>
+          <p class="panel-body muted">Belum ada aset.{% if !i.viewer %} <a href="/aset/baru">Tambah aset</a> atau <a href="/aset/impor">impor dari Excel</a>.{% endif %}</p>
           {% else %}
           <ul class="rows rows-cabang">
             {% for c in i.cabang %}
-            <li class="row" data-id="c{{ c.id }}" data-status="{% if c.h.bermasalah > 0 %}bermasalah{% else %}online{% endif %}"><span class="row-name"><a class="row-link" href="/cabang/{{ c.id }}">{{ c.nama }}</a><span class="small muted">{{ c.klien }}</span></span>{{ c.h.strip(c.nama, true)|safe }}<span class="num r {% if c.h.bermasalah > 0 %}bad{% else %}muted{% endif %}">{{ c.h.bermasalah }}<span class="sr"> bermasalah</span></span></li>
+            <li class="row" data-id="c{{ c.id }}" data-status="{% if c.h.bermasalah > 0 %}bermasalah{% else %}online{% endif %}"><span class="row-name"><a class="row-link" href="{% if i.viewer %}/aset?cabang={% else %}/cabang/{% endif %}{{ c.id }}">{{ c.nama }}</a><span class="small muted">{{ c.klien }}</span></span>{{ c.h.strip(c.nama, true)|safe }}<span class="num r {% if c.h.bermasalah > 0 %}bad{% else %}muted{% endif %}">{{ c.h.bermasalah }}<span class="sr"> bermasalah</span></span></li>
             {% endfor %}
           </ul>
           {% endif %}

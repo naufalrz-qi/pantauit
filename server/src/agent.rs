@@ -330,8 +330,8 @@ async fn tandai_offline(db: &SqlitePool, kini: i64, menyala: i64) -> sqlx::Resul
 
 async fn cabut_agent(db: &SqlitePool, pelaku: &Sesi, aset_id: i64) -> Result<(), Gagal> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let klien_id: Option<i64> = sqlx::query_scalar("SELECT klien_id FROM aset WHERE id = ?").bind(aset_id).fetch_optional(&mut *tx).await?;
-    let klien_id = klien_id.filter(|k| pelaku.boleh_klien(*k)).ok_or(Gagal::TidakAda)?;
+    let aset: Option<(i64, i64)> = sqlx::query_as("SELECT klien_id, cabang_id FROM aset WHERE id = ?").bind(aset_id).fetch_optional(&mut *tx).await?;
+    let (klien_id, _) = aset.filter(|a| pelaku.boleh_cabang(a.1)).ok_or(Gagal::TidakAda)?;
     if cabut_token(&mut *tx, aset_id).await? {
         let a = Audit {
             pengguna_id: Some(pelaku.pengguna_id),
@@ -398,7 +398,8 @@ pub struct PanelDisk {
 }
 
 pub struct Panel {
-    pub hostname: String,
+    /// None jika pengguna tidak boleh melihat data jaringan; IP dan MAC ikut kosong
+    pub hostname: Option<String>,
     pub windows: String,
     pub ip_lokal: Option<String>,
     pub ip_publik: Option<String>,
@@ -490,8 +491,8 @@ fn baris_spek(s: &Spek, windows: &str, disk: &[Disk]) -> Vec<(&'static str, Stri
     b.into_iter().filter_map(|(k, v)| Some((k, v?))).collect()
 }
 
-/// Agent aktif aset ini; None jika tidak dipantau.
-pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64) -> sqlx::Result<Option<Panel>> {
+/// Agent aktif aset ini; None jika tidak dipantau. `jaringan` = boleh melihat hostname, IP, dan MAC (FR-16).
+pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64, jaringan: bool) -> sqlx::Result<Option<Panel>> {
     let b: Option<Baris> = sqlx::query_as(
         "SELECT hostname, os, ip_lokal, ip_publik, uptime_detik, cpu_persen, ram_persen, ram_total_mb, drive, disk, spek, versi_agent,
                 strftime('%Y-%m-%dT%H:%M', didaftarkan_at, ?2 || ' minutes') AS didaftarkan
@@ -510,6 +511,7 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64) -> sqlx::Result<O
     let disk_mentah = dari_json::<Disk>(b.disk.as_deref());
     let windows = b.os.strip_prefix("Windows ").unwrap_or(&b.os).to_owned();
     let spek = b.spek.as_deref().and_then(|s| serde_json::from_str::<Spek>(s).ok());
+    let spek = spek.map(|s| if jaringan { s } else { Spek { nic: Vec::new(), ..s } });
     let spek = spek.map(|s| baris_spek(&s, &windows, &disk_mentah)).unwrap_or_default();
     let disk = disk_mentah
         .into_iter()
@@ -527,9 +529,9 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64) -> sqlx::Result<O
         .collect();
     Ok(Some(Panel {
         windows,
-        hostname: b.hostname,
-        ip_lokal: b.ip_lokal.filter(|s| !s.is_empty()),
-        ip_publik: b.ip_publik,
+        hostname: jaringan.then_some(b.hostname),
+        ip_lokal: b.ip_lokal.filter(|s| jaringan && !s.is_empty()),
+        ip_publik: b.ip_publik.filter(|_| jaringan),
         uptime: b.uptime_detik.map(lama),
         cpu: b.cpu_persen,
         // 16200 MB (sebagian dipakai hardware) tetap ditulis 16 GB
@@ -734,7 +736,7 @@ mod tes {
             {"model": "DELL PERC", "jenis": "lain", "kesehatan": "tidak_diketahui", "suhu_c": null, "aus_persen": null}
         ]});
         terima(&u.db, &t, &laporan(raid), Some("103.1.1.1"), JAM_10).await.unwrap();
-        let p = panel(&u.db, 1, 420).await.unwrap().unwrap();
+        let p = panel(&u.db, 1, 420, true).await.unwrap().unwrap();
         // AC-14.1
         assert_eq!((p.cpu, p.ram), (Some(37), Some((81, " dari 16 GB".into()))));
         assert_eq!((p.drive[0].huruf, p.drive[0].sisa, p.drive[0].total_gb, p.drive[0].warn), ('C', 42, 476, false));
@@ -768,7 +770,7 @@ mod tes {
         };
         assert_eq!(audit().await, [r#"{"merek":[null,"Dell Inc."]}"#]);
         // AC-15.1
-        let p = panel(&u.db, 1, 420).await.unwrap().unwrap();
+        let p = panel(&u.db, 1, 420, true).await.unwrap().unwrap();
         let s = |k: &'static str, v: &str| (k, v.to_owned());
         assert_eq!(
             p.spek,
@@ -788,7 +790,7 @@ mod tes {
         terima(&u.db, &t, &laporan(spek), None, JAM_10 + 60).await.unwrap();
         terima(&u.db, &t, &laporan(json!({})), None, JAM_10 + 120).await.unwrap();
         assert_eq!(audit().await.len(), 1);
-        assert_eq!(panel(&u.db, 1, 420).await.unwrap().unwrap().spek[0], s("Pabrikan", "Dell Inc."));
+        assert_eq!(panel(&u.db, 1, 420, true).await.unwrap().unwrap().spek[0], s("Pabrikan", "Dell Inc."));
         // RAM beda ukuran
         let ram = |mb: &[i64]| teks_ram(&mb.iter().map(|m| pantauit_shared::Ram { kapasitas_mb: *m, kecepatan_mhz: None }).collect::<Vec<_>>());
         assert_eq!((ram(&[8192, 16384]), ram(&[4096])), ("8 GB + 16 GB".into(), "1 × 4 GB".into()));

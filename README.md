@@ -25,7 +25,15 @@ Tes: `cargo test --workspace` dari folder paling atas (server memakai database d
 - **Sejenis tapi beda merek atau model**: tambah satu, lalu tekan **Duplikat** di detail aset. Form terisi data yang sama dengan angka di akhir nama dinaikkan (UPS-01 → UPS-02); nomor seri, pemakai, dan alias dikosongkan. Ganti merek, model, atau status (Aktif/Rusak) yang beda, lalu simpan.
 - **Pemakai** = siapa yang memakai perangkat. **Alias** = nama panggilan perangkat, misalnya "PC kasir depan". Keduanya ikut dicari.
 - **Ekspor Excel** di halaman Aset mengunduh aset yang cocok dengan pencarian dan filter saat itu. Kolomnya sama dengan template impor, jadi file ini bisa dipakai untuk menambah aset lewat Impor: hapus baris aset lama dan isi baris baru dengan `kode_aset` kosong. Impor tidak mengubah aset yang sudah ada.
-- **Ekspor Excel** di halaman Aktivitas mengunduh aktivitas yang cocok dengan filter (misalnya satu bulan atau satu cabang) untuk laporan IT. Tanggal kerja tersimpan sebagai tanggal, jadi bisa difilter per bulan di Excel.
+- **Ekspor Excel** di halaman Aktivitas mengunduh aktivitas yang cocok dengan filter dan periode (per tahun, bulan, atau tanggal) untuk laporan IT. Tanggal kerja tersimpan sebagai tanggal, jadi bisa difilter per bulan di Excel.
+
+## Peran pengguna
+
+- **Superadmin**: semuanya, termasuk pengguna, klien, dan backup.
+- **IT**: mengelola aset dan mencatat aktivitas di semua klien. IP address, MAC, dan hostname bisa disembunyikan per akun.
+- **Viewer**: hanya melihat beranda, aset, dan laporan aktivitas (per tahun, bulan, atau tanggal), termasuk ekspor Excel. Pilih "Semua klien dan cabang" untuk owner atau GM, atau centang klien/cabang tertentu. IP address, MAC, hostname, dan harga beli tertutup kecuali dicentang; catatan aset selalu tertutup.
+
+Update dari versi sebelum 1.6.0: pembatasan klien untuk akun IT tidak berlaku lagi. Cek halaman Pengguna, dan ubah ke Viewer jika akun itu memang hanya boleh melihat klien tertentu.
 
 ## Pasang di server Windows
 

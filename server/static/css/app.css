@@ -212,6 +212,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.93em; } /* mono tampak
 .rows-cabang .row-name { flex-direction: column; align-items: flex-start; gap: 0; }
 .rows-cabang .row-name > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
 .rows-cabang .row-link { font-weight: 600; }
+.rows-aset .row-name { flex-wrap: wrap; row-gap: var(--s1); } /* badge turun baris, tidak menimpa kolom sebelah */
 .rows-aset .row { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "pilih led name end" ". . meta meta"; }
 .pilih { grid-area: pilih; position: relative; z-index: 1; width: 20px; height: 20px; margin: 0; }
 .pilih input { display: block; width: 100%; height: 100%; margin: 0; accent-color: var(--ink); }
@@ -300,6 +301,14 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 input[type="file"] { width: 100%; font-size: var(--t-body); }
 .check { display: flex; align-items: center; gap: var(--s2); min-height: var(--control-touch); }
 .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+.check input { flex: none; }
+/* form pengguna: bagian yang tampil mengikuti peran dan cakupan yang dipilih */
+form:has(#peran) :is(.untuk-viewer, .untuk-it) { display: none; }
+form:has(#peran > [value="viewer"]:checked) .untuk-viewer, form:has(#peran > [value="it"]:checked) .untuk-it { display: block; }
+.akses-pilih { margin-left: 28px; }
+fieldset:has(#terbatas:not(:checked)) .akses-pilih { display: none; }
+.akses-cabang { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); column-gap: var(--s4); margin-left: 28px; }
+.akses-klien:has([name="klien"]:checked) .akses-cabang { display: none; }
 .affix { display: flex; }
 .affix > span { display: grid; place-items: center; padding: 0 var(--s3); border: 1px solid var(--field); border-right: 0; border-radius: var(--r-sm) 0 0 var(--r-sm); background: var(--sunken); color: var(--muted); }
 .affix input { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
@@ -340,7 +349,23 @@ summary.btn::-webkit-details-marker { display: none; }
   display: grid; gap: var(--s3); width: min(calc(100vw - 2 * var(--s3)), 420px); padding: var(--s4);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
 }
+/* tombol Filter di kiri (tanpa kotak cari): panelnya ke kanan, supaya tidak tertutup menu samping */
+@media (min-width: 768px) { .toolbar:not(:has(.search)) .filters-body { right: auto; left: 0; } }
 .filters-act { display: flex; align-items: center; gap: var(--s2); }
+/* isian periode yang tidak dipakai disembunyikan; server mengabaikannya juga */
+.filters-body:has(#f-periode) :is(.p-tahun, .p-bulan, .p-tanggal) { display: none; }
+.filters-body:has(#f-periode > :is([value="tahun"], [value="bulan"]):checked) .p-tahun,
+.filters-body:has(#f-periode > [value="bulan"]:checked) .p-bulan,
+.filters-body:has(#f-periode > [value="tanggal"]:checked) .p-tanggal { display: grid; }
+.pintas { display: flex; gap: var(--s2); }
+.pintas .btn[aria-current] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.rekap { border-top: 1px solid var(--line); }
+.rekap > summary { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); min-height: var(--control-touch); padding: var(--s2) var(--s3); }
+.rekap-isi { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--s4) var(--s6); padding: 0 var(--s3) var(--s4); }
+.rekap h2 { padding-bottom: var(--s1); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--t-caption); }
+.rekap dl > div { display: flex; justify-content: space-between; gap: var(--s3); padding-top: var(--s1); }
+.rekap dt { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 768px) { .rekap > summary { padding-inline: var(--s4); } .rekap-isi { padding-inline: var(--s4); } }
 .pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s3); border-top: 1px solid var(--line); }
 .pager > :first-child { margin-right: auto; }
 @media (min-width: 768px) { .pager { padding-inline: var(--s4); } }
@@ -451,7 +476,6 @@ dialog .field { margin-top: var(--s4); }
   /* Daftar aset: nama sendirian di baris pertama, alias dan badge di bawahnya */
   .rows-aset .row { align-items: start; }
   .rows-aset .row > .led, .rows-aset .row > .row-end { min-height: calc(var(--t-body) * var(--lh)); align-items: center; }
-  .rows-aset .row-name { flex-wrap: wrap; row-gap: var(--s1); }
   .rows-aset .row-name > :first-child { flex: 1 0 100%; max-width: 100%; }
   .rows-aset .row-alias { flex: 0 1 auto; max-width: 100%; }
   .pilih::before { content: ""; position: absolute; inset: -12px; } /* daerah sentuh 44px */

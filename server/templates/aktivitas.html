@@ -3,7 +3,7 @@
 {% block isi %}
   <header class="pagehead">
     <h1>Aktivitas</h1>
-    <div class="pagehead-act"><a class="btn btn-primary" href="/aktivitas/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#plus"/></svg>Catat aktivitas</a></div>
+    {% if !sesi.viewer() %}<div class="pagehead-act"><a class="btn btn-primary" href="/aktivitas/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#plus"/></svg>Catat aktivitas</a></div>{% endif %}
   </header>
   <div class="content">
     {% if let Some(p) = pesan %}
@@ -28,25 +28,54 @@
                 <select id="f-jenis" name="jenis"><option value="">Semua jenis</option>
                   {% for o in jenis %}<option value="{{ o.kode }}"{% if o.on %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
                 </select></div>
-              <div></div>
-              <div class="field"><label for="f-dari">Dari tanggal</label><input type="date" id="f-dari" name="dari" value="{{ dari_tgl }}"></div>
-              <div class="field"><label for="f-sampai">Sampai tanggal</label><input type="date" id="f-sampai" name="sampai" value="{{ sampai_tgl }}"></div>
+              <div class="field"><label for="f-periode">Periode</label>
+                <select id="f-periode" name="periode"><option value="">Semua waktu</option>
+                  <option value="tahun"{% if periode == "tahun" %} selected{% endif %}>Per tahun</option>
+                  <option value="bulan"{% if periode == "bulan" %} selected{% endif %}>Per bulan</option>
+                  <option value="tanggal"{% if periode == "tanggal" %} selected{% endif %}>Per tanggal</option>
+                </select></div>
+              <div class="field p-bulan"><label for="f-bulan">Bulan</label>
+                <select id="f-bulan" name="bulan">
+                  {% for b in bulan %}<option value="{{ b.0 }}"{% if b.2 %} selected{% endif %}>{{ b.1 }}</option>{% endfor %}
+                </select></div>
+              <div class="field p-tahun"><label for="f-tahun">Tahun</label>
+                <select id="f-tahun" name="tahun">
+                  {% for t in tahun %}<option{% if t.1 %} selected{% endif %}>{{ t.0 }}</option>{% endfor %}
+                </select></div>
+              <div class="field p-tanggal"><label for="f-dari">Dari tanggal</label><input type="date" id="f-dari" name="dari" value="{{ dari_tgl }}"></div>
+              <div class="field p-tanggal"><label for="f-sampai">Sampai tanggal</label><input type="date" id="f-sampai" name="sampai" value="{{ sampai_tgl }}"></div>
             </div>
             <div class="filters-act"><button class="btn">Terapkan filter</button><a class="btn-text" href="/aktivitas">Hapus filter</a></div>
           </div>
         </details>
         <a class="btn" href="/aktivitas/ekspor.xlsx?{{ query }}">Ekspor Excel</a>
+        <nav class="pintas" aria-label="Periode cepat">
+          {% for p in pintas %}<a class="btn" href="/aktivitas?{{ p.1 }}"{% if p.2 %} aria-current="true"{% endif %}>{{ p.0 }}</a>{% endfor %}
+        </nav>
         {% if let Some(a) = aset %}<p class="small muted">Hanya aset <a href="/aset/{{ a.0 }}">{{ a.1 }}</a></p>{% endif %}
       </form>
       {% if baris.is_empty() %}
       <div class="panel-body">
-        {% if jumlah_filter == 0 %}
+        {% if jumlah_filter == 0 && sesi.viewer() %}
+        <p>Belum ada aktivitas yang bisa kamu lihat.</p>
+        {% else if jumlah_filter == 0 %}
         <p>Belum ada aktivitas. Tekan Catat aktivitas untuk mencatat pekerjaan pertama.</p>
         {% else %}
         <p>Tidak ada aktivitas yang cocok. <a href="/aktivitas">Hapus filter</a></p>
         {% endif %}
       </div>
       {% else %}
+      <details class="rekap"{% if !periode.is_empty() || sesi.viewer() %} open{% endif %}>
+        <summary><strong>{{ judul_periode }}</strong><span class="muted">{{ total }} aktivitas</span></summary>
+        <div class="rekap-isi">
+          {% for r in rekap %}
+          <section aria-label="Per {{ r.judul }}">
+            <h2>{{ r.judul }}</h2>
+            <dl>{% for b in r.baris %}<div><dt>{% if let Some(q) = b.2 %}<a href="/aktivitas?{{ q }}">{{ b.0 }}</a>{% else %}{{ b.0 }}{% endif %}</dt><dd class="num">{{ b.1 }}</dd></div>{% endfor %}</dl>
+          </section>
+          {% endfor %}
+        </div>
+      </details>
       <ul class="rows rows-cols rows-aktivitas">
         <li class="row row-head" aria-hidden="true"><span class="row-name">Keterangan</span><span class="row-meta"><span>Jenis</span><span>Aset</span><span>Cabang</span><span>Teknisi</span></span><span class="row-end">Tanggal kerja</span></li>
         {% for b in baris %}

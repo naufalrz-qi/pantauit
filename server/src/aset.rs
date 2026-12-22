@@ -262,12 +262,12 @@ pub struct Grup {
 pub async fn pilihan_cabang(db: &SqlitePool, sesi: &Sesi, form: bool, klien: Option<i64>, sertakan: i64) -> sqlx::Result<Vec<Grup>> {
     let rows: Vec<(i64, String, i64, String)> = sqlx::query_as(
         "SELECT k.id, k.nama, c.id, c.nama FROM cabang c JOIN klien k ON k.id = c.klien_id
-         WHERE (?1 IS NULL OR k.id IN (SELECT value FROM json_each(?1)))
+         WHERE (?1 IS NULL OR c.id IN (SELECT value FROM json_each(?1)))
            AND (?2 = 0 OR (c.aktif = 1 AND k.aktif = 1) OR c.id = ?4)
            AND (?3 IS NULL OR k.id = ?3)
          ORDER BY k.nama, c.nama",
     )
-    .bind(sesi.filter_klien())
+    .bind(sesi.filter_cabang())
     .bind(form)
     .bind(klien)
     .bind(sertakan)
@@ -445,7 +445,7 @@ pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter) -> sqlx::Result<Vec<
          JOIN cabang c ON c.id = a.cabang_id
          JOIN klien k ON k.id = a.klien_id
          LEFT JOIN agent g ON g.aset_id = a.id AND g.aktif = 1
-         WHERE (?1 IS NULL OR a.klien_id IN (SELECT value FROM json_each(?1)))
+         WHERE (?1 IS NULL OR a.cabang_id IN (SELECT value FROM json_each(?1)))
            AND (?2 IS NULL OR a.klien_id = ?2)
            AND (?3 IS NULL OR a.cabang_id = ?3)
            AND (?4 IS NULL OR a.jenis = ?4)
@@ -456,7 +456,7 @@ pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter) -> sqlx::Result<Vec<
                 OR a.nomor_seri LIKE ?8 ESCAPE '\\' OR a.pemakai LIKE ?8 ESCAPE '\\' OR a.alias LIKE ?8 ESCAPE '\\')
          ORDER BY a.nama COLLATE NOCASE, a.id",
     )
-    .bind(sesi.filter_klien())
+    .bind(sesi.filter_cabang())
     .bind(angka(&f.klien))
     .bind(angka(&f.cabang))
     .bind(isi(&f.jenis))
@@ -736,11 +736,11 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
 
     // ubah: aset harus ada dan terlihat oleh pelaku, dicek paling awal (EC-13)
-    let lama: Option<(i64, i64, String)> = match id {
-        Some(id) => sqlx::query_as("SELECT klien_id, versi, status FROM aset WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?,
+    let lama: Option<(i64, i64, String, i64)> = match id {
+        Some(id) => sqlx::query_as("SELECT klien_id, versi, status, cabang_id FROM aset WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?,
         None => None,
     };
-    if id.is_some() && !lama.as_ref().is_some_and(|(k, ..)| pelaku.boleh_klien(*k)) {
+    if id.is_some() && !lama.as_ref().is_some_and(|l| pelaku.boleh_cabang(l.3)) {
         return Err(Gagal::TidakAda);
     }
 
@@ -772,7 +772,7 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
             .bind(n.cabang_id)
             .fetch_optional(&mut *tx)
             .await?;
-    let Some((klien_id, cabang_aktif)) = cabang.filter(|(k, _)| pelaku.boleh_klien(*k)) else {
+    let Some((klien_id, cabang_aktif)) = cabang.filter(|_| pelaku.boleh_cabang(n.cabang_id)) else {
         return Err(Gagal::Isian("cabang_id", "Pilih cabang"));
     };
 
@@ -813,7 +813,7 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
             "aset.buat"
         }
         Some(id) => {
-            let (klien_lama, versi, status_lama) = lama.expect("sudah dicek di atas");
+            let (klien_lama, versi, status_lama, _) = lama.expect("sudah dicek di atas");
             let nilai_lama = nilai(&mut *tx, id).await?;
             if versi != d.versi {
                 return Err(Gagal::Isian("umum", DIUBAH_ORANG_LAIN));
@@ -906,9 +906,9 @@ pub async fn ubah_status_banyak(db: &SqlitePool, pelaku: &Sesi, ids: &[i64], sta
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let mut diubah = 0;
     for &id in ids {
-        let lama: Option<(i64, String)> =
-            sqlx::query_as("SELECT klien_id, status FROM aset WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?;
-        let Some((klien_id, lama)) = lama.filter(|(k, _)| pelaku.boleh_klien(*k)) else {
+        let lama: Option<(i64, String, i64)> =
+            sqlx::query_as("SELECT klien_id, status, cabang_id FROM aset WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?;
+        let Some((klien_id, lama, _)) = lama.filter(|l| pelaku.boleh_cabang(l.2)) else {
             return Err(Gagal::TidakAda);
         };
         if lama == status {
@@ -1069,9 +1069,9 @@ fn nama_berikutnya(nama: &str) -> String {
 
 /// Aset + versinya, jika ada dan terlihat oleh sesi (EC-13).
 async fn muat_aset(db: &SqlitePool, sesi: &Sesi, id: i64) -> sqlx::Result<Option<(Nilai, i64)>> {
-    let lihat: Option<(i64, i64)> = sqlx::query_as("SELECT klien_id, versi FROM aset WHERE id = ?").bind(id).fetch_optional(db).await?;
+    let lihat: Option<(i64, i64)> = sqlx::query_as("SELECT cabang_id, versi FROM aset WHERE id = ?").bind(id).fetch_optional(db).await?;
     match lihat {
-        Some((k, versi)) if sesi.boleh_klien(k) => Ok(Some((nilai(db, id).await?, versi))),
+        Some((c, versi)) if sesi.boleh_cabang(c) => Ok(Some((nilai(db, id).await?, versi))),
         _ => Ok(None),
     }
 }
@@ -1147,7 +1147,6 @@ pub async fn hapus(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: S
 #[derive(sqlx::FromRow)]
 struct Detail {
     id: i64,
-    klien_id: i64,
     kode_aset: String,
     nama: String,
     jenis: String,
@@ -1226,7 +1225,7 @@ impl HalamanDetail {
 type IsiDetail = (Option<agent::Panel>, Vec<(bool, String)>, Vec<aktivitas::Baris>);
 
 async fn muat_detail(db: &SqlitePool, sesi: &Sesi, id: i64, offset: i64) -> sqlx::Result<IsiDetail> {
-    let agent = agent::panel(db, id, offset).await?;
+    let agent = agent::panel(db, id, offset, sesi.lihat_jaringan).await?;
     let riwayat = sqlx::query_as(
         "SELECT status = 'online', strftime('%Y-%m-%dT%H:%M', waktu, ?2 || ' minutes')
          FROM riwayat_status WHERE aset_id = ?1 ORDER BY waktu DESC, id DESC LIMIT 30",
@@ -1242,7 +1241,7 @@ async fn muat_detail(db: &SqlitePool, sesi: &Sesi, id: i64, offset: i64) -> sqlx
 pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Query(q): Query<QueryTersimpan>) -> Response {
     let Ok(id) = id_url(&id) else { return tak_ada() };
     let hasil: sqlx::Result<Option<Detail>> = sqlx::query_as(
-        "SELECT a.id, a.klien_id, a.kode_aset, a.nama, a.jenis, a.status, a.merek, a.model, a.nomor_seri, a.pemakai, a.alias,
+        "SELECT a.id, a.kode_aset, a.nama, a.jenis, a.status, a.merek, a.model, a.nomor_seri, a.pemakai, a.alias,
                 a.tgl_beli, a.garansi_sampai, a.harga_beli, a.perlu_dilengkapi = 1 AS perlu_dilengkapi,
                 a.jadwal_hari, a.jadwal_mulai, a.jadwal_selesai, a.catatan,
                 c.id AS cabang_id, c.nama AS cabang, c.utc_offset_menit AS offset, k.nama AS klien,
@@ -1257,7 +1256,11 @@ pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: 
     .fetch_optional(&db)
     .await;
     let a = match hasil {
-        Ok(Some(a)) if sesi.boleh_klien(a.klien_id) => a,
+        Ok(Some(a)) if sesi.boleh_cabang(a.cabang_id) => Detail {
+            harga_beli: a.harga_beli.filter(|_| sesi.lihat_harga),
+            catatan: a.catatan.filter(|_| !sesi.viewer()), // teks bebas, bisa berisi password
+            ..a
+        },
         Ok(_) => return tak_ada(), // EC-13
         Err(e) => return gagal_server(e),
     };
@@ -1306,7 +1309,9 @@ pub mod tes {
             peran: "superadmin".into(),
             csrf: String::new(),
             ip: None,
-            klien_boleh: None,
+            cabang_boleh: None,
+            lihat_jaringan: true,
+            lihat_harga: true,
         };
         let klien = |nama: &str| DataKlien { nama: nama.into(), catatan: String::new(), aktif: true };
         let cabang = |nama: &str| DataCabang { nama: nama.into(), alamat: String::new(), offset: 420, aktif: true };
@@ -1325,7 +1330,11 @@ pub mod tes {
             .execute(&u.db)
             .await
             .unwrap();
-        Sesi { peran: "it".into(), pengguna_id: id, username: username.into(), klien_boleh: klien.map(|k| vec![k]), ..u.admin.clone() }
+        let cabang_boleh = match klien {
+            Some(k) => Some(sqlx::query_scalar("SELECT id FROM cabang WHERE klien_id = ?").bind(k).fetch_all(&u.db).await.unwrap()),
+            None => None,
+        };
+        Sesi { peran: "it".into(), pengguna_id: id, username: username.into(), cabang_boleh, ..u.admin.clone() }
     }
 
     pub fn data(nama: &str, cabang_id: i64) -> Data {
@@ -1617,8 +1626,7 @@ pub mod tes {
     #[tokio::test]
     async fn it_dibatasi_klien() {
         let u = siapkan().await;
-        let klien_a: i64 = sqlx::query_scalar("SELECT klien_id FROM cabang WHERE id = ?").bind(u.medan).fetch_one(&u.db).await.unwrap();
-        let sari = Sesi { peran: "it".into(), pengguna_id: 1, klien_boleh: Some(vec![klien_a]), ..u.admin.clone() };
+        let sari = Sesi { peran: "it".into(), pengguna_id: 1, cabang_boleh: Some(vec![u.medan, u.binjai]), ..u.admin.clone() };
         let di_b = simpan(&u.db, &u.admin, None, &data("SRV-DPS-01", u.denpasar)).await.unwrap();
         simpan(&u.db, &sari, None, &data("PC-MDN-01", u.medan)).await.unwrap();
         // tambah di cabang klien lain → seperti cabang tidak ada; ubah aset klien lain → 404
@@ -1637,8 +1645,7 @@ pub mod tes {
     #[tokio::test]
     async fn alias_dan_duplikat() {
         let u = siapkan().await;
-        let klien_a: i64 = sqlx::query_scalar("SELECT klien_id FROM cabang WHERE id = ?").bind(u.medan).fetch_one(&u.db).await.unwrap();
-        let sari = Sesi { peran: "it".into(), pengguna_id: 1, klien_boleh: Some(vec![klien_a]), ..u.admin.clone() };
+        let sari = Sesi { peran: "it".into(), pengguna_id: 1, cabang_boleh: Some(vec![u.medan, u.binjai]), ..u.admin.clone() };
         let d = Data { alias: "UPS kasir depan".into(), merek: "APC".into(), nomor_seri: "AS1".into(), pemakai: "Kasir".into(), ..data("UPS-09", u.medan) };
         let id = simpan(&u.db, &u.admin, None, &d).await.unwrap();
         let b = cari(&u.db, &sari, &Filter { q: Some("kasir dep".into()), ..Default::default() }).await.unwrap();

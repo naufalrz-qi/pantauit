@@ -11,7 +11,7 @@
     <section class="panel form" aria-label="Aktivitas">
       <dl class="panel-body kv">
         {% if let Some(a) = t.aset %}<dt>Aset</dt><dd><a href="/aset/{{ d.aset_id }}">{{ a }}</a></dd>{% endif %}
-        <dt>Cabang</dt><dd><a href="/cabang/{{ t.cabang_id }}">{{ t.cabang }}</a>, {{ t.klien }}</dd>
+        <dt>Cabang</dt><dd>{% if sesi.viewer() %}{{ t.cabang }}{% else %}<a href="/cabang/{{ t.cabang_id }}">{{ t.cabang }}</a>{% endif %}, {{ t.klien }}</dd>
         <dt>Jenis</dt><dd>{{ label_jenis() }}</dd>
         <dt>Tanggal kerja</dt><dd>{{ tanggal() }}</dd>
         <dt>Keterangan</dt><dd class="pre">{{ d.keterangan }}</dd>
@@ -52,8 +52,9 @@
             <input type="date" id="tgl" name="tgl_kerja" value="{{ d.tgl_kerja }}" max="{{ t.hari_ini }}" required{% if err_kolom == "tgl_kerja" %} aria-invalid="true" aria-describedby="tgl-err" autofocus{% endif %}>
             {% if err_kolom == "tgl_kerja" %}<p class="err" id="tgl-err">{{ err_pesan }}</p>{% endif %}</div>
           <div class="field"><label for="ket">Keterangan</label>
-            <textarea id="ket" name="keterangan" required minlength="5" maxlength="2000" rows="4" placeholder="Contoh: Ganti toner, printer sudah normal"{% if err_kolom == "keterangan" %} aria-invalid="true" aria-describedby="ket-err" autofocus{% endif %}>{{ d.keterangan }}</textarea>
-            {% if err_kolom == "keterangan" %}<p class="err" id="ket-err">{{ err_pesan }}</p>{% endif %}</div>
+            <textarea id="ket" name="keterangan" required minlength="5" maxlength="2000" rows="4" placeholder="Contoh: Ganti toner, printer sudah normal" aria-describedby="ket-hint{% if err_kolom == "keterangan" %} ket-err{% endif %}"{% if err_kolom == "keterangan" %} aria-invalid="true" autofocus{% endif %}>{{ d.keterangan }}</textarea>
+            {% if err_kolom == "keterangan" %}<p class="err" id="ket-err">{{ err_pesan }}</p>{% endif %}
+            <p class="hint" id="ket-hint">Jangan tulis password atau IP address. Akun Viewer bisa membaca keterangan ini.</p></div>
         </div>
       </section>
       <div class="savebar">

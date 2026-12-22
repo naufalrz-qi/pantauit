@@ -17,8 +17,8 @@
           <span class="row-name"><a class="row-link" href="/pengguna/{{ b.id }}">{{ b.nama }}</a></span>
           <span class="row-meta">
             <span>{{ b.username }}</span>
-            <span>{% if b.peran == "superadmin" %}Superadmin{% else %}IT{% endif %}</span>
-            <span>{% if b.peran == "it" %}{% if let Some(k) = b.klien %}{{ k }}{% else %}Semua klien{% endif %}{% else %}Semua klien{% endif %}</span>
+            <span>{{ b.peran() }}</span>
+            <span>{% if let Some(k) = b.akses %}{{ k }}{% else %}Semua klien{% endif %}</span>
           </span>
           <span class="row-end">{% if b.aktif %}Aktif{% else %}<span class="badge" data-status="nonaktif">Nonaktif</span>{% endif %}</span>
         </li>

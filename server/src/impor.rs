@@ -166,22 +166,20 @@ pub async fn periksa(db: &SqlitePool, sesi: &Sesi, isi: &[u8]) -> Result<Hasil, 
         return Err(Gagal::Isian("umum", "Belum ada baris data di bawah baris judul."));
     }
 
-    // EC-23: klien/cabang nonaktif atau di luar akses IT dianggap tidak ada
+    // EC-23: klien/cabang nonaktif atau di luar akses pelaku dianggap tidak ada
     let rows: Vec<(i64, String, i64, String)> = sqlx::query_as(
         "SELECT k.id, k.nama, c.id, c.nama FROM cabang c JOIN klien k ON k.id = c.klien_id
-         WHERE c.aktif = 1 AND k.aktif = 1 AND (?1 IS NULL OR k.id IN (SELECT value FROM json_each(?1)))",
+         WHERE c.aktif = 1 AND k.aktif = 1 AND (?1 IS NULL OR c.id IN (SELECT value FROM json_each(?1)))",
     )
-    .bind(sesi.filter_klien())
+    .bind(sesi.filter_cabang())
     .fetch_all(db)
     .await?;
     let klien_ada: HashSet<String> = rows.iter().map(|r| r.1.to_lowercase()).collect();
     let cabang_ada: HashMap<(String, String), (i64, i64)> =
         rows.into_iter().map(|(k, kn, c, cn)| ((kn.to_lowercase(), cn.to_lowercase()), (k, c))).collect();
     let seri_lama: HashMap<(i64, String), String> = sqlx::query_as::<_, (i64, String, String)>(
-        "SELECT klien_id, nomor_seri, nama FROM aset
-         WHERE nomor_seri IS NOT NULL AND (?1 IS NULL OR klien_id IN (SELECT value FROM json_each(?1)))",
+        "SELECT klien_id, nomor_seri, nama FROM aset WHERE nomor_seri IS NOT NULL",
     )
-    .bind(sesi.filter_klien())
     .fetch_all(db)
     .await?
     .into_iter()
@@ -449,17 +447,27 @@ pub async fn template_xlsx(_sesi: Sesi) -> Response {
 // ---------- Ekspor ----------
 
 /// Baris aset → file .xlsx: `kode_aset` lalu kolom template. Semua sel teks kecuali harga (angka, bisa dijumlah).
-pub fn buat_ekspor(baris: &[aset::Baris]) -> Result<Vec<u8>, XlsxError> {
+/// Kolom yang tidak boleh dilihat pelaku tidak dibuat sama sekali (FR-16).
+pub fn buat_ekspor(baris: &[aset::Baris], sesi: &Sesi) -> Result<Vec<u8>, XlsxError> {
+    let kolom: Vec<(usize, &str)> = std::iter::once(KODE_ASET)
+        .chain(KOLOM)
+        .enumerate()
+        .filter(|(_, k)| match *k {
+            "harga_beli" => sesi.lihat_harga,
+            "catatan" => !sesi.viewer(),
+            _ => true,
+        })
+        .collect();
     let mut buku = Workbook::new();
     let teks = Format::new().set_num_format("@");
     let judul = Format::new().set_bold().set_num_format("@");
     let rupiah = Format::new().set_num_format("#,##0");
     let lembar = buku.add_worksheet().set_name("Aset")?;
-    for (i, k) in std::iter::once(KODE_ASET).chain(KOLOM).enumerate() {
-        let c = i as u16;
-        lembar.set_column_format(c, if k == "harga_beli" { &rupiah } else { &teks })?;
+    for (c, (_, k)) in kolom.iter().enumerate() {
+        let c = c as u16;
+        lembar.set_column_format(c, if *k == "harga_beli" { &rupiah } else { &teks })?;
         lembar.set_column_width(c, 16)?;
-        lembar.write_string_with_format(0, c, k, &judul)?;
+        lembar.write_string_with_format(0, c, *k, &judul)?;
     }
     for (i, b) in baris.iter().enumerate() {
         let r = i as u32 + 1;
@@ -481,18 +489,19 @@ pub fn buat_ekspor(baris: &[aset::Baris]) -> Result<Vec<u8>, XlsxError> {
             b.status_label.into(),
             o(&b.catatan),
         ];
-        for (c, isi) in sel.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
-            lembar.write_string_with_format(r, c as u16, isi, &teks)?;
-        }
-        if let Some(h) = b.harga_beli {
-            lembar.write_number_with_format(r, 12, h as f64, &rupiah)?;
+        for (c, (asal, k)) in kolom.iter().enumerate() {
+            if let (Some(h), "harga_beli") = (b.harga_beli, *k) {
+                lembar.write_number_with_format(r, c as u16, h as f64, &rupiah)?;
+            } else if !sel[*asal].is_empty() {
+                lembar.write_string_with_format(r, c as u16, &sel[*asal], &teks)?;
+            }
         }
     }
     lembar.set_freeze_panes(1, 0)?;
     buku.save_to_buffer()
 }
 
-/// Daftar aset sesuai filter halaman Aset (tanpa batas halaman), hanya klien yang boleh diakses (BR-04).
+/// Daftar aset sesuai filter halaman Aset (tanpa batas halaman), hanya cabang yang boleh dilihat (BR-04).
 pub async fn ekspor(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<aset::Filter>) -> Response {
     let (baris, waktu) = match tokio::try_join!(
         aset::cari(&db, &sesi, &f),
@@ -501,7 +510,7 @@ pub async fn ekspor(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<as
         Ok(x) => x,
         Err(e) => return gagal_server(e),
     };
-    kirim_xlsx(&format!("aset-{waktu}.xlsx"), buat_ekspor(&baris))
+    kirim_xlsx(&format!("aset-{waktu}.xlsx"), buat_ekspor(&baris, &sesi))
 }
 
 #[cfg(test)]
@@ -513,6 +522,13 @@ mod tes {
         db: SqlitePool,
         admin: Sesi,
         klien_a: i64,
+    }
+
+    impl Uji {
+        /// semua cabang Klien A
+        async fn cabang_a(&self) -> Vec<i64> {
+            sqlx::query_scalar("SELECT id FROM cabang WHERE klien_id = ?").bind(self.klien_a).fetch_all(&self.db).await.unwrap()
+        }
     }
 
     async fn siapkan() -> Uji {
@@ -529,7 +545,9 @@ mod tes {
             peran: "superadmin".into(),
             csrf: String::new(),
             ip: None,
-            klien_boleh: None,
+            cabang_boleh: None,
+            lihat_jaringan: true,
+            lihat_harga: true,
         };
         let klien = |nama: &str| DataKlien { nama: nama.into(), catatan: String::new(), aktif: true };
         let cabang = |nama: &str| DataCabang { nama: nama.into(), alamat: String::new(), offset: 420, aktif: true };
@@ -649,7 +667,7 @@ mod tes {
     async fn batas_file_dan_akses() {
         let u = siapkan().await;
         // AC-13.5: IT dibatasi ke Klien A
-        let sari = Sesi { peran: "it".into(), klien_boleh: Some(vec![u.klien_a]), ..u.admin.clone() };
+        let sari = Sesi { peran: "it".into(), cabang_boleh: Some(u.cabang_a().await), ..u.admin.clone() };
         let h = periksa(&u.db, &sari, &csv(&["Klien A;Medan;PC-01;PC;;;;;;;;;", "Klien B;Denpasar;PC-02;PC;;;;;;;;;"])).await.unwrap();
         assert_eq!(pesan(&h), ["Baris 3: Klien 'Klien B' tidak ditemukan"]);
         // AC-13.9: bukan UTF-8 (é dalam Latin-1)
@@ -709,11 +727,17 @@ mod tes {
         simpan(&u.db, &u.admin, "a.csv", &h.siap).await.unwrap();
         sqlx::query("UPDATE aset SET alias = 'UPS kasir' WHERE nama = 'UPS-01'").execute(&u.db).await.unwrap();
         // IT dibatasi Klien A + filter status rusak → hanya UPS-01
-        let sari = Sesi { peran: "it".into(), klien_boleh: Some(vec![u.klien_a]), ..u.admin.clone() };
+        let sari = Sesi { peran: "it".into(), cabang_boleh: Some(u.cabang_a().await), ..u.admin.clone() };
         let semua = aset::cari(&u.db, &sari, &aset::Filter::default()).await.unwrap();
         assert_eq!(semua.len(), 2, "aset Klien B tidak ikut");
         let rusak = aset::cari(&u.db, &sari, &aset::Filter { status: Some("rusak".into()), ..Default::default() }).await.unwrap();
-        let file = buat_ekspor(&rusak).unwrap();
+        // FR-16: Viewer tidak mendapat kolom harga dan catatan, bukan sekadar kosong
+        let bos = Sesi { peran: "viewer".into(), lihat_harga: false, ..sari.clone() };
+        let baris = baca_file(&buat_ekspor(&rusak, &bos).unwrap()).unwrap();
+        assert_eq!(baris[0].1.last().unwrap(), "status");
+        assert!(baris.iter().all(|b| !b.1.iter().any(|s| s == "harga_beli" || s == "catatan" || s == "1250000" || s == "Baterai drop")), "{baris:?}");
+        assert_eq!(&baris[1].1[11..], ["2024-01-31", "Rusak"]);
+        let file = buat_ekspor(&rusak, &sari).unwrap();
         let baris = baca_file(&file).unwrap();
         assert_eq!(baris[0].1[0], "kode_aset");
         assert_eq!(&baris[0].1[1..], KOLOM);

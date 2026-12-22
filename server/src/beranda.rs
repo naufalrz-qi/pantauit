@@ -56,6 +56,8 @@ struct Isi {
     dicek: Vec<Dicek>,
     cabang: Vec<Cabang>,
     aktivitas: Vec<aktivitas::Baris>,
+    /// tautan ke halaman cabang dan tombol tambah tidak ditampilkan
+    viewer: bool,
 }
 
 #[derive(Deserialize)]
@@ -119,11 +121,11 @@ async fn muat(db: &SqlitePool, sesi: &Sesi, klien: Option<i64>, nama: String) ->
         "SELECT a.id, a.nama, c.nama, g.drive, g.disk, CASE WHEN g.status_koneksi = 'offline' THEN g.terakhir_melapor END
          FROM agent g JOIN aset a ON a.id = g.aset_id JOIN cabang c ON c.id = a.cabang_id
          WHERE g.aktif = 1 AND g.perlu_dicek = 1
-           AND (?1 IS NULL OR a.klien_id IN (SELECT value FROM json_each(?1)))
+           AND (?1 IS NULL OR a.cabang_id IN (SELECT value FROM json_each(?1)))
            AND (?2 IS NULL OR a.klien_id = ?2)
          ORDER BY a.nama COLLATE NOCASE LIMIT ?3",
     )
-    .bind(sesi.filter_klien())
+    .bind(sesi.filter_cabang())
     .bind(klien)
     .bind(BATAS_BARIS as i64)
     .fetch_all(db)
@@ -147,6 +149,7 @@ async fn muat(db: &SqlitePool, sesi: &Sesi, klien: Option<i64>, nama: String) ->
         dicek,
         cabang,
         aktivitas: aktivitas::cari(db, sesi, &f, 10, 0, true).await?,
+        viewer: sesi.viewer(),
     })
 }
 

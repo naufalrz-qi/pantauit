@@ -34,10 +34,12 @@
           <div class="grid-2">
             <div class="field">
               <label for="peran">Peran</label>
-              <select id="peran" name="peran">
+              <select id="peran" name="peran" aria-describedby="peran-hint">
+                <option value="viewer"{% if d.peran == "viewer" %} selected{% endif %}>Viewer</option>
                 <option value="it"{% if d.peran == "it" %} selected{% endif %}>IT</option>
                 <option value="superadmin"{% if d.peran == "superadmin" %} selected{% endif %}>Superadmin</option>
               </select>
+              <p class="hint" id="peran-hint">Viewer hanya melihat beranda, aset, dan laporan aktivitas. Cocok untuk owner, GM, atau orang cabang.</p>
             </div>
             {% if id.is_some() %}
             <div class="field">
@@ -66,17 +68,43 @@
         </div>
       </section>
 
-      <section class="panel" aria-labelledby="g-klien">
-        <div class="panel-head"><h2 id="g-klien">Akses klien</h2></div>
-        <fieldset class="panel-body fields" aria-describedby="klien-hint">
-          <legend class="sr">Klien yang boleh diakses</legend>
-          <p class="hint" id="klien-hint">Hanya untuk peran IT. Tidak memilih apa pun berarti boleh semua klien.</p>
-          {% for k in klien %}
-          <label class="check"><input type="checkbox" name="klien" value="{{ k.id }}"{% if k.dipilih %} checked{% endif %}>{{ k.nama }}{% if !k.aktif %} <span class="muted">(nonaktif)</span>{% endif %}</label>
-          {% else %}
-          <p class="muted">Belum ada klien.</p>
-          {% endfor %}
-        </fieldset>
+      <section class="panel untuk-viewer" aria-labelledby="g-akses">
+        <div class="panel-head"><h2 id="g-akses">Akses Viewer</h2></div>
+        <div class="panel-body fields">
+          <fieldset{% if err_kolom == "akses" %} aria-describedby="akses-err"{% endif %}>
+            <legend class="label">Bisa melihat data dari</legend>
+            {% if err_kolom == "akses" %}<p class="err" id="akses-err" role="alert">{{ err_pesan }}</p>{% endif %}
+            <label class="check"><input type="radio" name="cakupan" value="semua"{% if d.peran == "viewer" && !d.terbatas %} checked{% endif %}>Semua klien dan cabang</label>
+            <label class="check"><input type="radio" id="terbatas" name="cakupan" value="terbatas"{% if d.peran != "viewer" || d.terbatas %} checked{% endif %}>Klien atau cabang tertentu</label>
+            <div class="akses-pilih">
+              <p class="hint">Centang klien untuk semua cabangnya, termasuk cabang baru nanti. Atau centang cabangnya saja.</p>
+              {% for k in klien %}
+              <div class="akses-klien">
+                <label class="check"><input type="checkbox" name="klien" value="{{ k.0.id }}"{% if k.0.dipilih %} checked{% endif %}><strong>{{ k.0.nama }}</strong>{% if !k.0.aktif %} <span class="muted">(nonaktif)</span>{% endif %}</label>
+                <div class="akses-cabang">
+                  {% for c in k.1 %}<label class="check"><input type="checkbox" name="cabang" value="{{ c.id }}"{% if c.dipilih %} checked{% endif %}>{{ c.nama }}{% if !c.aktif %} <span class="muted">(nonaktif)</span>{% endif %}</label>{% endfor %}
+                </div>
+              </div>
+              {% else %}
+              <p class="muted">Belum ada klien.</p>
+              {% endfor %}
+            </div>
+          </fieldset>
+          <fieldset aria-describedby="lihat-hint">
+            <legend class="label">Boleh melihat data sensitif</legend>
+            <label class="check"><input type="checkbox" name="lihat_jaringan" value="1"{% if d.peran == "viewer" && d.lihat_jaringan %} checked{% endif %}>IP address, MAC, dan hostname</label>
+            <label class="check"><input type="checkbox" name="lihat_harga" value="1"{% if d.peran == "viewer" && d.lihat_harga %} checked{% endif %}>Harga beli aset</label>
+            <p class="hint" id="lihat-hint">Yang tidak dicentang juga tidak ikut di Excel. Catatan aset dan kode pendaftaran agent selalu disembunyikan dari Viewer.</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section class="panel untuk-it" aria-labelledby="g-it">
+        <div class="panel-head"><h2 id="g-it">Data sensitif</h2></div>
+        <div class="panel-body">
+          <label class="check"><input type="checkbox" name="tutup_jaringan" value="1"{% if d.peran == "it" && !d.lihat_jaringan %} checked{% endif %}>Sembunyikan IP address, MAC, dan hostname</label>
+          <p class="hint">IT bisa melihat semua klien dan cabang.</p>
+        </div>
       </section>
 
       <div class="savebar">

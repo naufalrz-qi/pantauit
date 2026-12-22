@@ -97,6 +97,7 @@ struct Baris {
 fn nilai(v: &Value) -> String {
     let s = match v {
         Value::Null => "kosong".into(),
+        Value::Array(a) if a.is_empty() => "kosong".into(),
         Value::Bool(b) => if *b { "ya" } else { "tidak" }.into(),
         Value::String(s) => s.replace('\n', " "),
         Value::Array(a) => a.iter().map(nilai).collect::<Vec<_>>().join(", "),
@@ -245,6 +246,7 @@ mod tes {
         assert_eq!(ringkas(r#"{"status":["aktif","rusak"],"harga_beli":[null,12500000]}"#).unwrap(), "harga beli: kosong → 12500000; status: aktif → rusak");
         assert_eq!(ringkas(r#"{"file":"aset.csv","jumlah":5}"#).unwrap(), "file: aset.csv; jumlah: 5");
         assert_eq!(ringkas(r#"{"klien":[[1],[1,2]]}"#).unwrap(), "klien: 1 → 1, 2");
+        assert_eq!(ringkas(r#"{"cabang":[[],[3]]}"#).unwrap(), "cabang: kosong → 3");
         assert_eq!(ringkas(r#"{"aktif":[true,false]}"#).unwrap(), "aktif: ya → tidak");
         assert_eq!(ringkas("{}"), None);
         assert!(ringkas(&json!({ "keterangan": "é".repeat(500) }).to_string()).unwrap().chars().count() < 100);

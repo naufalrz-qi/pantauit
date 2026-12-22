@@ -6,8 +6,8 @@ use argon2::{Argon2, PasswordHasher, PasswordVerifier};
 use askama::Template;
 use axum::{
     Form,
-    extract::{FromRequestParts, Query, State},
-    http::{HeaderMap, StatusCode, request::Parts},
+    extract::{FromRequestParts, MatchedPath, Query, State},
+    http::{HeaderMap, Method, StatusCode, request::Parts},
     response::{IntoResponse, Redirect, Response},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
@@ -29,21 +29,50 @@ pub struct Sesi {
     pub pengguna_id: i64,
     pub username: String,
     pub nama: String,
+    /// "superadmin", "it", atau "viewer"
     pub peran: String,
     pub csrf: String,
     pub ip: Option<String>,
-    /// BR-04: klien yang boleh diakses. None = semua klien (Superadmin, atau IT tanpa pembatasan).
-    pub klien_boleh: Option<Vec<i64>>,
+    /// BR-04: cabang yang boleh dilihat. None = semua (Superadmin, IT, dan Viewer dengan akses semua klien).
+    pub cabang_boleh: Option<Vec<i64>>,
+    /// IP address, MAC, dan hostname
+    pub lihat_jaringan: bool,
+    pub lihat_harga: bool,
+}
+
+/// FR-16: hanya alamat ini yang bisa dibuka Viewer. Sisanya 403, termasuk halaman yang ditambahkan nanti.
+fn rute_viewer(metode: &Method, rute: &str) -> bool {
+    const LIHAT: [&str; 10] = [
+        "/",
+        "/beranda/fragmen",
+        "/lainnya",
+        "/akun",
+        "/aset",
+        "/aset/ekspor.xlsx",
+        "/aset/{id}",
+        "/aktivitas",
+        "/aktivitas/ekspor.xlsx",
+        "/aktivitas/{id}",
+    ];
+    if metode == Method::POST { rute == "/akun" || rute == "/keluar" } else { LIHAT.contains(&rute) }
 }
 
 impl Sesi {
-    pub fn boleh_klien(&self, klien_id: i64) -> bool {
-        self.klien_boleh.as_ref().is_none_or(|k| k.contains(&klien_id))
+    pub fn boleh_cabang(&self, cabang_id: i64) -> bool {
+        self.cabang_boleh.as_ref().is_none_or(|c| c.contains(&cabang_id))
     }
 
-    /// Untuk filter SQL `(?1 IS NULL OR klien_id IN (SELECT value FROM json_each(?1)))`.
-    pub fn filter_klien(&self) -> Option<String> {
-        self.klien_boleh.as_ref().map(|k| serde_json::to_string(k).expect("daftar angka selalu bisa jadi JSON"))
+    /// Untuk filter SQL `(?1 IS NULL OR cabang_id IN (SELECT value FROM json_each(?1)))`.
+    pub fn filter_cabang(&self) -> Option<String> {
+        self.cabang_boleh.as_ref().map(|c| serde_json::to_string(c).expect("daftar angka selalu bisa jadi JSON"))
+    }
+
+    pub fn viewer(&self) -> bool {
+        self.peran == "viewer"
+    }
+
+    pub fn label_peran(&self) -> &'static str {
+        label_peran(&self.peran)
     }
 
     /// Halaman khusus Superadmin (bagian 9 PRD). IT mendapat 403 (AC-02.3).
@@ -65,6 +94,14 @@ impl Sesi {
     }
 }
 
+pub fn label_peran(peran: &str) -> &'static str {
+    match peran {
+        "superadmin" => "Superadmin",
+        "viewer" => "Viewer",
+        _ => "IT",
+    }
+}
+
 impl FromRequestParts<SqlitePool> for Sesi {
     type Rejection = Response;
 
@@ -74,6 +111,10 @@ impl FromRequestParts<SqlitePool> for Sesi {
         let token = jar.get(COOKIE).ok_or_else(ke_login)?.value();
         let mut sesi = cek_sesi(db, token).await.map_err(gagal_server)?.ok_or_else(ke_login)?;
         sesi.ip = ip(&parts.headers);
+        let rute = parts.extensions.get::<MatchedPath>().map_or("", |m| m.as_str());
+        if sesi.viewer() && !rute_viewer(&parts.method, rute) {
+            return Err(galat(StatusCode::FORBIDDEN, "Tidak punya akses", "Akun Viewer hanya bisa melihat beranda, aset, dan aktivitas."));
+        }
         Ok(sesi)
     }
 }
@@ -112,18 +153,22 @@ fn sama(a: &str, b: &str) -> bool {
 /// Sesi yang tidak sah langsung dihapus; yang sah diperbarui waktu aktifnya.
 pub async fn cek_sesi(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Sesi>> {
     let id_hash = hash_token(token);
-    let baris: Option<(i64, String, String, String, String, bool, Option<String>)> = sqlx::query_as(
-        "SELECT p.id, p.username, p.nama, p.peran, s.csrf_token,
+    type Row = (i64, String, String, String, String, bool, Option<String>, bool, bool);
+    let baris: Option<Row> = sqlx::query_as(
+        "SELECT p.id, p.username, p.nama, iif(p.viewer IS NULL, p.peran, 'viewer'), s.csrf_token,
                 p.aktif = 1 AND s.terakhir_aktif_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-8 hours'),
-                (SELECT json_group_array(pk.klien_id) FROM pengguna_klien pk
-                 WHERE pk.pengguna_id = p.id AND p.peran = 'it' HAVING count(*) > 0)
+                CASE WHEN p.viewer = 'terbatas' THEN
+                  (SELECT json_group_array(c.id) FROM cabang c
+                   WHERE c.klien_id IN (SELECT klien_id FROM pengguna_klien WHERE pengguna_id = p.id)
+                      OR c.id IN (SELECT cabang_id FROM pengguna_cabang WHERE pengguna_id = p.id)) END,
+                p.lihat_jaringan = 1, p.lihat_harga = 1
          FROM sesi s JOIN pengguna p ON p.id = s.pengguna_id
          WHERE s.id_hash = ?",
     )
     .bind(&id_hash)
     .fetch_optional(db)
     .await?;
-    let Some((pengguna_id, username, nama, peran, csrf, sah, klien)) = baris else { return Ok(None) };
+    let Some((pengguna_id, username, nama, peran, csrf, sah, cabang, lihat_jaringan, lihat_harga)) = baris else { return Ok(None) };
     if !sah {
         sqlx::query("DELETE FROM sesi WHERE id_hash = ?").bind(&id_hash).execute(db).await?;
         return Ok(None);
@@ -132,8 +177,9 @@ pub async fn cek_sesi(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Sesi>
         .bind(&id_hash)
         .execute(db)
         .await?;
-    let klien_boleh = klien.and_then(|k| serde_json::from_str(&k).ok());
-    Ok(Some(Sesi { id_hash, pengguna_id, username, nama, peran, csrf, ip: None, klien_boleh }))
+    // gagal dibaca = tidak ada cabang yang boleh, bukan semua
+    let cabang_boleh = cabang.map(|c| serde_json::from_str(&c).unwrap_or_default());
+    Ok(Some(Sesi { id_hash, pengguna_id, username, nama, peran, csrf, ip: None, cabang_boleh, lihat_jaringan, lihat_harga }))
 }
 
 #[derive(Debug, PartialEq)]

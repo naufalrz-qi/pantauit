@@ -4,9 +4,9 @@
   <header class="pagehead"><h1>Lainnya</h1></header>
   <div class="content">
     <section class="panel" aria-label="Menu lainnya">
-      <p class="panel-body small muted">Masuk sebagai {{ sesi.nama }}, {% if sesi.peran == "superadmin" %}Superadmin{% else %}IT{% endif %}</p>
+      <p class="panel-body small muted">Masuk sebagai {{ sesi.nama }}, {{ sesi.label_peran() }}</p>
       <ul class="rows menu">
-        <li class="row"><span class="row-name"><a class="row-link" href="/klien"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#building"/></svg>Klien dan cabang</a></span></li>
+        {% if !sesi.viewer() %}<li class="row"><span class="row-name"><a class="row-link" href="/klien"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#building"/></svg>Klien dan cabang</a></span></li>{% endif %}
         {% if sesi.peran == "superadmin" %}
         <li class="row"><span class="row-name"><a class="row-link" href="/pengguna"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#users"/></svg>Pengguna</a></span></li>
         <li class="row"><span class="row-name"><a class="row-link" href="/audit"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#file"/></svg>Log audit</a></span></li>

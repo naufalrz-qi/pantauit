@@ -90,10 +90,10 @@ pub async fn daftar(State(db): State<SqlitePool>, sesi: Sesi, Query(q): Query<Qu
     let hasil: sqlx::Result<Vec<RowDaftar>> = sqlx::query_as(
         "SELECT k.id, k.nama, k.aktif = 1, c.id, c.nama, c.utc_offset_menit, c.aktif = 1
          FROM klien k LEFT JOIN cabang c ON c.klien_id = k.id
-         WHERE ?1 IS NULL OR k.id IN (SELECT value FROM json_each(?1))
+         WHERE ?1 IS NULL OR c.id IN (SELECT value FROM json_each(?1))
          ORDER BY k.aktif DESC, k.nama, c.aktif DESC, c.nama",
     )
-    .bind(sesi.filter_klien())
+    .bind(sesi.filter_cabang())
     .fetch_all(&db)
     .await;
     let rows = match hasil {
@@ -549,25 +549,25 @@ async fn isi_cabang(db: &SqlitePool, sesi: &Sesi, id: i64) -> sqlx::Result<(Hitu
     Ok((h, baris, aktivitas::cari(db, sesi, &f, 10, 0, false).await?))
 }
 
-type RowCabang = (i64, String, bool, String, Option<String>, i64, String, bool, i64);
+type RowCabang = (String, bool, String, Option<String>, i64, String, bool, i64);
 
 pub async fn detail_cabang(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Query(q): Query<QueryTersimpan>) -> Response {
     let Ok(id) = id_url(&id) else { return tak_ada() };
     let hasil: sqlx::Result<Option<RowCabang>> = sqlx::query_as(
-        "SELECT k.id, k.nama, k.aktif = 1, c.nama, c.alamat, c.utc_offset_menit, c.kode_pendaftaran, c.aktif = 1,
+        "SELECT k.nama, k.aktif = 1, c.nama, c.alamat, c.utc_offset_menit, c.kode_pendaftaran, c.aktif = 1,
                 (SELECT count(*) FROM aset a WHERE a.cabang_id = c.id)
          FROM cabang c JOIN klien k ON k.id = c.klien_id WHERE c.id = ?",
     )
     .bind(id)
     .fetch_optional(&db)
     .await;
-    let (klien_id, klien_nama, klien_aktif, nama, alamat, offset, kode, aktif, aset) = match hasil {
+    let (klien_nama, klien_aktif, nama, alamat, offset, kode, aktif, aset) = match hasil {
         Ok(Some(r)) => r,
         Ok(None) => return tak_ada(),
         Err(e) => return gagal_server(e),
     };
-    if !sesi.boleh_klien(klien_id) {
-        return tak_ada(); // EC-13: klien lain = 404, bukan 403
+    if !sesi.boleh_cabang(id) {
+        return tak_ada(); // EC-13: cabang lain = 404, bukan 403
     }
     let (h, bermasalah, aktivitas) = match isi_cabang(&db, &sesi, id).await {
         Ok(x) => x,
@@ -613,7 +613,9 @@ mod tes {
             peran: "superadmin".into(),
             csrf: String::new(),
             ip: None,
-            klien_boleh: None,
+            cabang_boleh: None,
+            lihat_jaringan: true,
+            lihat_harga: true,
         };
         (db, admin)
     }
@@ -682,32 +684,43 @@ mod tes {
     }
 
     #[tokio::test]
-    async fn it_dibatasi_klien() {
+    async fn viewer_dibatasi_klien_dan_cabang() {
         let (db, admin) = siapkan().await;
         let a = simpan_klien(&db, &admin, None, &klien("Klien A")).await.unwrap();
         let b = simpan_klien(&db, &admin, None, &klien("Klien B")).await.unwrap();
-        let sari = crate::pengguna::Data {
-            username: "sari".into(),
-            nama: "Sari".into(),
-            peran: "it".into(),
+        let medan = simpan_cabang(&db, &admin, a, None, &cabang("Medan")).await.unwrap();
+        let denpasar = simpan_cabang(&db, &admin, b, None, &cabang("Denpasar")).await.unwrap();
+        let ubud = simpan_cabang(&db, &admin, b, None, &cabang("Ubud")).await.unwrap();
+        let mut bos = crate::pengguna::Data {
+            username: "bos".into(),
+            nama: "Bos".into(),
+            peran: "viewer".into(),
             aktif: true,
-            password: "password-sari-1".into(),
+            password: "password-bos-1".into(),
+            terbatas: true,
             klien: vec![a],
+            cabang: vec![denpasar],
+            ..Default::default()
         };
-        crate::pengguna::simpan(&db, &admin, None, &sari).await.unwrap();
-        let crate::auth::HasilLogin::Masuk { token } = crate::auth::coba_login(&db, "sari", "password-sari-1", None).await.unwrap() else {
+        let id = crate::pengguna::simpan(&db, &admin, None, &bos).await.unwrap();
+        let crate::auth::HasilLogin::Masuk { token } = crate::auth::coba_login(&db, "bos", "password-bos-1", None).await.unwrap() else {
             panic!()
         };
+        // AC-16.2: cabang baru di klien yang dipilih langsung ikut; cabang lain di klien B tidak
+        let binjai = simpan_cabang(&db, &admin, a, None, &cabang("Binjai")).await.unwrap();
         let sesi = crate::auth::cek_sesi(&db, &token).await.unwrap().unwrap();
-        assert_eq!(sesi.klien_boleh, Some(vec![a]));
-        assert!(sesi.boleh_klien(a) && !sesi.boleh_klien(b));
-        let terlihat: Vec<i64> = sqlx::query_scalar("SELECT id FROM klien WHERE ?1 IS NULL OR id IN (SELECT value FROM json_each(?1))")
-            .bind(sesi.filter_klien())
-            .fetch_all(&db)
-            .await
-            .unwrap();
-        assert_eq!(terlihat, vec![a]);
-        // AC-02.2: IT tanpa pembatasan dan Superadmin melihat semua
-        assert_eq!(admin.filter_klien(), None);
+        assert!(sesi.viewer() && !sesi.lihat_jaringan && !sesi.lihat_harga);
+        assert_eq!([medan, binjai, denpasar, ubud].map(|c| sesi.boleh_cabang(c)), [true, true, true, false]);
+        // AC-16.1: diubah jadi semua klien (owner) → berlaku tanpa login ulang
+        (bos.terbatas, bos.password) = (false, String::new());
+        crate::pengguna::simpan(&db, &admin, Some(id), &bos).await.unwrap();
+        let sesi = crate::auth::cek_sesi(&db, &token).await.unwrap().unwrap();
+        assert!(sesi.viewer() && sesi.filter_cabang().is_none());
+        // AC-02.2: IT dan Superadmin melihat semua, sisa pembatasan IT dari versi lama diabaikan
+        bos.peran = "it".into();
+        crate::pengguna::simpan(&db, &admin, Some(id), &bos).await.unwrap();
+        sqlx::query("INSERT INTO pengguna_klien (pengguna_id, klien_id) VALUES (?, ?)").bind(id).bind(a).execute(&db).await.unwrap();
+        assert!(crate::auth::cek_sesi(&db, &token).await.unwrap().unwrap().filter_cabang().is_none());
+        assert_eq!(admin.filter_cabang(), None);
     }
 }

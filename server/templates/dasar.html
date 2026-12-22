@@ -16,7 +16,7 @@
     <li><a href="/"{% if menu == "beranda" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#home"/></svg>Beranda</a></li>
     <li><a href="/aset"{% if menu == "aset" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#monitor"/></svg>Aset</a></li>
     <li><a href="/aktivitas"{% if menu == "aktivitas" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#wrench"/></svg>Aktivitas</a></li>
-    <li class="nav-extra"><a href="/klien"{% if menu == "klien" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#building"/></svg>Klien</a></li>
+    {% if !sesi.viewer() %}<li class="nav-extra"><a href="/klien"{% if menu == "klien" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#building"/></svg>Klien</a></li>{% endif %}
     {% if sesi.peran == "superadmin" %}
     <li class="nav-extra"><a href="/pengguna"{% if menu == "pengguna" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#users"/></svg>Pengguna</a></li>
     <li class="nav-extra"><a href="/audit"{% if menu == "audit" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#file"/></svg>Log audit</a></li>
