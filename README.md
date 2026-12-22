@@ -84,11 +84,12 @@ Folder `android/`: satu layar WebView yang membuka web PantauIT, jadi tampilan d
 Bangun di komputer yang ada Android Studio-nya (SDK Platform 36, Build-Tools 36.0.0). Hasilnya `target\apk\PantauIT-<versi>.apk`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\android\bangun.ps1 -Alamat https://it.domainmu.com
+powershell -ExecutionPolicy Bypass -File .\android\bangun.ps1
 ```
 
-- Kirim APK ke HP, buka filenya, lalu izinkan pemasangan dari sumber itu. Alamat server ada di dalam APK, jadi jangan unggah ke tempat umum.
-- APK baru hanya perlu dibuat jika isi folder `android/` atau alamat server berubah. Naikkan `versionCode` dan `versionName` di `AndroidManifest.xml` dulu.
+- Unduh APK dari halaman rilis di HP, buka filenya, lalu izinkan pemasangan dari sumber itu. Saat pertama dibuka, isi alamat server (misalnya `it.domainmu.com`). Alamat tidak ada di dalam APK, jadi berikan langsung ke orang yang berhak.
+- Ganti alamat: hapus data aplikasi PantauIT di setelan HP, lalu buka lagi. Tombol "Ganti alamat" juga muncul saat server tidak bisa dihubungi.
+- APK baru hanya perlu dibuat jika isi folder `android/` berubah. Naikkan `versionCode` dan `versionName` di `AndroidManifest.xml` dulu.
 - Tanda tangannya memakai `%USERPROFILE%\.android\debug.keystore`. Simpan salinannya: tanpa file yang sama, APK baru tidak bisa menimpa yang lama.
 
 ## Agent di PC yang dipantau

@@ -1,6 +1,5 @@
 # Bangun APK PantauIT langsung dengan alat Android SDK, tanpa Gradle. Hasil: target\apk\PantauIT-<versi>.apk
-# Alamat server masuk ke dalam APK, jadi jangan unggah APK-nya ke tempat umum.
-param([Parameter(Mandatory)][ValidatePattern('^https?://[^/]+$')][string]$Alamat)
+# Alamat server tidak ada di dalam APK: diisi pengguna saat pertama dibuka. Jadi APK-nya aman dibagikan ke umum.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
@@ -15,10 +14,10 @@ if (Test-Path $kerja) { Remove-Item $kerja -Recurse -Force }
 New-Item -ItemType Directory "$kerja\kelas" | Out-Null
 function Assert-Ok($langkah) { if ($LASTEXITCODE) { throw "$langkah gagal" } }
 
-"package id.pantauit.app; final class Alamat { static final String URL = `"$Alamat`"; }" | Set-Content "$kerja\Alamat.java" -Encoding ascii
 & "$alat\aapt2.exe" compile --dir res -o "$kerja\res.zip"; Assert-Ok 'aapt2 compile'
 & "$alat\aapt2.exe" link -I $jar --manifest AndroidManifest.xml -o "$kerja\mentah.apk" "$kerja\res.zip"; Assert-Ok 'aapt2 link'
-javac --release 17 -encoding UTF-8 -Xlint:-options -nowarn -classpath $jar -d "$kerja\kelas" MainActivity.java "$kerja\Alamat.java"; Assert-Ok 'javac'
+javac --release 17 -encoding UTF-8 -Xlint:-options -nowarn -classpath $jar -d "$kerja\kelas" MainActivity.java; Assert-Ok 'javac'
+java -cp "$kerja\kelas;$jar" TesAlamat.java; Assert-Ok 'tes alamat'
 & "$alat\d8.bat" --release --lib $jar --min-api 29 --output $kerja (Get-ChildItem "$kerja\kelas" -Recurse -Filter *.class).FullName; Assert-Ok 'd8'
 jar uf "$kerja\mentah.apk" -C $kerja classes.dex; Assert-Ok 'jar'
 & "$alat\zipalign.exe" -f 4 "$kerja\mentah.apk" "$kerja\rata.apk"; Assert-Ok 'zipalign'
