@@ -69,6 +69,20 @@ Backup otomatis jalan setiap hari jam 02:00 WIB, 14 terbaru disimpan. Arahkan `B
 - **Server tidak menyala:** lihat log terbaru. Jika log kosong, jalankan `.\pantauit-server.exe` di folder itu sebagai Administrator untuk melihat errornya. Berhenti dengan Ctrl+C.
 - **Hapus:** `Stop-Service PantauIT; sc.exe delete PantauIT`, lalu hapus foldernya. Database ikut terhapus, jadi simpan backup dulu.
 
+## Aplikasi Android
+
+Folder `android/`: satu layar WebView yang membuka web PantauIT, jadi tampilan dan fiturnya selalu sama dengan web dan ikut berubah saat server diperbarui. Untuk Android 10 ke atas.
+
+Bangun di komputer yang ada Android Studio-nya (SDK Platform 36, Build-Tools 36.0.0). Hasilnya `target\apk\PantauIT-<versi>.apk`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\android\bangun.ps1 -Alamat https://it.domainmu.com
+```
+
+- Kirim APK ke HP, buka filenya, lalu izinkan pemasangan dari sumber itu. Alamat server ada di dalam APK, jadi jangan unggah ke tempat umum.
+- APK baru hanya perlu dibuat jika isi folder `android/` atau alamat server berubah. Naikkan `versionCode` dan `versionName` di `AndroidManifest.xml` dulu.
+- Tanda tangannya memakai `%USERPROFILE%\.android\debug.keystore`. Simpan salinannya: tanpa file yang sama, APK baru tidak bisa menimpa yang lama.
+
 ## Agent di PC yang dipantau
 
 Build di komputer developer: `cargo build --release -p pantauit-agent`. Hasilnya satu file, `target\release\pantauit-agent.exe`, untuk Windows 10/11 dan Windows Server 2016+ 64-bit. `paket.ps1` menaruhnya di folder `static` paket, jadi server menyajikannya di `/static/pantauit-agent.exe` tanpa login. Saat `cargo run`, salin exe itu ke `server\static\` jika ingin mencoba unduhannya.
