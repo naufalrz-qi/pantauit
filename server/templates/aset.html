@@ -79,11 +79,11 @@
         <button class="btn">Ubah status</button>
       </form>
       {% endif %}
-      <ul class="rows rows-cols rows-aset{% if sesi.viewer() %} tanpa-pilih{% endif %}">
+      <ul class="rows rows-cols rows-aset{% if sesi.viewer() %} tanpa-pilih{% endif %}" id="daftar" data-refresh="60">
         <li class="row row-head" aria-hidden="true"><span></span><span></span><span class="row-name">Nama</span><span class="row-meta"><span>Jenis</span><span>Cabang</span><span>Klien</span><span class="hide-sm">Pemakai</span></span><span class="row-end">Terakhir melapor</span></li>
         {% for k in kelompok %}
         {% if k.unit.len() > 1 %}
-        <li class="grup"><details>
+        <li class="grup"><details id="g{{ k.unit[0].id }}">
           <summary class="row" data-status="{{ k.pantau }}">
             <svg class="ico pilih buka" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#next"/></svg>
             <span class="led" data-status="{{ k.pantau }}"><span class="sr">{{ k.pantau_label }}</span></span>

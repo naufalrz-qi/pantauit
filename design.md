@@ -354,8 +354,9 @@ Semua ada di satu file `static/js/app.js` (maksimal ±220 baris, tanpa framework
 | Atribut | Perilaku |
 |---|---|
 | `data-refresh="60"` + `data-src="/beranda/fragmen"` | Mengambil potongan HTML beranda setiap 60 detik lalu menggantinya. Berhenti saat tab tidak dilihat dan langsung memperbarui saat tab dibuka lagi. Jika gagal: "Gagal memperbarui. Mencoba lagi dalam 60 detik." |
+| `data-refresh="60"` tanpa `data-src` | Di daftar aset, detail aset, dan halaman cabang: mengambil halaman yang sama lalu mengganti isi elemen ber-`id` sama. Dilewati selama ada yang dicentang, teks diblok, dialog terbuka, atau fokus keyboard di dalamnya. |
 | `data-id` + `data-status` di setiap baris | Setelah diperbarui, baris yang statusnya berubah diberi tanda sesaat (5.3) dan lampu merahnya berkedip (5.2). |
-| `data-time="2026-12-18T03:15:00Z"` | Ditampilkan sebagai waktu relatif ("12 menit lalu"), diperbarui setiap 30 detik. Waktu lengkap muncul di `title`. |
+| `data-time="2026-12-18T03:15:00Z"` | Ditampilkan sebagai waktu relatif ("12 menit lalu"), diperbarui setiap 30 detik. Dihitung dari jam server (`data-kini` di `<html>`), bukan jam perangkat. Waktu lengkap muncul di `title`. |
 | `data-copy="#id"` | Menyalin teks ke clipboard; teks tombol jadi "Tersalin" selama 2 detik. |
 | `data-confirm="#dialog-id"` | Membuka dialog konfirmasi sebelum form dikirim. |
 | `data-once` di form | Tombol kirim berubah jadi "Menyimpan…" dan tidak bisa ditekan lagi. |

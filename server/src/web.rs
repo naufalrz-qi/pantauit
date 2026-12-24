@@ -150,6 +150,11 @@ pub fn query(pasangan: &[(&str, &Option<String>)]) -> String {
     pasangan.iter().filter_map(|(k, v)| isi(v).map(|v| format!("{k}={}&", enc(v)))).collect()
 }
 
+/// Jam server (ms), supaya "2 menit lalu" di app.js benar walau jam perangkat pembukanya salah.
+pub fn kini() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
+}
+
 /// Angka dari URL seperti `/pengguna/12`; selain angka dianggap tidak ditemukan.
 pub fn id_url(s: &str) -> Result<i64, Response> {
     s.parse().map_err(|_| tak_ada())
@@ -296,6 +301,8 @@ mod tes {
         // AC-16.2: orang cabang hanya melihat cabangnya, dan data sensitif tidak ada di HTML
         let (status, html) = minta(alamat, "t-cabang", "GET", &format!("/aset/{medan}")).await;
         assert!(status == 200 && html.contains("PC-MEDAN"));
+        // app.js mencari elemen ber-id sama saat memperbarui isi, dan jam server di <html>
+        assert!(html.contains("id=\"detail\" data-refresh") && html.contains("<html lang=\"id\" data-kini=\"1"));
         for r in rahasia.iter().chain(&["7.654.321", "sandi-wifi-rahasia", "987654321", "/ubah", "/aktivitas/baru", "/cabang/"]) {
             assert!(!html.contains(r), "{r} bocor");
         }

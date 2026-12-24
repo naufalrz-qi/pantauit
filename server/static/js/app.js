@@ -16,8 +16,12 @@ const wib = ms => new Date(ms + WIB);
 const jam = d => `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 const tanggal = d => `${d.getUTCDate()} ${BULAN[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 
+// Jam server, bukan jam perangkat: PC yang zona waktunya WIB tapi jamnya dimajukan ke WITA membuat semua laporan tampak telat 1 jam
+const selisih = (+document.documentElement.dataset.kini || Date.now()) - Date.now();
+const kini = () => Date.now() + selisih;
+
 function relatif(ms) {
-  const now = Date.now(), s = Math.floor((now - ms) / 1000);
+  const now = kini(), s = Math.floor((now - ms) / 1000);
   if (s < 5) return 'baru saja';
   if (s < 60) return `${s} detik lalu`;
   if (s < 3600) return `${Math.floor(s / 60)} menit lalu`;
@@ -37,7 +41,7 @@ function waktu(root = document) {
 waktu();
 setInterval(() => waktu(), 30000);
 
-/* ---- data-refresh="60" data-src="/beranda/fragmen": ganti isi tiap N detik ---- */
+/* ---- data-refresh="60": ganti isi tiap N detik, dari data-src atau dari halaman ini sendiri (elemen ber-id sama) ---- */
 for (const box of $$('[data-refresh]')) {
   const live = document.querySelector('[data-refresh-live]');
   const gagal = document.querySelector('[data-refresh-error]');
@@ -46,20 +50,30 @@ for (const box of $$('[data-refresh]')) {
     clearTimeout(timer);
     if (!document.hidden) timer = setTimeout(muat, box.dataset.refresh * 1000);
   };
+  // jangan mengganti isi yang sedang dipakai: ada yang dicentang, teks diblok, dialog terbuka, atau fokus keyboard
+  const dipakai = () => document.querySelector('dialog[open]') || box.querySelector(':checked, :focus-visible') || !getSelection().isCollapsed;
   async function muat() {
     try {
-      const res = await fetch(box.dataset.src, { cache: 'no-store' });
+      const res = await fetch(box.dataset.src || location.href, { cache: 'no-store' });
       if (res.redirected || res.status === 401) return location.reload(); // sesi habis -> login
       if (!res.ok) throw new Error(res.status);
+      let isi = await res.text();
+      if (!box.dataset.src) {
+        isi = new DOMParser().parseFromString(isi, 'text/html').getElementById(box.id)?.innerHTML;
+        if (isi == null) return location.reload(); // mis. daftarnya jadi kosong
+        if (dipakai()) return jadwalkan();
+      }
+      const buka = [...$$('details[open][id]', box)].map(d => d.id);
       const lama = new Map([...$$('[data-id]', box)].map(r => [r.dataset.id, r.dataset.status]));
-      box.innerHTML = await res.text();
+      box.innerHTML = isi;
+      for (const id of buka) document.getElementById(id)?.setAttribute('open', '');
       for (const r of $$('[data-id]', box)) {
         if (lama.get(r.dataset.id) === r.dataset.status) continue;
         r.classList.add('is-changed'); // CSS: tanda 2 detik, atau statis 10 detik jika reduced motion
         setTimeout(() => r.classList.remove('is-changed'), 10000);
       }
       waktu(box);
-      if (live) live.textContent = `Data diperbarui ${jam(wib(Date.now()))}`;
+      if (live) live.textContent = `Data diperbarui ${jam(wib(kini()))}`;
       if (gagal) gagal.hidden = true;
     } catch {
       if (gagal) gagal.hidden = false;

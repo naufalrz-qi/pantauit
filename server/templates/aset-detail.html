@@ -18,7 +18,7 @@
     <div class="flash" data-status="ok" role="status"><p>{{ p }}</p></div>
     {% endif %}
 
-    <div class="detail">
+    <div class="detail" id="detail" data-refresh="60">
       <section class="panel" id="p-status" aria-label="Status">
         <div class="panel-body status-line">
           <span class="led" data-status="{{ pantau }}">{{ label_pantau() }}{% if let Some(t) = a.terakhir %}, {% if a.lewat_penjaga %}menjawab{% else %}melapor{% endif %} <time data-time="{{ t }}">{{ t }}</time>{% else if a.koneksi.is_none() && !a.lewat_penjaga %}: belum ada agent{% endif %}</span>

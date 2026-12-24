@@ -12,7 +12,7 @@
     {% if let Some(p) = pesan %}
     <div class="flash" data-status="ok" role="status"><p>{{ p }}</p></div>
     {% endif %}
-    <section class="panel" aria-label="Ringkasan cabang">
+    <section class="panel" aria-label="Ringkasan cabang" id="ringkasan" data-refresh="60">
       <div class="panel-body summary">
         <dl class="kv">
           <dt>Klien</dt><dd>{{ c.klien_nama }}{% if !c.klien_aktif %} <span class="badge" data-status="nonaktif">Nonaktif</span>{% endif %}</dd>
@@ -109,7 +109,7 @@
       {% endif %}
     </section>
 
-    <section class="panel" aria-labelledby="h-aset">
+    <section class="panel" aria-labelledby="h-aset" id="bermasalah" data-refresh="60">
       <div class="panel-head"><h2 id="h-aset">Aset bermasalah</h2>{% if c.aset > 0 %}<a class="btn-text" href="/aset?cabang={{ c.id }}">Semua {{ c.aset }} aset</a>{% endif %}</div>
       {% if c.aset == 0 %}
       <p class="panel-body muted">Belum ada aset di cabang ini. <a href="/aset/baru?cabang={{ c.id }}">Tambah aset</a></p>
