@@ -3,14 +3,13 @@
 mod jaringan;
 mod kondisi;
 mod pasang;
-mod remote;
 mod server;
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::sync::mpsc;
-use std::{env, fs, io, thread};
+use std::{env, fs, io};
 
 pub const VERSI: &str = env!("CARGO_PKG_VERSION");
 const CARA_PAKAI: &str = "Pakai (PowerShell sebagai Administrator):
@@ -32,9 +31,7 @@ fn main() -> ExitCode {
         },
         Some("uninstall") => pasang::uninstall(),
         Some("service") => pasang::jalankan_service(),
-        Some("jalankan") => baca_config().map(|cfg| bekerja(cfg, &mpsc::channel().1)),
-        // dijalankan agent sendiri setelah orang di PC ini memberi izin (FR-20)
-        Some("remote") if arg.len() == 3 => remote::jalankan(&arg[1], &arg[2]),
+        Some("jalankan") => baca_config().map(|cfg| server::melapor(&cfg, &mpsc::channel().1)),
         Some("cek") => serde_json::to_string_pretty(&kondisi::Kondisi::baru().laporan()).map(|s| println!("{s}")).map_err(|e| e.to_string()),
         _ => Err(CARA_PAKAI.into()),
     };
@@ -45,13 +42,6 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// Melapor sampai ada sinyal berhenti, sambil menunggu permintaan remote di thread lain yang ikut mati bersama prosesnya.
-pub fn bekerja(cfg: Config, berhenti: &mpsc::Receiver<()>) {
-    let c = cfg.clone();
-    thread::spawn(move || remote::tunggu(&c));
-    server::melapor(&cfg, berhenti);
 }
 
 /// Program bawaan Windows, dengan path lengkap supaya tidak tertukar program lain bernama sama.
@@ -73,7 +63,6 @@ pub fn file_log() -> PathBuf {
     folder_data().join("agent.log")
 }
 
-#[derive(Clone)]
 pub struct Config {
     pub server: String,
     pub token: String,

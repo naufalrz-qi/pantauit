@@ -14,7 +14,7 @@ use windows_service::service_control_handler::{self, ServiceControlHandlerResult
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
-use crate::{Config, baca_config, bekerja, file_config, file_log, folder_data, log, server, system32, tulis_config};
+use crate::{Config, baca_config, file_config, file_log, folder_data, log, server, system32, tulis_config};
 
 const NAMA: &str = "PantauITAgent";
 type Hasil<T = ()> = Result<T, String>;
@@ -222,7 +222,7 @@ fn service_main(_: Vec<OsString>) {
     lapor(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN, ServiceExitCode::Win32(0));
     let kode = match baca_config() {
         Ok(cfg) => {
-            bekerja(cfg, &rx);
+            server::melapor(&cfg, &rx);
             ServiceExitCode::Win32(0)
         }
         Err(e) => {

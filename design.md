@@ -338,7 +338,6 @@ Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal, kanan Kondisi P
 | Beranda | Bagian 6.1 dan 6.2 | – |
 | Aset | Cari + filter (di HP dilipat jadi tombol "Filter (2)" memakai `<details>`) + tombol biasa "Ekspor Excel" di baris yang sama (di HP masuk menu titik tiga), daftar baris dengan alias kecil abu-abu di samping nama (di HP di bawahnya), halaman 50 per halaman | Tambah aset; Impor CSV sebagai tombol biasa |
 | Detail aset | Bagian 6.3; tombol biasa "Duplikat" di samping "Ubah" (di HP masuk menu titik tiga) | Catat aktivitas |
-| Remote | Baris status, lalu layar perangkat utuh di dalam jendela (perbandingan sisinya tetap). Tombol biasa "Layar penuh" dan "Akhiri" di kepala halaman. Setelah berakhir: sebabnya dan tombol "Minta lagi" | – |
 | Form aset | Kelompok: Identitas (nama, alias, ...), Lokasi dan pemakai, Pembelian, Jadwal pantau, Catatan. Dari "Duplikat": pesan netral di atas form menyebut aset sumbernya | Simpan aset |
 | Impor CSV | 4 langkah bernomor (Unduh template, Isi dan simpan sebagai CSV UTF-8, Periksa, Impor). Hasil pemeriksaan: tabel Baris, Kolom, Masalah | Impor |
 | Aktivitas | Filter klien, cabang, jenis, tanggal; daftar baris | Catat aktivitas |
@@ -350,7 +349,7 @@ Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal, kanan Kondisi P
 | Halaman error | 403, 404, 500, dan 503 saat restore. Satu kalimat penyebab + satu jalan keluar | Kembali ke beranda |
 
 ## 8. Perilaku dinamis
-Kecuali layar remote (`static/js/remote.js`), semua ada di satu file `static/js/app.js` (maksimal ±220 baris, tanpa framework) dan diaktifkan lewat atribut `data-*`. Tanpa JavaScript, semua halaman tetap berfungsi; beranda menyediakan tombol "Muat ulang".
+Semua ada di satu file `static/js/app.js` (maksimal ±220 baris, tanpa framework) dan diaktifkan lewat atribut `data-*`. Tanpa JavaScript, semua halaman tetap berfungsi; beranda menyediakan tombol "Muat ulang".
 
 | Atribut | Perilaku |
 |---|---|
@@ -416,7 +415,6 @@ server/
   static/
     css/app.css          token (bagian 4) -> dasar -> tata letak -> komponen
     js/app.js            bagian 8
-    js/remote.js         layar remote (FR-20), hanya dimuat di halaman itu
     fonts/               Atkinson Hyperlegible Next 400/600, Mono 400 (.woff2)
     icons.svg            bagian 5.10
 ```

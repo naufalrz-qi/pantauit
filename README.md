@@ -173,19 +173,7 @@ Perangkat selalu tampak mati padahal menyala: jalankan `ping <alamat IP>` di kom
 
 ## Remote desktop
 
-### Lewat PantauIT (Windows 10/11, ada orang di PC-nya)
-
-1. Pasang ulang agent dengan perintah di halaman cabang. Butuh `pantauit-agent.exe` 1.4.0 ke atas.
-2. Buka detail aset yang online, tekan **Remote**.
-3. Orang di PC itu mendapat pertanyaan izin dan harus menekan **Ya** dalam 60 detik. Layarnya lalu tampil di browser kamu, dan mouse serta keyboard diteruskan.
-
-Selama remote, PC itu menampilkan kotak penanda berisi nama kamu di pojok kanan atas. Menekan **OK** di sana mengakhiri remote. Izin diputuskan di PC-nya, bukan di server, jadi server yang dibobol tidak bisa membuka layar diam-diam. Setiap remote tercatat di log audit; gambar dan ketikannya tidak disimpan. Viewer tidak bisa memakainya.
-
-Belum ada: suara, salin-tempel, kirim file, Ctrl+Alt+Del, dan mengetik dari HP. Di Chrome atau Edge, **Layar penuh** ikut meneruskan tombol Windows dan Alt+Tab. **Ctrl+Alt+Home** mengembalikan keyboard ke halaman PantauIT.
-
-### Lewat RustDesk (perangkat lain, atau tanpa orang)
-
-[RustDesk](https://rustdesk.com) dipakai untuk Linux, macOS, Android, Windows lama, dan PC yang tidak ada orangnya. Layarnya tidak lewat server PantauIT.
+PantauIT memakai [RustDesk](https://rustdesk.com), bukan remote buatan sendiri: tidak ada jalur kendali lewat server PantauIT, jadi server yang dibobol tidak membuka semua komputer klien.
 
 1. Pasang RustDesk di komputer kamu dan di perangkat yang mau di-remote (Windows, Linux, macOS, Android). Atur password permanennya di perangkat itu jika perlu diakses tanpa orang.
 2. ID-nya terisi sendiri di komputer yang ada agent-nya (Windows mulai agent 1.2.0), paling lama satu jam setelah RustDesk dipasang. Untuk Android atau perangkat tanpa agent, isi **ID RustDesk** lewat Ubah aset.

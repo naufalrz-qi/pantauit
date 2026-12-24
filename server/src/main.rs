@@ -8,7 +8,6 @@ mod beranda;
 mod impor;
 mod klien;
 mod pengguna;
-mod remote;
 mod web;
 
 /// Versi server. Juga ditempel di alamat CSS/JS/ikon (`?v=`) supaya browser mengambil yang baru setelah update,
@@ -105,7 +104,6 @@ fn jalankan(stop: Option<oneshot::Receiver<()>>) -> Hasil {
                 Some(rx) => drop(rx.await),
                 None => drop(tokio::signal::ctrl_c().await),
             }
-            remote::berhenti();
             let _ = tx.send(());
         });
         tokio::select! {

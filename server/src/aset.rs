@@ -1305,10 +1305,6 @@ impl HalamanDetail {
     fn zona(&self) -> &'static str {
         zona(self.a.offset)
     }
-    /// FR-20
-    fn bisa_remote(&self) -> bool {
-        !self.sesi.viewer() && self.a.koneksi.as_deref() == Some("online") && self.agent.as_ref().is_some_and(|g| g.remote)
-    }
     fn bisa_dicek_penjaga(&self) -> bool {
         DICEK_PENJAGA.contains(&self.a.jenis.as_str())
     }

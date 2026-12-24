@@ -11,16 +11,13 @@ use ureq::{Body, http::Response};
 use crate::kondisi::{Identitas, Kondisi};
 use crate::{Config, VERSI, jaringan, log};
 
-/// Satu laporan atau pendaftaran.
-const BATAS_KIRIM: Duration = Duration::from_secs(30);
 const JEDA_TOKEN_MATI: Duration = Duration::from_secs(15 * 60);
 
-/// `batas`: waktu paling lama satu permintaan.
-pub fn http(batas: Duration) -> ureq::Agent {
+fn http() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0) // POST yang dialihkan berubah jadi GET; lebih baik kode 30x-nya masuk log
-        .timeout_global(Some(batas))
+        .timeout_global(Some(Duration::from_secs(30)))
         .user_agent(format!("pantauit-agent/{VERSI}"))
         .build()
         .new_agent()
@@ -51,7 +48,7 @@ pub fn periksa_alamat(alamat: &str) -> Result<String, String> {
 pub fn daftar(server: &str, kode: &str, token_lama: Option<String>) -> Result<String, String> {
     let i = Identitas::baca();
     let p = Pendaftaran { kode: kode.into(), hostname: i.hostname, nomor_seri: i.nomor_seri, os: i.os, versi_agent: VERSI.into(), token_lama };
-    let mut r = post(&http(BATAS_KIRIM), &format!("{server}/api/agent/daftar"), None, &p).map_err(|e| format!("Server {server} tidak bisa dihubungi: {e}"))?;
+    let mut r = post(&http(), &format!("{server}/api/agent/daftar"), None, &p).map_err(|e| format!("Server {server} tidak bisa dihubungi: {e}"))?;
     let status = r.status().as_u16();
     let isi = r.body_mut().with_config().limit(64 * 1024).read_to_string().unwrap_or_default();
     if status == 201
@@ -95,7 +92,7 @@ fn jeda(h: &Hasil) -> Duration {
 /// Melapor terus sampai ada sinyal berhenti. Laporan yang gagal dibuang, tidak diantrekan (AC-12.3).
 pub fn melapor(cfg: &Config, berhenti: &Receiver<()>) {
     log(&format!("Agent {VERSI} mulai, melapor ke {}", cfg.server));
-    let http = http(BATAS_KIRIM);
+    let http = http();
     let mut kondisi = Kondisi::baru();
     let mut lancar = false;
     let mut dijaga: Vec<Ipv4Addr> = Vec::new();
@@ -162,21 +159,21 @@ mod tes {
     #[test]
     fn balasan_server() {
         let (cfg, t) = tiruan("HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n");
-        assert_eq!(kirim(&http(BATAS_KIRIM), &cfg, &contoh()), Hasil::Diterima(vec![]));
+        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Diterima(vec![]));
         let r = t.join().unwrap().to_lowercase();
         assert!(r.starts_with("post /api/agent/lapor http/1.1") && r.contains("authorization: bearer abc123") && r.contains("\"hostname\":\"pc\""), "{r}");
         // FR-19: penjaga cabang dibalas dengan alamat; isi yang bukan alamat IP membuat semuanya diabaikan
         let (cfg, _t) = tiruan("HTTP/1.1 200 OK\r\ncontent-length: 24\r\nconnection: close\r\n\r\n{\"cek\":[\"192.168.1.50\"]}");
-        assert_eq!(kirim(&http(BATAS_KIRIM), &cfg, &contoh()), Hasil::Diterima(vec![Ipv4Addr::new(192, 168, 1, 50)]));
+        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Diterima(vec![Ipv4Addr::new(192, 168, 1, 50)]));
         let (cfg, _t) = tiruan("HTTP/1.1 200 OK\r\ncontent-length: 21\r\nconnection: close\r\n\r\n{\"cek\":[\"evil.test\"]}");
-        assert_eq!(kirim(&http(BATAS_KIRIM), &cfg, &contoh()), Hasil::Diterima(vec![]));
+        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Diterima(vec![]));
         let (cfg, _t) = tiruan("HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
-        assert_eq!(kirim(&http(BATAS_KIRIM), &cfg, &contoh()), Hasil::TokenMati);
+        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::TokenMati);
         // EC-14: kode HTTP masuk log; pengalihan tidak diikuti
         let (cfg, _t) = tiruan("HTTP/1.1 302 Found\r\nlocation: /login\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
-        assert_eq!(kirim(&http(BATAS_KIRIM), &cfg, &contoh()), Hasil::Gagal("server membalas HTTP 302".into()));
+        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Gagal("server membalas HTTP 302".into()));
         let mati = Config { server: "http://127.0.0.1:9".into(), token: "x".into() };
-        assert!(matches!(kirim(&http(BATAS_KIRIM), &mati, &contoh()), Hasil::Gagal(_)));
+        assert!(matches!(kirim(&http(), &mati, &contoh()), Hasil::Gagal(_)));
     }
 
     #[test]
