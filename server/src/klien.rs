@@ -4,7 +4,7 @@ use askama::Template;
 use axum::{
     Form,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
@@ -13,7 +13,7 @@ use sqlx::SqlitePool;
 
 use crate::aset::{self, Hitung};
 use crate::audit::{self, Audit, beda};
-use crate::aktivitas;
+use crate::{agent, aktivitas};
 use crate::auth::{FormCsrf, Sesi};
 use crate::web::{Gagal, QueryTersimpan, gagal_server, halaman, id_url, tak_ada};
 
@@ -45,6 +45,41 @@ fn perintah_pasang(url: &str, kode: &str) -> String {
          Invoke-WebRequest {url}{AGENT_URL} -UseBasicParsing -OutFile $env:TEMP\\pantauit-agent.exe; \
          & $env:TEMP\\pantauit-agent.exe install --server {url} --kode {kode}"
     )
+}
+
+/// Satu baris untuk cmd di Windows lama: PowerShell bawaan Windows 7 belum punya Invoke-WebRequest.
+fn perintah_cmd(url: &str, kode: &str) -> String {
+    const FILE: &str = "\"%TEMP%\\pantauit-agent.cmd\"";
+    format!("bitsadmin /transfer PantauIT /download /priority foreground {url}/static/pantauit-agent.cmd {FILE} && {FILE} install --server {url} --kode {kode}")
+}
+
+/// Satu baris untuk terminal Linux, macOS, dan BSD. Skripnya sendiri yang memanggil sudo jika perlu. Folder sementara
+/// baru dari mktemp, supaya skripnya tidak bisa ditukar pengguna lain sebelum dijalankan sebagai root.
+fn perintah_unix(url: &str, kode: &str) -> String {
+    format!("(cd \"$(mktemp -d)\" && curl -fsSLO {url}/static/pantauit-agent.sh && sh pantauit-agent.sh install --server {url} --kode {kode})")
+}
+
+/// Bagian "Pasang agent" yang cocok untuk perangkat pembuka halaman; "" = tidak dikenali atau tidak bisa dipantau.
+/// Chrome dan Edge selalu mengaku "Windows NT 10.0; Win64" di User-Agent, juga di Windows 7 dan 32-bit. Aslinya ada di
+/// client hints yang diminta lewat Accept-CH di web.rs: versi 0.x = Windows 7 sampai 8.1.
+// ponytail: iPad mengaku Mac, hanya JS (maxTouchPoints) yang bisa membedakan
+fn agent_cocok(h: &HeaderMap) -> &'static str {
+    let isi = |nama: &str| h.get(nama).and_then(|v| v.to_str().ok()).unwrap_or("").trim_matches('"');
+    let ua = isi("user-agent");
+    let ada = |kata: &[&str]| kata.iter().any(|k| ua.contains(k));
+    if ada(&["Android"]) {
+        "android"
+    } else if ada(&["iPhone", "iPad", "iPod", "CrOS", "Tizen", "Web0S"]) {
+        ""
+    } else if ada(&["Windows"]) {
+        let baru_64 = ada(&["Windows NT 10"]) && ada(&["Win64", "WOW64"]);
+        let lama = !baru_64 || isi("sec-ch-ua-platform-version").starts_with("0.") || isi("sec-ch-ua-bitness") == "32";
+        if lama { "windows-lama" } else { "windows" }
+    } else if ada(&["Macintosh", "Linux", "BSD"]) {
+        "unix"
+    } else {
+        ""
+    }
 }
 
 /// Exe agent ikut di folder static paket (paket.ps1), jadi bisa diunduh tanpa login.
@@ -531,28 +566,36 @@ struct HalamanCabang {
     h: Hitung,
     bermasalah: Vec<aset::Baris>,
     aktivitas: Vec<aktivitas::Baris>,
+    penjaga: Option<agent::Penjaga>,
     menu: &'static str,
     sesi: Sesi,
     c: Cabang,
     perintah: String,
+    perintah_cmd: String,
+    perintah_unix: String,
+    /// lihat `agent_cocok`
+    cocok: &'static str,
     url: String,
     pesan: Option<&'static str>,
 }
 
-async fn isi_cabang(db: &SqlitePool, sesi: &Sesi, id: i64) -> sqlx::Result<(Hitung, Vec<aset::Baris>, Vec<aktivitas::Baris>)> {
+type IsiCabang = (Hitung, Vec<aset::Baris>, Vec<aktivitas::Baris>, Option<agent::Penjaga>);
+
+async fn isi_cabang(db: &SqlitePool, sesi: &Sesi, id: i64) -> sqlx::Result<IsiCabang> {
     let cabang = Some(id.to_string());
     let mut baris = aset::cari(db, sesi, &aset::Filter { cabang: cabang.clone(), ..Default::default() }).await?;
     let h = aset::hitung_per_cabang(&baris).remove(&id).unwrap_or_default();
     baris.retain(|b| b.pantau == "bermasalah");
     baris.truncate(10);
     let f = aktivitas::Filter { cabang, ..Default::default() };
-    Ok((h, baris, aktivitas::cari(db, sesi, &f, 10, 0).await?))
+    Ok((h, baris, aktivitas::cari(db, sesi, &f, 10, 0).await?, agent::penjaga(db, id).await?))
 }
 
 type RowCabang = (String, bool, String, Option<String>, i64, String, bool, i64);
 
-pub async fn detail_cabang(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Query(q): Query<QueryTersimpan>) -> Response {
+pub async fn detail_cabang(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Query(q): Query<QueryTersimpan>, headers: HeaderMap) -> Response {
     let Ok(id) = id_url(&id) else { return tak_ada() };
+    let cocok = agent_cocok(&headers);
     let hasil: sqlx::Result<Option<RowCabang>> = sqlx::query_as(
         "SELECT k.nama, k.aktif = 1, c.nama, c.alamat, c.utc_offset_menit, c.kode_pendaftaran, c.aktif = 1,
                 (SELECT count(*) FROM aset a WHERE a.cabang_id = c.id)
@@ -569,12 +612,14 @@ pub async fn detail_cabang(State(db): State<SqlitePool>, Path(id): Path<String>,
     if !sesi.boleh_cabang(id) {
         return tak_ada(); // EC-13: cabang lain = 404, bukan 403
     }
-    let (h, bermasalah, aktivitas) = match isi_cabang(&db, &sesi, id).await {
+    let (h, bermasalah, aktivitas, penjaga) = match isi_cabang(&db, &sesi, id).await {
         Ok(x) => x,
         Err(e) => return gagal_server(e),
     };
     let url = url_publik();
     let perintah = perintah_pasang(&url, &kode);
+    let perintah_cmd = perintah_cmd(&url, &kode);
+    let perintah_unix = perintah_unix(&url, &kode);
     let pesan = match q.tersimpan.as_deref() {
         Some("aktivitas") => Some("Aktivitas dicatat"),
         Some("kode") => Some("Kode pendaftaran dibuat ulang. Kode lama sudah tidak berlaku."),
@@ -582,7 +627,7 @@ pub async fn detail_cabang(State(db): State<SqlitePool>, Path(id): Path<String>,
         None => None,
     };
     let c = Cabang { id, klien_nama, klien_aktif, nama, alamat, zona: zona(offset), kode, aktif, aset };
-    halaman(StatusCode::OK, HalamanCabang { h, bermasalah, aktivitas, menu: "klien", sesi, c, perintah, url, pesan })
+    halaman(StatusCode::OK, HalamanCabang { h, bermasalah, aktivitas, penjaga, menu: "klien", sesi, c, perintah, perintah_cmd, perintah_unix, cocok, url, pesan })
 }
 
 #[cfg(test)]
@@ -597,6 +642,49 @@ mod tes {
              Invoke-WebRequest https://it.domainmu.com/static/pantauit-agent.exe -UseBasicParsing -OutFile $env:TEMP\\pantauit-agent.exe; \
              & $env:TEMP\\pantauit-agent.exe install --server https://it.domainmu.com --kode ABCD2345EFGH"
         );
+        assert_eq!(
+            perintah_cmd("https://it.domainmu.com", "ABCD2345EFGH"),
+            "bitsadmin /transfer PantauIT /download /priority foreground https://it.domainmu.com/static/pantauit-agent.cmd \"%TEMP%\\pantauit-agent.cmd\" \
+             && \"%TEMP%\\pantauit-agent.cmd\" install --server https://it.domainmu.com --kode ABCD2345EFGH"
+        );
+        assert_eq!(
+            perintah_unix("https://it.domainmu.com", "ABCD2345EFGH"),
+            "(cd \"$(mktemp -d)\" && curl -fsSLO https://it.domainmu.com/static/pantauit-agent.sh \
+             && sh pantauit-agent.sh install --server https://it.domainmu.com --kode ABCD2345EFGH)"
+        );
+    }
+
+    #[test]
+    fn agent_sesuai_perangkat() {
+        let cek = |ua: &str, versi: &str, bit: &str| {
+            let mut h = HeaderMap::new();
+            for (k, v) in [("user-agent", ua), ("sec-ch-ua-platform-version", versi), ("sec-ch-ua-bitness", bit)] {
+                h.insert(k, v.parse().unwrap());
+            }
+            agent_cocok(&h)
+        };
+        let chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36";
+        assert_eq!(cek(chrome, "\"10.0.0\"", "\"64\""), "windows");
+        assert_eq!(cek(chrome, "\"15.0.0\"", "\"64\""), "windows");
+        assert_eq!(cek(chrome, "\"0.1.0\"", "\"64\""), "windows-lama");
+        assert_eq!(cek(chrome, "\"10.0.0\"", "\"32\""), "windows-lama");
+        // tanpa client hints: Firefox, IE, dan halaman pertama yang dibuka
+        for (ua, hasil) in [
+            (chrome, "windows"),
+            ("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0", "windows"),
+            ("Mozilla/5.0 (Windows NT 10.0; rv:140.0) Gecko/20100101 Firefox/140.0", "windows-lama"),
+            ("Mozilla/5.0 (Windows NT 6.1; Win64; x64; rv:115.0) Gecko/20100101 Firefox/115.0", "windows-lama"),
+            ("Mozilla/5.0 (Windows NT 6.1; WOW64; Trident/7.0; rv:11.0) like Gecko", "windows-lama"),
+            ("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36", "android"),
+            ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", "unix"),
+            ("Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0", "unix"),
+            ("Mozilla/5.0 (X11; FreeBSD amd64; rv:140.0) Gecko/20100101 Firefox/140.0", "unix"),
+            ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", ""),
+            ("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", ""),
+            ("", ""),
+        ] {
+            assert_eq!(cek(ua, "", ""), hasil, "{ua}");
+        }
     }
 
     async fn siapkan() -> (SqlitePool, Sesi) {

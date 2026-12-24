@@ -92,7 +92,21 @@ powershell -ExecutionPolicy Bypass -File .\android\bangun.ps1
 - APK baru hanya perlu dibuat jika isi folder `android/` berubah. Naikkan `versionCode` dan `versionName` di `AndroidManifest.xml` dulu.
 - Tanda tangannya memakai `%USERPROFILE%\.android\debug.keystore`. Simpan salinannya: tanpa file yang sama, APK baru tidak bisa menimpa yang lama.
 
-## Agent di PC yang dipantau
+## Agent di perangkat yang dipantau
+
+Cara memasang tiap jenis perangkat ada di halaman cabang, lengkap dengan perintah dan kode pendaftarannya. Buka halaman itu di perangkat yang mau dipasangi: bagian yang cocok dengan OS-nya langsung terbuka dan berlabel **Cocok untuk perangkat ini**. Pilihan lain tetap ada di bawahnya, misalnya untuk server tanpa layar.
+
+| Perangkat | Agent | Sumber |
+|---|---|---|
+| Windows 10/11, Server 2016+ (64-bit) | `pantauit-agent.exe`, Windows service | `agent/` |
+| Windows 7, 8, Server 2008 R2/2012, dan Windows 32-bit | `pantauit-agent.cmd`, Task Scheduler | `agent-win7/` |
+| Linux, macOS, dan BSD, termasuk Raspberry Pi, Proxmox, TrueNAS, NAS lain, dan router OpenWrt | `pantauit-agent.sh`, dijaga systemd, launchd, atau cron | `agent-unix/` |
+| HP, tablet, dan TV Android 6+ | APK "Agent PantauIT" | `android-agent/` |
+| Printer, CCTV, router | Tanpa agent, dicek lewat ping oleh [penjaga cabang](#penjaga-cabang-printer-cctv-router) | |
+
+iPhone tidak bisa dipantau.
+
+### Windows
 
 Build di komputer developer: `cargo build --release -p pantauit-agent`. Hasilnya satu file, `target\release\pantauit-agent.exe`, untuk Windows 10/11 dan Windows Server 2016+ 64-bit. `paket.ps1` menaruhnya di folder `static` paket, jadi server menyajikannya di `/static/pantauit-agent.exe` tanpa login. Saat `cargo run`, salin exe itu ke `server\static\` jika ingin mencoba unduhannya.
 
@@ -111,3 +125,56 @@ PC hasil clone (image Windows yang sudah berisi agent): jalankan `uninstall` dul
 Hapus: `.\pantauit-agent.exe uninstall`, lalu cabut tokennya di halaman aset.
 
 Jika PC tidak tampil Online, lihat `C:\ProgramData\PantauIT\agent.log` sebagai Administrator. `pantauit-agent.exe cek` menampilkan data yang akan dikirim; suhu disk hanya terbaca sebagai Administrator.
+
+### Windows 7, 8, dan 32-bit
+
+Satu file cmd yang hanya memakai bawaan Windows (JScript, WMI, Task Scheduler), jadi tidak ada yang di-compile atau dipasang dulu.
+
+- Pasang dan update: perintah di halaman cabang, dijalankan di Command Prompt sebagai Administrator. File dan tokennya ada di `C:\Program Files\PantauIT`; Task Scheduler menjalankannya tiap menit lewat tugas "PantauIT Agent".
+- Windows 7 butuh SP1 dan update [KB3140245](https://support.microsoft.com/kb/3140245) supaya bisa HTTPS TLS 1.2. Jika mendaftar gagal dengan pesan sertifikat, periksa juga tanggal PC-nya.
+- Hapus: `"%ProgramFiles%\PantauIT\pantauit-agent.cmd" uninstall`, lalu cabut tokennya di halaman aset. Lakukan ini sebelum mengganti ke `pantauit-agent.exe` setelah Windows di-upgrade.
+- Tidak tampil Online: `"%ProgramFiles%\PantauIT\pantauit-agent.cmd" lapor` mengirim satu laporan sekarang dan menampilkan hasilnya; `cek` menampilkan datanya. Log ada di `C:\Program Files\PantauIT\data\agent.log`.
+- Windows 7 tidak tahu disknya SSD atau HDD, jadi SSD ditebak dari nama modelnya. Agent ini tidak bisa menjadi penjaga cabang.
+- Tes setelah mengubah file: `cscript //Nologo //E:JScript agent-win7\tes.js`. Jika isi laporannya memang berubah, tambahkan `--tulis`, lalu jalankan `cargo test -p pantauit-server`.
+
+### Linux, macOS, dan BSD
+
+Satu skrip `sh`, tanpa compile, jadi sama untuk Intel/AMD dan ARM. Butuh `curl`. Program tambahan yang dipakai jika terpasang: `smartmontools` (kesehatan dan suhu disk), `dmidecode` (keping RAM), `lspci` (GPU). Sistem tanpa systemd dan launchd dijaga lewat cron; pastikan layanan cron menyala saat boot.
+
+- Pasang dan update: perintah di halaman cabang. Skripnya disalin ke `/usr/local/bin/pantauit-agent`, token disimpan di `/etc/pantauit/agent.conf` yang hanya bisa dibaca root.
+- Jika belum masuk sebagai root, skripnya memanggil `sudo` atau `doas` sendiri. NAS dan router biasanya tidak punya keduanya; masuk sebagai root.
+- Synology, QNAP, TrueNAS, dan pfSense bisa menghapus agent saat sistemnya di-update, dan QNAP mengosongkan cron saat restart. Jika tampak mati sesudahnya, jalankan lagi perintah pasangnya; asetnya tetap sama.
+- BSD: disk fisik hanya terbaca jika `smartmontools` terpasang (TrueNAS, pfSense, dan OPNsense sudah membawanya).
+- Hapus: `sudo pantauit-agent uninstall`, lalu cabut tokennya di halaman aset.
+- Tidak tampil Online: `sudo pantauit-agent cek` menampilkan data yang akan dikirim. Log ada di `journalctl -u pantauit-agent` (systemd) atau `/var/log/pantauit-agent.log` (macOS dan cron).
+- Tes setelah mengubah skrip: `sh agent-unix/tes.sh` (di Windows lewat Git Bash). Jika isi laporannya memang berubah, tambahkan `--tulis` untuk memperbarui `contoh.json`, lalu jalankan `cargo test -p pantauit-server`.
+
+### Android
+
+Aplikasi ini terpisah dari aplikasi PantauIT di atas: yang ini untuk perangkat yang dipantau, bukan untuk membuka web. Yang dikirim hanya nama, model, versi Android, IP address, RAM, dan sisa penyimpanan. CPU tidak ada karena Android menutupnya untuk aplikasi biasa.
+
+- Bangun: `powershell -ExecutionPolicy Bypass -File .\android\bangun.ps1 -Agent`. Hasilnya `target\apk\PantauIT-Agent-<versi>.apk`; `paket.ps1` sudah menjalankannya dan menaruhnya di `/static/pantauit-agent.apk`.
+- Melapor tiap 5 menit supaya hemat baterai, dan baru dianggap mati setelah 20 menit diam.
+- Izinkan berjalan di latar belakang. Xiaomi, Oppo, Vivo, dan Realme juga perlu "Mulai otomatis". "Paksa berhenti" di setelan HP menghentikan laporan sampai aplikasinya dibuka lagi.
+- TV dan box Android: browser biasanya tidak ada, jadi pasang APK-nya lewat flashdisk atau aplikasi pengunduh. Setelah terdaftar, ubah jenis asetnya dari HP jika perlu.
+- Android 6 sampai 7.0 bisa menolak sertifikat HTTPS yang diterbitkan Let's Encrypt. Jika mendaftar selalu gagal padahal internetnya jalan, itu penyebabnya.
+- Nomor seri pabrik tidak bisa dibaca aplikasi. Jika HP itu sudah tercatat sebagai aset, isi nomor serinya saat mendaftar supaya ditautkan.
+
+### Penjaga cabang (printer, CCTV, router)
+
+Satu komputer ber-agent per cabang mem-ping perangkat yang tidak bisa dipasangi agent, tiap menit, lalu melaporkannya.
+
+1. Pilih komputer yang selalu menyala dan tidak dibawa keluar. Buka asetnya, tekan **Ubah**, lalu centang **Penjaga cabang**. Butuh agent Windows 1.3.0 atau Linux/macOS 1.1.0 ke atas; pasang ulang agent yang lebih lama dengan perintah di halaman cabang.
+2. Di aset printer, CCTV, atau router, tekan **Ubah**, isi **Alamat IP** dan jadwal pantaunya. Pakai IP statis, atau reservasi DHCP di router. Untuk perangkat 24 jam, centang semua hari dan isi 00:00 sampai 23:59.
+
+Hasil pertama muncul dalam sekitar 3 menit. Perangkat dianggap mati setelah 3 cek berturut-turut tidak dijawab. Jika penjaganya sendiri mati, perangkat yang dijaganya tampil **Tidak dipantau**, bukan merah.
+
+Perangkat selalu tampak mati padahal menyala: jalankan `ping <alamat IP>` di komputer penjaga. Jika tidak dijawab, periksa alamatnya, atau nyalakan izin ping (ICMP) di perangkat itu. Penjaga hanya bisa mengecek alamat jaringan lokal di cabangnya sendiri, maksimal 100 per cabang.
+
+## Remote desktop
+
+PantauIT memakai [RustDesk](https://rustdesk.com), bukan remote buatan sendiri: tidak ada jalur kendali lewat server PantauIT, jadi server yang dibobol tidak membuka semua komputer klien.
+
+1. Pasang RustDesk di komputer kamu dan di perangkat yang mau di-remote (Windows, Linux, macOS, Android). Atur password permanennya di perangkat itu jika perlu diakses tanpa orang.
+2. ID-nya terisi sendiri di komputer yang ada agent-nya (Windows mulai agent 1.2.0), paling lama satu jam setelah RustDesk dipasang. Untuk Android atau perangkat tanpa agent, isi **ID RustDesk** lewat Ubah aset.
+3. Buka detail aset, tekan **Buka RustDesk**, lalu isi password RustDesk perangkat itu. Password tidak disimpan di PantauIT. Viewer tidak melihat tombol ini.

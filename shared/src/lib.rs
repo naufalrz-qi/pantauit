@@ -1,6 +1,6 @@
-//! Format JSON antara agent dan server (FR-05, FR-06, BR-20), beserta batas isinya.
+//! Format JSON antara agent dan server (FR-05, FR-06, FR-19, BR-20), beserta batas isinya.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,14 +16,40 @@ pub const MAKS_DISK: usize = 16;
 pub const MAKS_RAM: usize = 16;
 pub const MAKS_GPU: usize = 4;
 pub const MAKS_NIC: usize = 8;
+/// FR-19: alamat yang dicek satu penjaga cabang. 100 alamat = 1,8 KB, jadi laporannya tetap jauh di bawah `BATAS_BODY`.
+pub const MAKS_CEK: usize = 100;
 
-/// EC-03: nomor seri bawaan pabrik PC rakitan, sama di banyak PC.
-const SERI_SAMPAH: [&str; 5] = ["TO BE FILLED BY O.E.M.", "DEFAULT STRING", "SYSTEM SERIAL NUMBER", "0", "NONE"];
+/// EC-03: nomor seri bawaan pabrik PC rakitan dan mesin virtual, sama di banyak PC.
+const SERI_SAMPAH: [&str; 7] = ["TO BE FILLED BY O.E.M.", "DEFAULT STRING", "SYSTEM SERIAL NUMBER", "0", "NONE", "NOT SPECIFIED", "NOT APPLICABLE"];
 
 /// BR-10 + EC-03: huruf besar, tanpa spasi di ujung; nomor seri sampah dianggap kosong.
 pub fn bersihkan_seri(s: Option<&str>) -> Option<String> {
     let s = s?.trim().to_uppercase();
     (!s.is_empty() && !SERI_SAMPAH.contains(&s.as_str())).then_some(s)
+}
+
+/// ID RustDesk: angka ("123456789") atau nama buatan sendiri. Dipakai menyusun tautan, jadi karakter lain ditolak.
+pub fn id_rustdesk_sah(s: &str) -> bool {
+    (6..=32).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+/// BR-23: hanya alamat jaringan lokal (10.x, 172.16-31.x, 192.168.x). Diperiksa server saat aset disimpan dan
+/// sekali lagi oleh agent, jadi server yang dibobol pun tidak bisa menyuruh agent menghubungi internet.
+pub fn boleh_dicek(ip: Ipv4Addr) -> bool {
+    ip.is_private()
+}
+
+/// Balasan 200 dari `/api/agent/lapor` untuk penjaga cabang (FR-19); agent lain dibalas 204 tanpa isi.
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub struct Tugas {
+    pub cek: Vec<Ipv4Addr>,
+}
+
+/// Hasil mengecek alamat di `Tugas` yang terakhir diterima. Yang tidak bisa dicek tidak masuk keduanya.
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub struct HasilCek {
+    pub hidup: Vec<Ipv4Addr>,
+    pub mati: Vec<Ipv4Addr>,
 }
 
 /// Isi `POST /api/agent/daftar`
@@ -54,7 +80,8 @@ pub struct Galat {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Drive {
-    pub huruf: char,
+    /// "C" di Windows; di OS lain tempat pasangnya, misalnya "/home"
+    pub huruf: String,
     pub total_gb: i64,
     pub sisa_persen: i64,
 }
@@ -122,6 +149,8 @@ pub struct Spek {
     /// "64-bit, build 19045"
     pub os_build: Option<String>,
     pub nic: Vec<Nic>,
+    /// ID RustDesk, jika terpasang
+    pub rustdesk: Option<String>,
 }
 
 impl Spek {
@@ -139,6 +168,9 @@ impl Spek {
         let nic_sah = |n: &Nic| teks_sah(&n.nama) && (1..=32).contains(&panjang(&n.mac));
         if !jumlah(self.cpu_core) || !jumlah(self.cpu_thread) || !self.ram.iter().all(ram_sah) || !self.nic.iter().all(nic_sah) {
             return Err("isi spek tidak valid");
+        }
+        if !self.rustdesk.as_deref().is_none_or(id_rustdesk_sah) {
+            return Err("id rustdesk tidak valid");
         }
         Ok(())
     }
@@ -166,6 +198,9 @@ pub struct Laporan {
     /// kosong dari agent 1.0.0, dan saat Windows tidak menjawab; server lalu menyimpan yang lama
     #[serde(default)]
     pub spek: Option<Spek>,
+    /// FR-19; tidak ada dari agent lama dan Android
+    #[serde(default)]
+    pub cek: HasilCek,
 }
 
 fn panjang(s: &str) -> usize {
@@ -211,7 +246,7 @@ impl Laporan {
         if self.drive.len() > MAKS_DRIVE || self.disk.len() > MAKS_DISK {
             return Err("drive maksimal 26, disk maksimal 16");
         }
-        if !self.drive.iter().all(|d| d.huruf.is_ascii_uppercase() && d.total_gb >= 0 && persen(d.sisa_persen)) {
+        if !self.drive.iter().all(|d| (1..=MAKS_TEKS).contains(&panjang(&d.huruf)) && d.total_gb >= 0 && persen(d.sisa_persen)) {
             return Err("isi drive tidak valid");
         }
         let disk_sah = |d: &Disk| {
@@ -222,6 +257,9 @@ impl Laporan {
         };
         if !self.disk.iter().all(disk_sah) {
             return Err("isi disk tidak valid");
+        }
+        if self.cek.hidup.len() + self.cek.mati.len() > MAKS_CEK {
+            return Err("cek maksimal 100 alamat");
         }
         self.spek.as_ref().map_or(Ok(()), Spek::periksa)
     }

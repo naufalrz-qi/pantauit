@@ -356,6 +356,9 @@ input[type="file"] { width: 100%; font-size: var(--t-body); }
 form:has(#peran) :is(.untuk-viewer, .untuk-it) { display: none; }
 form:has(#peran > [value="viewer"]:checked) .untuk-viewer, form:has(#peran > [value="it"]:checked) .untuk-it { display: block; }
 .akses-pilih { margin-left: 28px; }
+/* alamat IP hanya untuk alat tanpa agent, penjaga cabang hanya untuk komputer */
+form:has(#jenis > :not([value="printer"], [value="router"], [value="cctv"], [value="lainnya"]):checked) .untuk-alat,
+form:has(#jenis > :not([value="pc"], [value="laptop"], [value="server"]):checked) .untuk-komputer { display: none; }
 fieldset:has(#terbatas:not(:checked)) .akses-pilih { display: none; }
 .akses-cabang { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); column-gap: var(--s4); margin-left: 28px; }
 .akses-klien:has([name="klien"]:checked) .akses-cabang { display: none; }
@@ -424,6 +427,7 @@ summary.btn::-webkit-details-marker { display: none; }
 .badge { display: inline-flex; align-items: center; flex: none; min-height: 22px; padding: 0 var(--s2); border-radius: var(--r-sm); font-size: var(--t-caption); font-weight: 400; line-height: 1; white-space: nowrap; }
 .badge[data-status="rusak"], .badge[data-status="perlu-dicek"] { background: var(--warn-tint); color: var(--warn-text); }
 .badge[data-status="dipensiunkan"], .badge[data-status="nonaktif"] { background: var(--sunken); color: var(--muted); }
+.badge[data-status="cocok"] { background: var(--ink); color: var(--surface); }
 .badge[data-status="perlu-dilengkapi"] { background: var(--surface); border: 1px dashed var(--field); color: var(--muted); }
 
 /* Pesan dan dialog */

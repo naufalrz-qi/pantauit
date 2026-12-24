@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Agent PantauIT untuk HP, tablet, dan TV Android (FR-17). Naikkan versionCode dan versionName setiap kali APK baru dibagikan. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="id.pantauit.agent"
+    android:versionCode="1"
+    android:versionName="1.0.0">
+  <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="36"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <!-- Alarm tepat waktu: Android 12 memakai izin yang lama, 13 ke atas yang baru -->
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
+  <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+  <!-- Tanpa pengecualian baterai, Android memutus internet aplikasi saat layar lama mati -->
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+  <!-- TV Android dan box tidak punya layar sentuh -->
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+  <uses-feature android:name="android.software.leanback" android:required="false"/>
+  <!-- allowBackup mati: token jangan ikut pindah ke HP lain lewat cadangan Google -->
+  <application
+      android:label="Agent PantauIT"
+      android:icon="@mipmap/ikon"
+      android:banner="@mipmap/ikon"
+      android:theme="@style/Tema"
+      android:allowBackup="false">
+    <activity
+        android:name=".LayarAgent"
+        android:exported="true"
+        android:launchMode="singleTask"
+        android:windowSoftInputMode="adjustResize">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+        <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+      </intent-filter>
+    </activity>
+    <receiver android:name=".Lapor" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

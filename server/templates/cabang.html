@@ -28,18 +28,73 @@
     <section class="panel" aria-labelledby="h-pasang">
       <div class="panel-head"><h2 id="h-pasang">Pasang agent</h2></div>
       {% if c.aktif && c.klien_aktif %}
-      <div class="panel-body">
-        <ol class="steps">
+      <details class="rekap"{% if cocok == "windows" || cocok.is_empty() %} open{% endif %}>
+        <summary><strong>Windows</strong>{% if cocok == "windows" %}<span class="badge" data-status="cocok">Cocok untuk perangkat ini</span>{% endif %}<span class="muted">10, 11, dan Server 2016 ke atas, 64-bit</span></summary>
+        <div class="panel-body"><ol class="steps">
           <li><div>
             <p>Di PC yang mau dipantau, buka PowerShell sebagai Administrator, lalu jalankan perintah ini. Agent diunduh dari server ini lalu dipasang.</p>
             <pre class="code" id="cmd">{{ perintah }}</pre>
             <button type="button" class="btn" data-copy="#cmd"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#copy"/></svg><span>Salin perintah</span></button>
             <p class="small muted">Mau pasang manual? <a href="/static/pantauit-agent.exe" download>Unduh pantauit-agent.exe</a>, salin ke PC itu, lalu jalankan <code>.\pantauit-agent.exe install --server {{ url }} --kode {{ c.kode }}</code> di folder file itu.</p>
           </div></li>
+        </ol></div>
+      </details>
+      <details class="rekap"{% if cocok == "windows-lama" %} open{% endif %}>
+        <summary><strong>Windows 7, 8, dan 32-bit</strong>{% if cocok == "windows-lama" %}<span class="badge" data-status="cocok">Cocok untuk perangkat ini</span>{% endif %}<span class="muted">juga Server 2008 R2 dan 2012</span></summary>
+        <div class="panel-body"><ol class="steps">
           <li><div>
-            <p>Dalam 2 menit PC tampil Online di cabang ini. Jika nomor serinya cocok dengan aset yang sudah ada, agent ditautkan ke aset itu. Jika tidak, aset baru dibuat dengan label Perlu dilengkapi.</p>
+            <p>Klik kanan Command Prompt, pilih Run as administrator, lalu jalankan perintah ini.</p>
+            <pre class="code" id="cmd-lama">{{ perintah_cmd }}</pre>
+            <button type="button" class="btn" data-copy="#cmd-lama"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#copy"/></svg><span>Salin perintah</span></button>
+            <p class="small muted">Unduhannya gagal? <a href="/static/pantauit-agent.cmd" download>Unduh pantauit-agent.cmd</a> lewat browser, lalu jalankan <code>pantauit-agent.cmd install --server {{ url }} --kode {{ c.kode }}</code> di folder file itu. Windows 7 butuh SP1 dan update KB3140245 supaya bisa HTTPS TLS 1.2.</p>
           </div></li>
-        </ol>
+        </ol></div>
+      </details>
+      <details class="rekap"{% if cocok == "unix" %} open{% endif %}>
+        <summary><strong>Linux, macOS, dan BSD</strong>{% if cocok == "unix" %}<span class="badge" data-status="cocok">Cocok untuk perangkat ini</span>{% endif %}<span class="muted">juga Raspberry Pi, Proxmox, TrueNAS, NAS lain, dan router OpenWrt</span></summary>
+        <div class="panel-body"><ol class="steps">
+          <li><div>
+            <p>Jalankan perintah ini di terminal perangkat itu. Password admin diminta jika kamu belum masuk sebagai root.</p>
+            <pre class="code" id="cmd-unix">{{ perintah_unix }}</pre>
+            <button type="button" class="btn" data-copy="#cmd-unix"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#copy"/></svg><span>Salin perintah</span></button>
+            <p class="small muted">Butuh <code>curl</code>; jika belum ada, pasang lewat <code>apt</code>, <code>apk</code>, <code>opkg</code>, atau <code>pkg</code>. Kesehatan dan suhu disk hanya terbaca jika <code>smartmontools</code> terpasang.</p>
+          </div></li>
+        </ol></div>
+      </details>
+      <details class="rekap"{% if cocok == "android" %} open{% endif %}>
+        <summary><strong>Android</strong>{% if cocok == "android" %}<span class="badge" data-status="cocok">Cocok untuk perangkat ini</span>{% endif %}<span class="muted">HP, tablet, dan TV, Android 6 ke atas</span></summary>
+        <div class="panel-body"><ol class="steps">
+          <li><div>
+            <p>Buka alamat ini di browser perangkat itu, lalu pasang file yang terunduh. Android akan minta izin memasang dari browser.</p>
+            <pre class="code" id="cmd-apk">{{ url }}/static/pantauit-agent.apk</pre>
+            <a class="btn" href="/static/pantauit-agent.apk" download>Unduh APK</a>
+          </div></li>
+          <li><div>
+            <p>Buka Agent PantauIT, isi alamat server <code>{{ url }}</code> dan kode <code>{{ c.kode }}</code>, lalu tekan Daftarkan.</p>
+          </div></li>
+          <li><div>
+            <p>Izinkan berjalan di latar belakang saat diminta. Di Xiaomi, Oppo, Vivo, dan Realme nyalakan juga Mulai otomatis untuk aplikasi ini di setelan HP.</p>
+          </div></li>
+        </ol></div>
+      </details>
+      <details class="rekap">
+        <summary><strong>Printer, CCTV, dan router</strong><span class="muted">tanpa agent, dicek oleh penjaga cabang</span></summary>
+        <div class="panel-body"><ol class="steps">
+          <li><div>
+            {% if let Some(p) = penjaga %}
+            <p>Penjaga cabang ini: <a href="/aset/{{ p.id }}">{{ p.nama }}</a>, {% if p.online %}sedang online{% else %}sedang tidak melapor, jadi perangkat di bawah ini tidak dicek{% endif %}. Untuk menggantinya, centang Penjaga cabang di komputer lain.</p>
+            {% else %}
+            <p>Pilih satu komputer ber-agent di cabang ini yang selalu menyala. Buka <a href="/aset?cabang={{ c.id }}">asetnya</a>, tekan Ubah, lalu centang Penjaga cabang.</p>
+            {% endif %}
+          </div></li>
+          <li><div>
+            <p>Di aset printer, CCTV, atau router, tekan Ubah, lalu isi alamat IP dan jadwal pantaunya.{% if let Some(p) = penjaga %} Sudah terisi: {{ p.jumlah }} perangkat.{% endif %}</p>
+          </div></li>
+        </ol></div>
+      </details>
+      <div class="panel-body">
+        <p>Dalam 2 menit perangkat ber-agent tampil Online di cabang ini. Jika nomor serinya cocok dengan aset yang sudah ada, agent ditautkan ke aset itu. Jika tidak, aset baru dibuat dengan label Perlu dilengkapi.</p>
+        <p class="small muted">iPhone tidak bisa dipantau.</p>
       </div>
       <div class="panel-body status-line">
         <p>Kode pendaftaran <code>{{ c.kode }}</code></p>
@@ -71,7 +126,7 @@
     </section>
 
     <section class="panel" aria-labelledby="h-akt">
-      <div class="panel-head"><h2 id="h-akt">Aktivitas cabang</h2><a class="btn btn-primary" href="/aktivitas/baru?cabang={{ c.id }}">Catat aktivitas</a></div>
+      <div class="panel-head"><h2 id="h-akt">Aktivitas cabang</h2><a class="btn-text" href="/aktivitas/baru?cabang={{ c.id }}">Catat aktivitas</a></div>
       {% if aktivitas.is_empty() %}
       <p class="panel-body muted">Belum ada aktivitas di cabang ini.</p>
       {% else %}

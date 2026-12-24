@@ -5,4 +5,4 @@
 *.db-wal
 logs/
 /server/backup/
-/server/static/pantauit-agent.exe
+/server/static/pantauit-agent.*

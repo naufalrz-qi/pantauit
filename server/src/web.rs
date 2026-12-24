@@ -82,6 +82,8 @@ async fn keamanan(req: Request, next: Next) -> Response {
     let h = res.headers_mut();
     // static: boleh disimpan, tapi ditanyakan dulu (304), supaya CSS/JS lama tidak terpakai setelah aplikasi di-update
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(if statis { "no-cache" } else { "no-store" }));
+    // browser baru mengirim versi OS aslinya kalau diminta; dipakai klien::agent_cocok
+    h.insert("accept-ch", HeaderValue::from_static("Sec-CH-UA-Platform-Version, Sec-CH-UA-Bitness"));
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000")); // diabaikan browser di http://localhost
@@ -248,6 +250,7 @@ mod tes {
         .execute(&u.db)
         .await
         .unwrap();
+        sqlx::query("UPDATE aset SET rustdesk_id = '987654321', alamat_ip = '10.5.5.5'").execute(&u.db).await.unwrap();
         for (cabang, ket) in [(u.medan, "Kerja di Medan"), (u.denpasar, "Kerja di Denpasar")] {
             sqlx::query("INSERT INTO aktivitas (id, cabang_id, jenis, tgl_kerja, keterangan, dibuat_oleh) VALUES (?1, ?1, 'perbaikan', '2026-12-01', ?2, 1)")
                 .bind(cabang)
@@ -270,7 +273,7 @@ mod tes {
             sqlx::query("INSERT INTO sesi (id_hash, pengguna_id, csrf_token) VALUES (?, ?, 'c')").bind(hash).bind(id).execute(&u.db).await.unwrap();
         }
         let alamat = nyalakan(&u).await;
-        let rahasia = ["HOST-RAHASIA", "10.9.8.7", "203.0.113.9", "AA-BB-CC-DD-EE-FF"];
+        let rahasia = ["HOST-RAHASIA", "10.9.8.7", "203.0.113.9", "AA-BB-CC-DD-EE-FF", "10.5.5.5"];
 
         // AC-16.3: setiap route di router(), kecuali yang memang untuk melihat, ditolak. Route baru ikut dites sendiri.
         let sumber = include_str!("web.rs").split("#[cfg(test)]").next().unwrap();
@@ -293,7 +296,7 @@ mod tes {
         // AC-16.2: orang cabang hanya melihat cabangnya, dan data sensitif tidak ada di HTML
         let (status, html) = minta(alamat, "t-cabang", "GET", &format!("/aset/{medan}")).await;
         assert!(status == 200 && html.contains("PC-MEDAN"));
-        for r in rahasia.iter().chain(&["7.654.321", "sandi-wifi-rahasia", "/ubah", "/aktivitas/baru", "/cabang/"]) {
+        for r in rahasia.iter().chain(&["7.654.321", "sandi-wifi-rahasia", "987654321", "/ubah", "/aktivitas/baru", "/cabang/"]) {
             assert!(!html.contains(r), "{r} bocor");
         }
         assert_eq!(minta(alamat, "t-cabang", "GET", &format!("/aset/{denpasar}")).await.0, 404);
@@ -306,12 +309,23 @@ mod tes {
 
         // AC-16.1: owner melihat semua cabang, dan data sensitif sesuai izinnya; catatan tetap tidak
         let (_, html) = minta(alamat, "t-owner", "GET", &format!("/aset/{medan}")).await;
-        assert!(rahasia.iter().all(|r| html.contains(r)) && html.contains("7.654.321") && !html.contains("sandi-wifi-rahasia"));
+        assert!(rahasia.iter().all(|r| html.contains(r)) && html.contains("7.654.321") && !html.contains("sandi-wifi-rahasia") && !html.contains("987654321"));
         assert_eq!(minta(alamat, "t-owner", "GET", &format!("/aset/{denpasar}")).await.0, 200);
         // AC-16.4: IT juga bisa ditutup data jaringannya, selain itu tetap penuh
         let (_, html) = minta(alamat, "t-sari", "GET", &format!("/aset/{medan}")).await;
         assert!(rahasia.iter().all(|r| !html.contains(r)) && html.contains("7.654.321") && html.contains("sandi-wifi-rahasia"));
+        // FR-18: remote untuk IT, bukan Viewer
+        assert!(html.contains("rustdesk://connection/new/987654321"));
         assert_eq!(minta(alamat, "t-sari", "GET", "/klien").await.0, 200);
+        // FR-19: alamat IP juga tidak bocor lewat form; halaman yang menyebut penjaga cabang tetap terbuka
+        for jalur in ["", "/ubah"] {
+            let (status, html) = minta(alamat, "t-sari", "GET", &format!("/aset/{denpasar}{jalur}")).await;
+            assert!(status == 200 && !html.contains("10.5.5.5"), "{jalur}");
+        }
+        let (status, html) = minta(alamat, "t-sari", "GET", &format!("/cabang/{}", u.medan)).await;
+        // AC-17.10: perangkat tidak dikenali → tetap satu bagian terbuka, tanpa label
+        assert!(status == 200 && html.contains("accept-ch: ") && !html.contains("Cocok untuk perangkat ini"));
+        assert_eq!(html.matches("<details class=\"rekap\" open>").count(), 1);
     }
 
     #[tokio::test]

@@ -2,14 +2,15 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::thread;
+use std::{env, process::Command, thread};
 use std::time::{Duration, Instant};
 
 use pantauit_shared::{
     Disk, Drive, JenisDisk, Kesehatan, Laporan, MAKS_DISK, MAKS_DRIVE, MAKS_GPU, MAKS_HOSTNAME, MAKS_IP, MAKS_NIC, MAKS_RAM, MAKS_TEKS, Nic, Ram, Spek,
+    id_rustdesk_sah,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -94,6 +95,9 @@ impl Kondisi {
             });
             // gagal = tidak dikirim, server menyimpan spesifikasi yang lama
             self.spek = dari_windows(baca_spek).map_err(|e| log(&format!("Spesifikasi tidak bisa dibaca: {e}"))).ok();
+            if let Some(s) = &mut self.spek {
+                s.rustdesk = rustdesk();
+            }
         }
         let total = self.sistem.total_memory();
         Laporan {
@@ -109,6 +113,7 @@ impl Kondisi {
             drive: self.drive(),
             disk: self.disk.clone(),
             spek: self.spek.clone(),
+            cek: Default::default(), // diisi `melapor`
         }
     }
 
@@ -120,13 +125,14 @@ impl Kondisi {
             .filter(|d| !d.is_removable() && d.total_space() > 0)
             .filter_map(|d| {
                 Some(Drive {
-                    huruf: huruf_drive(d.mount_point())?,
+                    huruf: huruf_drive(d.mount_point())?.to_string(),
                     total_gb: (d.total_space() >> 30) as i64,
                     sisa_persen: ((d.available_space() as u128 * 100 / d.total_space() as u128) as i64).min(100),
                 })
             })
             .collect();
-        let terlihat: BTreeSet<char> = drive.iter().map(|d| d.huruf).collect();
+        let huruf = |d: &Drive| d.huruf.chars().next().unwrap_or_default();
+        let terlihat: BTreeSet<char> = drive.iter().map(huruf).collect();
         // ditanyakan ulang hanya jika ada drive yang muncul atau hilang
         if terlihat != self.terlihat {
             match dari_windows(baca_eksternal) {
@@ -134,9 +140,9 @@ impl Kondisi {
                 Err(e) => log(&format!("Jenis drive tidak bisa dibaca: {e}")), // dicoba lagi di laporan berikutnya
             }
         }
-        drive.retain(|d| !self.eksternal.contains(&d.huruf));
-        drive.sort_by_key(|d| d.huruf);
-        drive.dedup_by_key(|d| d.huruf);
+        drive.retain(|d| !self.eksternal.contains(&huruf(d)));
+        drive.sort_by_key(huruf);
+        drive.dedup_by_key(|d| huruf(d));
         drive.truncate(MAKS_DRIVE);
         drive
     }
@@ -149,6 +155,20 @@ fn huruf_drive(p: &Path) -> Option<char> {
         (h, Some(':'), None) if h.is_ascii_alphabetic() => Some(h.to_ascii_uppercase()),
         _ => None,
     }
+}
+
+/// FR-18: ID RustDesk, jika terpasang di Program Files (folder yang tidak bisa ditimpa pengguna biasa).
+/// ponytail: RustDesk yang macet ditinggal saja, paling banyak satu proses per jam; matikan prosesnya jika itu pernah terjadi.
+fn rustdesk() -> Option<String> {
+    let exe = PathBuf::from(env::var_os("ProgramFiles")?).join(r"RustDesk\rustdesk.exe");
+    if !exe.exists() {
+        return None;
+    }
+    let (kirim, terima) = mpsc::channel();
+    thread::spawn(move || kirim.send(Command::new(exe).arg("--get-id").output()));
+    let hasil = terima.recv_timeout(Duration::from_secs(15)).ok()?.ok()?;
+    let id = String::from_utf8_lossy(&hasil.stdout).lines().last()?.trim().to_owned();
+    id_rustdesk_sah(&id).then_some(id)
 }
 
 /// IPv4 yang dipakai di jaringan; loopback dan 169.254.x.x dilewati.
@@ -451,6 +471,7 @@ fn susun_spek(m: Mentah) -> Spek {
         gpu,
         os_build,
         nic,
+        rustdesk: None, // bukan dari WMI, diisi `laporan`
     }
 }
 
@@ -535,7 +556,7 @@ mod tes {
         let l = k.laporan();
         assert_eq!(l.periksa(), Ok(()));
         assert!(serde_json::to_vec(&l).unwrap().len() < pantauit_shared::BATAS_BODY);
-        assert!(l.drive.iter().any(|d| d.huruf == 'C'));
+        assert!(l.drive.iter().any(|d| d.huruf == "C"));
         let spek = l.spek.expect("spesifikasi terbaca di PC developer");
         assert!(spek.cpu.is_some() && spek.cpu_thread.is_some() && !spek.ram.is_empty(), "{spek:?}");
         // AC-12.7: bacaan disk kedua memakai hasil yang sama

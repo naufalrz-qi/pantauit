@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Android 6-8.0 hanya punya tombol navigasi putih, jadi bilahnya di sana dibiarkan gelap -->
+  <style name="Tema" parent="TemaDasar">
+    <item name="android:navigationBarColor">@color/surface</item>
+    <item name="android:windowLightNavigationBar">true</item>
+  </style>
+</resources>

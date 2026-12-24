@@ -1,2 +1,8 @@
 # sqlx mencocokkan checksum migration; akhiran baris tidak boleh berubah
 *.sql text eol=lf
+# skrip sh tidak jalan dengan akhiran baris Windows
+*.sh text eol=lf
+/agent-unix/contoh*.json text eol=lf
+/agent-win7/contoh.json text eol=lf
+# cmd Windows 7 bisa salah membaca file ber-LF
+*.cmd text eol=crlf

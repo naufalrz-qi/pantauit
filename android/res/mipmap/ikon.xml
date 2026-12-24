@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 6 dan 7 belum mengenal adaptive-icon -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:drawable="@color/ink"/>
+  <item android:drawable="@drawable/ikon_depan"/>
+</layer-list>

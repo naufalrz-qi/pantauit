@@ -1,7 +1,8 @@
-//! FR-05, FR-06, FR-14, FR-15: API agent, status koneksi, kondisi dan spesifikasi PC, dan cabut token.
+//! FR-05, FR-06, FR-14, FR-15, FR-19: API agent, status koneksi, kondisi dan spesifikasi PC, penjaga cabang, dan cabut token.
 //! Format JSON-nya ada di crate `shared`, dipakai bersama program agent.
 
-use std::net::IpAddr;
+use std::collections::BTreeSet;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use axum::{
@@ -11,7 +12,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
-use pantauit_shared::{Disk, Drive, Galat, JenisDisk, Kesehatan, Laporan, Pendaftaran, Spek, Terdaftar, bersihkan_seri};
+use pantauit_shared::{Disk, Drive, Galat, HasilCek, JenisDisk, Kesehatan, Laporan, MAKS_CEK, Pendaftaran, Spek, Terdaftar, Tugas, bersihkan_seri};
 use serde_json::{Map, json};
 use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
@@ -28,6 +29,14 @@ fn galat_api(status: StatusCode, pesan: &str) -> Response {
 fn gagal_api(e: sqlx::Error) -> Response {
     tracing::error!("API agent: {e}");
     galat_api(StatusCode::INTERNAL_SERVER_ERROR, "Terjadi kesalahan di server")
+}
+
+/// Android menidurkan aplikasi saat layar mati, jadi agent-nya melapor tiap 5 menit dan boleh terlambat lebih lama.
+const KELONGGARAN_ANDROID: i64 = 15 * 60;
+
+/// BR-01: berapa detik tanpa laporan (atau tanpa hasil cek dari penjaga, BR-23) sebelum datanya dianggap basi.
+pub fn batas_lapor() -> i64 {
+    env_angka("BATAS_TIDAK_MELAPOR_MENIT", 5) * 60
 }
 
 // ---------- FR-05: pendaftaran ----------
@@ -87,10 +96,11 @@ async fn coba_daftar(db: &SqlitePool, p: &Pendaftaran, ip: Option<&str>) -> sqlx
         Some((id, false)) => id,
         None => {
             detail.insert("aset".into(), json!("baru, perlu dilengkapi"));
-            sqlx::query("INSERT INTO aset (klien_id, cabang_id, nama, jenis, nomor_seri, perlu_dilengkapi) VALUES (?, ?, ?, 'pc', ?, 1)")
+            sqlx::query("INSERT INTO aset (klien_id, cabang_id, nama, jenis, nomor_seri, perlu_dilengkapi) VALUES (?, ?, ?, ?, ?, 1)")
                 .bind(klien_id)
                 .bind(cabang_id)
                 .bind(&p.hostname)
+                .bind(if p.os.starts_with("Android") { "hp" } else { "pc" })
                 .bind(&seri)
                 .execute(&mut *tx)
                 .await?
@@ -171,8 +181,8 @@ fn alasan(drive: &[Drive], disk: &[Disk], b: &Batas) -> Vec<String> {
     let mut hasil = Vec::new();
     for d in disk {
         match d.kesehatan {
-            Kesehatan::Peringatan => hasil.push(format!("Disk {}: Windows memprediksi kerusakan", d.model)),
-            Kesehatan::Rusak => hasil.push(format!("Disk {}: rusak menurut Windows", d.model)),
+            Kesehatan::Peringatan => hasil.push(format!("Disk {}: diprediksi akan rusak", d.model)),
+            Kesehatan::Rusak => hasil.push(format!("Disk {}: rusak", d.model)),
             Kesehatan::Sehat | Kesehatan::TidakDiketahui => {}
         }
         if let Some(s) = d.suhu_c.filter(|s| *s >= b.suhu) {
@@ -183,18 +193,23 @@ fn alasan(drive: &[Drive], disk: &[Disk], b: &Batas) -> Vec<String> {
         }
     }
     for d in drive.iter().filter(|d| d.sisa_persen < b.sisa) {
-        hasil.push(format!("Drive {}: sisa {}%", d.huruf, d.sisa_persen));
+        hasil.push(format!("{} sisa {}%", nama_drive(&d.huruf), d.sisa_persen));
     }
     hasil
+}
+
+/// "C" → "Drive C:"; "/home" apa adanya
+fn nama_drive(huruf: &str) -> String {
+    if huruf.len() == 1 && huruf != "/" { format!("Drive {huruf}:") } else { huruf.to_owned() }
 }
 
 fn dari_json<T: serde::de::DeserializeOwned>(s: Option<&str>) -> Vec<T> {
     s.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default()
 }
 
-/// Simpan laporan. false = token tidak dikenal atau sudah dicabut.
+/// Simpan laporan. None = token tidak dikenal atau sudah dicabut; selain itu tugas untuk penjaga cabang (FR-19).
 /// `kini` = jam server (EC-06), dalam detik unix.
-async fn terima(db: &SqlitePool, token: &str, l: &Laporan, ip: Option<&str>, kini: i64) -> sqlx::Result<bool> {
+async fn terima(db: &SqlitePool, token: &str, l: &Laporan, ip: Option<&str>, kini: i64) -> sqlx::Result<Option<Tugas>> {
     let ip_lokal = l.ip_lokal.iter().map(IpAddr::to_string).collect::<Vec<_>>().join(", ");
     let perlu_dicek = !alasan(&l.drive, &l.disk, &Batas::baca()).is_empty();
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
@@ -203,7 +218,7 @@ async fn terima(db: &SqlitePool, token: &str, l: &Laporan, ip: Option<&str>, kin
             .bind(auth::hash_token(token))
             .fetch_optional(&mut *tx)
             .await?;
-    let Some((id, aset_id, online)) = agent else { return Ok(false) };
+    let Some((id, aset_id, online)) = agent else { return Ok(None) };
     sqlx::query(
         "UPDATE agent SET hostname = ?, nomor_seri_lapor = ?, os = ?, ip_lokal = ?, ip_publik = ?, uptime_detik = ?,
                 cpu_persen = ?, ram_persen = ?, ram_total_mb = ?, drive = ?, disk = ?, perlu_dicek = ?, versi_agent = ?,
@@ -238,26 +253,30 @@ async fn terima(db: &SqlitePool, token: &str, l: &Laporan, ip: Option<&str>, kin
             .execute(&mut *tx)
             .await?;
     }
+    let tugas = jaga_cabang(&mut tx, aset_id, &l.cek, kini).await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(Some(tugas))
 }
 
-/// FR-15: merek dan model aset yang masih kosong diisi dari spesifikasi. Isian manual tidak pernah ditimpa.
+/// FR-15, FR-18: merek, model, dan ID RustDesk aset yang masih kosong diisi dari spesifikasi. Isian manual tidak pernah ditimpa.
 async fn isi_aset(tx: &mut SqliteConnection, aset_id: i64, s: &Spek, ip: Option<&str>) -> sqlx::Result<()> {
-    let (merek, model, klien_id): (Option<String>, Option<String>, i64) =
-        sqlx::query_as("SELECT merek, model, klien_id FROM aset WHERE id = ?").bind(aset_id).fetch_one(&mut *tx).await?;
+    let (merek, model, rustdesk, klien_id): (Option<String>, Option<String>, Option<String>, i64) =
+        sqlx::query_as("SELECT merek, model, rustdesk_id, klien_id FROM aset WHERE id = ?").bind(aset_id).fetch_one(&mut *tx).await?;
     let merek_baru = merek.clone().or_else(|| s.pabrikan.as_deref().map(|p| p.chars().take(50).collect()));
     let model_baru = model.clone().or_else(|| s.model.clone());
+    let rustdesk_baru = rustdesk.clone().or_else(|| s.rustdesk.clone());
     let mut detail = Map::new();
     audit::beda(&mut detail, "merek", &merek, &merek_baru);
     audit::beda(&mut detail, "model", &model, &model_baru);
+    audit::beda(&mut detail, "rustdesk_id", &rustdesk, &rustdesk_baru);
     if detail.is_empty() {
         return Ok(());
     }
     // versi naik supaya form yang sedang dibuka tidak diam-diam mengosongkannya lagi (EC-12)
-    sqlx::query("UPDATE aset SET merek = ?, model = ?, versi = versi + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+    sqlx::query("UPDATE aset SET merek = ?, model = ?, rustdesk_id = ?, versi = versi + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
         .bind(&merek_baru)
         .bind(&model_baru)
+        .bind(&rustdesk_baru)
         .bind(aset_id)
         .execute(&mut *tx)
         .await?;
@@ -279,10 +298,108 @@ pub async fn lapor(State(db): State<SqlitePool>, headers: HeaderMap, body: Bytes
         return galat_api(StatusCode::BAD_REQUEST, e);
     }
     match terima(&db, token, &l, auth::ip(&headers).as_deref(), sekarang()).await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => galat_api(StatusCode::UNAUTHORIZED, "Token tidak berlaku"),
+        Ok(Some(t)) if t.cek.is_empty() => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(t)) => Json(t).into_response(),
+        Ok(None) => galat_api(StatusCode::UNAUTHORIZED, "Token tidak berlaku"),
         Err(e) => gagal_api(e),
     }
+}
+
+// ---------- FR-19: penjaga cabang ----------
+
+/// Cek berturut-turut yang tidak dijawab sebelum perangkat dianggap mati, sekitar 3 menit. Satu ping yang hilang, atau
+/// penjaga yang jaringannya belum siap setelah bangun dari sleep, tidak membuat semuanya merah.
+const CEK_GAGAL_MAKS: i64 = 3;
+
+#[derive(sqlx::FromRow)]
+struct Perangkat {
+    id: i64,
+    alamat_ip: String,
+    cek_status: Option<String>,
+    dicek: Option<i64>,
+    menjawab: Option<i64>,
+    cek_gagal: i64,
+}
+
+/// Catat hasil cek dari penjaga, lalu susun alamat untuk cek berikutnya. Kosong jika aset ini bukan penjaga.
+/// Hanya menyentuh perangkat di cabang penjaga itu sendiri (BR-23); hasil untuk alamat lain diabaikan.
+async fn jaga_cabang(tx: &mut SqliteConnection, penjaga_id: i64, hasil: &HasilCek, kini: i64) -> sqlx::Result<Tugas> {
+    let perangkat: Vec<Perangkat> = sqlx::query_as(
+        "SELECT p.id, p.alamat_ip, p.cek_status, unixepoch(p.dicek_at) AS dicek, unixepoch(p.menjawab_at) AS menjawab, p.cek_gagal
+         FROM aset j JOIN aset p ON p.cabang_id = j.cabang_id
+         WHERE j.id = ? AND j.penjaga = 1 AND p.alamat_ip IS NOT NULL AND p.status <> 'dipensiunkan'
+           AND NOT EXISTS (SELECT 1 FROM agent WHERE aset_id = p.id AND aktif = 1)
+         ORDER BY p.id",
+    )
+    .bind(penjaga_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut cek: BTreeSet<Ipv4Addr> = BTreeSet::new();
+    for p in &perangkat {
+        let Ok(ip) = p.alamat_ip.parse() else { continue };
+        cek.insert(ip);
+        let hidup = hasil.hidup.contains(&ip);
+        if !hidup && !hasil.mati.contains(&ip) {
+            continue;
+        }
+        let gagal = match p.dicek {
+            _ if hidup => 0,
+            Some(t) if t >= kini - batas_lapor() => p.cek_gagal + 1,
+            _ => 1, // cek pertama, atau penjaganya baru kembali: hitungan lama tidak berlaku
+        };
+        let lama = p.cek_status.as_deref();
+        let status = if hidup {
+            Some("online")
+        } else if gagal >= CEK_GAGAL_MAKS {
+            Some("offline")
+        } else {
+            lama
+        };
+        sqlx::query(
+            "UPDATE aset SET cek_status = ?2, cek_gagal = ?3, dicek_at = strftime('%Y-%m-%dT%H:%M:%SZ', ?4, 'unixepoch'),
+                    menjawab_at = iif(?3 = 0, strftime('%Y-%m-%dT%H:%M:%SZ', ?4, 'unixepoch'), menjawab_at)
+             WHERE id = ?1",
+        )
+        .bind(p.id)
+        .bind(status)
+        .bind(gagal)
+        .bind(kini)
+        .execute(&mut *tx)
+        .await?;
+        // seperti agent: mati dicatat dengan waktu terakhir menjawab; yang belum pernah menjawab tidak dicatat
+        let waktu = if hidup { Some(kini) } else { p.menjawab };
+        if let (Some(waktu), true) = (waktu, status != lama) {
+            sqlx::query("INSERT INTO riwayat_status (aset_id, status, waktu) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch'))")
+                .bind(p.id)
+                .bind(status)
+                .bind(waktu)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    Ok(Tugas { cek: cek.into_iter().take(MAKS_CEK).collect() })
+}
+
+/// Penjaga satu cabang, untuk ditampilkan.
+#[derive(sqlx::FromRow)]
+pub struct Penjaga {
+    pub id: i64,
+    pub nama: String,
+    pub online: bool,
+    /// perangkat beralamat IP di cabangnya
+    pub jumlah: i64,
+}
+
+pub async fn penjaga(db: &SqlitePool, cabang_id: i64) -> sqlx::Result<Option<Penjaga>> {
+    sqlx::query_as(
+        "SELECT a.id, a.nama, coalesce(g.status_koneksi, '') = 'online' AS online,
+                (SELECT count(*) FROM aset p WHERE p.cabang_id = a.cabang_id AND p.alamat_ip IS NOT NULL AND p.status <> 'dipensiunkan') AS jumlah
+         FROM aset a LEFT JOIN agent g ON g.aset_id = a.id AND g.aktif = 1
+         WHERE a.cabang_id = ? AND a.penjaga = 1 AND a.status <> 'dipensiunkan'",
+    )
+    .bind(cabang_id)
+    .fetch_optional(db)
+    .await
 }
 
 // ---------- Tugas berkala: tandai offline (BR-01, BR-14) ----------
@@ -303,21 +420,26 @@ async fn tandai_offline(db: &SqlitePool, kini: i64, menyala: i64) -> sqlx::Resul
     if kini - menyala <= 600 {
         return Ok(());
     }
-    let batas = kini - env_angka("BATAS_TIDAK_MELAPOR_MENIT", 5) * 60;
+    let batas = kini - batas_lapor();
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     // riwayat dicatat dengan waktu laporan terakhir, bukan waktu pemeriksaan (AC-06.2)
     sqlx::query(
         "INSERT INTO riwayat_status (aset_id, status, waktu)
          SELECT aset_id, 'offline', terakhir_melapor FROM agent
-         WHERE aktif = 1 AND status_koneksi = 'online' AND unixepoch(terakhir_melapor) < ?",
+         WHERE aktif = 1 AND status_koneksi = 'online' AND unixepoch(terakhir_melapor) < ? - iif(os LIKE 'Android%', ?, 0)",
     )
     .bind(batas)
+    .bind(KELONGGARAN_ANDROID)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("UPDATE agent SET status_koneksi = 'offline' WHERE aktif = 1 AND status_koneksi = 'online' AND unixepoch(terakhir_melapor) < ?")
-        .bind(batas)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE agent SET status_koneksi = 'offline'
+         WHERE aktif = 1 AND status_koneksi = 'online' AND unixepoch(terakhir_melapor) < ? - iif(os LIKE 'Android%', ?, 0)",
+    )
+    .bind(batas)
+    .bind(KELONGGARAN_ANDROID)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await
 }
 
@@ -376,7 +498,8 @@ struct Baris {
 }
 
 pub struct PanelDrive {
-    pub huruf: char,
+    /// "Drive C:" atau "/home"
+    pub nama: String,
     pub total_gb: i64,
     pub sisa: i64,
     pub terpakai: i64,
@@ -395,7 +518,8 @@ pub struct PanelDisk {
 pub struct Panel {
     /// None jika pengguna tidak boleh melihat data jaringan; IP dan MAC ikut kosong
     pub hostname: Option<String>,
-    pub windows: String,
+    /// ("Windows", "11 Pro 23H2") atau ("Sistem operasi", "Ubuntu 24.04.1 LTS")
+    pub os: (&'static str, String),
     pub ip_lokal: Option<String>,
     pub ip_publik: Option<String>,
     pub uptime: Option<String>,
@@ -423,7 +547,7 @@ fn lama(detik: i64) -> String {
 fn teks_disk(d: &Disk) -> String {
     let mut s = match d.kesehatan {
         Kesehatan::Sehat => "Sehat",
-        Kesehatan::Peringatan => "Windows memprediksi kerusakan",
+        Kesehatan::Peringatan => "Diprediksi akan rusak",
         Kesehatan::Rusak => "Rusak",
         Kesehatan::TidakDiketahui => "Tidak diketahui",
     }
@@ -453,7 +577,7 @@ fn teks_ram(ram: &[pantauit_shared::Ram]) -> String {
 }
 
 /// Baris panel Spesifikasi. Yang tidak diketahui tidak ditampilkan.
-fn baris_spek(s: &Spek, windows: &str, disk: &[Disk]) -> Vec<(&'static str, String)> {
+fn baris_spek(s: &Spek, os: &(&'static str, String), disk: &[Disk]) -> Vec<(&'static str, String)> {
     let mut b: Vec<(&'static str, Option<String>)> = vec![
         ("Pabrikan", s.pabrikan.clone()),
         ("Model", s.model.clone()),
@@ -481,7 +605,7 @@ fn baris_spek(s: &Spek, windows: &str, disk: &[Disk]) -> Vec<(&'static str, Stri
         })
         .collect();
     b.push(("Penyimpanan", (!penyimpanan.is_empty()).then(|| penyimpanan.join(" + "))));
-    b.push(("Windows", Some(s.os_build.as_ref().map_or(windows.to_owned(), |o| format!("{windows}, {o}")))));
+    b.push((os.0, Some(s.os_build.as_ref().map_or(os.1.clone(), |o| format!("{}, {o}", os.1)))));
     b.extend(s.nic.iter().map(|n| ("MAC", Some(format!("{} ({})", n.mac, n.nama)))));
     b.into_iter().filter_map(|(k, v)| Some((k, v?))).collect()
 }
@@ -501,13 +625,13 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64, jaringan: bool) -
     let batas = Batas::baca();
     let drive = dari_json::<Drive>(b.drive.as_deref())
         .into_iter()
-        .map(|d| PanelDrive { huruf: d.huruf, total_gb: d.total_gb, sisa: d.sisa_persen, terpakai: 100 - d.sisa_persen, warn: d.sisa_persen < batas.sisa })
+        .map(|d| PanelDrive { nama: nama_drive(&d.huruf), total_gb: d.total_gb, sisa: d.sisa_persen, terpakai: 100 - d.sisa_persen, warn: d.sisa_persen < batas.sisa })
         .collect();
     let disk_mentah = dari_json::<Disk>(b.disk.as_deref());
-    let windows = b.os.strip_prefix("Windows ").unwrap_or(&b.os).to_owned();
+    let os = b.os.strip_prefix("Windows ").map_or(("Sistem operasi", b.os.clone()), |w| ("Windows", w.to_owned()));
     let spek = b.spek.as_deref().and_then(|s| serde_json::from_str::<Spek>(s).ok());
     let spek = spek.map(|s| if jaringan { s } else { Spek { nic: Vec::new(), ..s } });
-    let spek = spek.map(|s| baris_spek(&s, &windows, &disk_mentah)).unwrap_or_default();
+    let spek = spek.map(|s| baris_spek(&s, &os, &disk_mentah)).unwrap_or_default();
     let disk = disk_mentah
         .into_iter()
         .map(|d| PanelDisk {
@@ -523,7 +647,7 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64, jaringan: bool) -
         })
         .collect();
     Ok(Some(Panel {
-        windows,
+        os,
         hostname: jaringan.then_some(b.hostname),
         ip_lokal: b.ip_lokal.filter(|s| jaringan && !s.is_empty()),
         ip_publik: b.ip_publik.filter(|_| jaringan),
@@ -628,7 +752,7 @@ mod tes {
         let t1 = token(&u, &daftar(&medan, "KASIR-01", "Default string")).await;
         let t2 = token(&u, &pc(&medan, "Default string", &t1)).await;
         assert_eq!(aset().await, [(1, 1)]);
-        assert!(!terima(&u.db, &t1, &laporan(json!({})), None, JAM_10).await.unwrap());
+        assert!(terima(&u.db, &t1, &laporan(json!({})), None, JAM_10).await.unwrap().is_none());
         // token sudah dicabut dari halaman aset: tetap PC yang sama
         cabut_agent(&u.db, &u.admin, 1).await.unwrap();
         let t3 = token(&u, &pc(&medan, "", &t2)).await;
@@ -661,7 +785,7 @@ mod tes {
         let t = token(&u, &daftar(&kode(&u, u.medan).await, "PC-01", "5CG1234XYZ")).await;
         assert_eq!(status(&u).await, ("offline".into(), None));
         // AC-06.1
-        assert!(terima(&u.db, &t, &laporan(json!({})), None, JAM_10).await.unwrap());
+        assert!(terima(&u.db, &t, &laporan(json!({})), None, JAM_10).await.unwrap().is_some());
         assert_eq!(status(&u).await, ("online".into(), Some("2026-12-18T03:00:00Z".into())));
         // masih dalam 5 menit
         tandai_offline(&u.db, JAM_10 + 300, 0).await.unwrap();
@@ -680,7 +804,7 @@ mod tes {
         let lain = pengguna_it(&u, 2, "doni", Some(klien + 1)).await;
         assert!(matches!(cabut_agent(&u.db, &lain, aset).await, Err(Gagal::TidakAda)));
         cabut_agent(&u.db, &u.admin, aset).await.unwrap();
-        assert!(!terima(&u.db, &t, &laporan(json!({})), None, JAM_10 + 600).await.unwrap());
+        assert!(terima(&u.db, &t, &laporan(json!({})), None, JAM_10 + 600).await.unwrap().is_none());
         assert_eq!(riwayat(&u).await.len(), 2);
     }
 
@@ -692,7 +816,7 @@ mod tes {
         for salah in [
             json!({"cpu_persen": 250}),
             json!({ "drive": banyak }),
-            json!({"drive": [{"huruf": "1", "total_gb": 1, "sisa_persen": 1}]}),
+            json!({"drive": [{"huruf": "", "total_gb": 1, "sisa_persen": 1}]}),
             json!({"ram_total_mb": 0}),
             json!({"hostname": ""}),
             json!({"disk": [{"model": "", "jenis": "ssd", "kesehatan": "sehat", "suhu_c": null, "aus_persen": null}]}),
@@ -700,6 +824,8 @@ mod tes {
             json!({"spek": {"ram": [{"kapasitas_mb": 0}]}}),
             json!({"spek": {"gpu": ["a", "b", "c", "d", "e"]}}),
             json!({"spek": {"nic": [{"nama": "Realtek", "mac": ""}]}}),
+            json!({"spek": {"rustdesk": "123/../456"}}),
+            json!({"cek": {"hidup": vec!["10.0.0.1"; 60], "mati": vec!["10.0.0.2"; 41]}}),
         ] {
             assert!(laporan(salah.clone()).periksa().is_err(), "harusnya ditolak: {salah}");
         }
@@ -715,11 +841,127 @@ mod tes {
         let disk = |kesehatan: &str, suhu: Option<i64>, aus: Option<i64>| json!({"disk": [{"model": "WDC", "jenis": "hdd", "kesehatan": kesehatan, "suhu_c": suhu, "aus_persen": aus}]});
         let drive = |sisa: i64| json!({"drive": [{"huruf": "D", "total_gb": 900, "sisa_persen": sisa}]});
         assert!(cek(json!({"cpu_persen": 100, "ram_persen": 98})).is_empty()); // AC-14.7
-        assert_eq!(cek(disk("peringatan", None, None)), ["Disk WDC: Windows memprediksi kerusakan"]); // AC-14.4
+        assert_eq!(cek(disk("peringatan", None, None)), ["Disk WDC: diprediksi akan rusak"]); // AC-14.4
         assert!(cek(disk("tidak_diketahui", None, None)).is_empty()); // AC-14.3
         assert_eq!((cek(drive(9)), cek(drive(10)).len()), (vec!["Drive D: sisa 9%".to_owned()], 0)); // AC-14.5
         assert_eq!((cek(disk("sehat", Some(60), None)), cek(disk("sehat", Some(59), None)).len()), (vec!["Disk WDC: 60°C".to_owned()], 0)); // AC-14.6
         assert_eq!(cek(disk("sehat", None, Some(93))), ["Disk WDC: aus 93%"]);
+    }
+
+    /// FR-17: laporan contoh dari agent Linux dan Android. Yang Linux sekaligus hasil yang diharapkan `agent-unix/tes.sh`.
+    #[tokio::test]
+    async fn linux_dan_android() {
+        let u = siapkan().await;
+        let kode = kode(&u, u.medan).await;
+        let linux: Laporan = serde_json::from_str(include_str!("../../agent-unix/contoh.json")).unwrap();
+        assert_eq!(linux.periksa(), Ok(()));
+        for contoh in [include_str!("../../agent-unix/contoh-bsd.json"), include_str!("../../agent-win7/contoh.json")] {
+            assert_eq!(serde_json::from_str::<Laporan>(contoh).unwrap().periksa(), Ok(()));
+        }
+        let t = token(&u, &Pendaftaran { os: linux.os.clone(), ..daftar(&kode, "srv-web", "SN-LNX") }).await;
+        terima(&u.db, &t, &linux, None, JAM_10).await.unwrap();
+        let p = panel(&u.db, 1, 420, true).await.unwrap().unwrap();
+        assert_eq!(p.drive.iter().map(|d| d.nama.as_str()).collect::<Vec<_>>(), ["/", "/home"]);
+        assert_eq!(p.os.0, "Sistem operasi");
+        assert_eq!(alasan(&linux.drive, &[], &Batas { sisa: 10, suhu: 60, aus: 90 }), ["/home sisa 5%"]);
+
+        let android: Laporan = serde_json::from_value(json!({
+            "hostname": "Galaxy Tab A9", "nomor_seri": "ANDROID-9774D56D682E549C", "os": "Android 14", "ip_lokal": ["192.168.1.40"],
+            "uptime_detik": 86400, "versi_agent": "1.0.0", "cpu_persen": null, "ram_persen": 61, "ram_total_mb": 3700,
+            "drive": [{"huruf": "Penyimpanan", "total_gb": 50, "sisa_persen": 40}], "disk": [],
+            "spek": {"pabrikan": "samsung", "model": "SM-X110", "cpu": "MediaTek MT8781", "cpu_core": 8, "os_build": "API 34, patch 2024-05-01"}
+        }))
+        .unwrap();
+        assert_eq!(android.periksa(), Ok(()));
+        let t = token(&u, &Pendaftaran { os: android.os.clone(), ..daftar(&kode, "Galaxy Tab A9", "ANDROID-9774D56D682E549C") }).await;
+        terima(&u.db, &t, &android, None, JAM_10).await.unwrap();
+        let jenis: Vec<String> = sqlx::query_scalar("SELECT jenis FROM aset ORDER BY id").fetch_all(&u.db).await.unwrap();
+        assert_eq!(jenis, ["pc", "hp"]);
+
+        // Android boleh diam 20 menit, komputer 5 menit
+        let online = async || -> Vec<bool> { sqlx::query_scalar("SELECT status_koneksi = 'online' FROM agent ORDER BY id").fetch_all(&u.db).await.unwrap() };
+        tandai_offline(&u.db, JAM_10 + 20 * 60, 0).await.unwrap();
+        assert_eq!(online().await, [false, true]);
+        tandai_offline(&u.db, JAM_10 + 20 * 60 + 1, 0).await.unwrap();
+        assert_eq!(online().await, [false, false]);
+        assert_eq!(riwayat(&u).await.len(), 4);
+
+        // FR-18: ID RustDesk dari agent mengisi yang kosong, isian manual tidak ditimpa
+        let id = async || -> Option<String> { sqlx::query_scalar("SELECT rustdesk_id FROM aset WHERE id = 1").fetch_one(&u.db).await.unwrap() };
+        assert_eq!(id().await.as_deref(), Some("123456789"));
+        sqlx::query("UPDATE aset SET rustdesk_id = 'server-web' WHERE id = 1").execute(&u.db).await.unwrap();
+        let mut tx = u.db.begin().await.unwrap();
+        isi_aset(&mut tx, 1, &linux.spek.unwrap(), None).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(id().await.as_deref(), Some("server-web"));
+    }
+
+    /// FR-19, BR-23
+    #[tokio::test]
+    async fn penjaga_cabang() {
+        use crate::aset::{Data, simpan};
+        let u = siapkan().await;
+        let alat = async |nama: &str, cabang, ip: &str| {
+            let d = Data { jenis: "printer".into(), alamat_ip: ip.into(), ..data(nama, cabang) };
+            simpan(&u.db, &u.admin, None, &d).await.unwrap()
+        };
+        let printer = alat("PRN-MDN", u.medan, "192.168.1.50").await;
+        let cctv = alat("CCTV-MDN", u.medan, "192.168.1.51").await;
+        let binjai = alat("PRN-BJI", u.binjai, "192.168.1.50").await; // IP sama di cabang lain
+        let t = token(&u, &daftar(&kode(&u, u.medan).await, "PC-01", "")).await;
+        let pc: i64 = sqlx::query_scalar("SELECT aset_id FROM agent").fetch_one(&u.db).await.unwrap();
+        let lapor = async |menit: i64, hidup: &[&str], mati: &[&str]| -> Vec<String> {
+            let l = laporan(json!({"cek": {"hidup": hidup, "mati": mati}}));
+            let tugas = terima(&u.db, &t, &l, None, JAM_10 + menit * 60).await.unwrap().unwrap();
+            tugas.cek.iter().map(Ipv4Addr::to_string).collect()
+        };
+        type Hasil = (Option<String>, Option<String>);
+        let hasil = async |id: i64| -> Hasil {
+            sqlx::query_as("SELECT cek_status, strftime('%H:%M', menjawab_at) FROM aset WHERE id = ?").bind(id).fetch_one(&u.db).await.unwrap()
+        };
+        let mati_jam = |jam: &str| (Some("offline".to_owned()), Some(jam.to_owned()));
+        let hidup_jam = |jam: &str| (Some("online".to_owned()), Some(jam.to_owned()));
+        let (a, b) = ("192.168.1.50", "192.168.1.51");
+
+        // AC-19.2: bukan penjaga → tidak diberi tugas, dan hasil cek yang dikirimnya diabaikan
+        assert!(lapor(0, &[a], &[]).await.is_empty());
+        assert_eq!(hasil(printer).await, (None, None));
+        sqlx::query("UPDATE aset SET penjaga = 1 WHERE id = ?").bind(pc).execute(&u.db).await.unwrap();
+        assert_eq!(lapor(1, &[], &[]).await, [a, b]);
+
+        // AC-19.1: yang menjawab langsung online; yang tidak, baru mati setelah 3 cek berturut-turut
+        lapor(2, &[a, "10.0.0.9"], &[b]).await;
+        lapor(3, &[a], &[b]).await;
+        assert_eq!((hasil(printer).await, hasil(cctv).await), (hidup_jam("03:03"), (None, None)));
+        lapor(4, &[a], &[b]).await;
+        assert_eq!(hasil(cctv).await, (Some("offline".into()), None));
+        assert_eq!(hasil(binjai).await, (None, None)); // AC-19.2: cabang lain tidak tersentuh
+        // satu cek gagal lalu menjawab lagi: hitungannya mulai dari nol
+        lapor(5, &[b], &[a]).await;
+        lapor(6, &[a, b], &[]).await;
+        lapor(7, &[b], &[a]).await;
+        lapor(8, &[b], &[a]).await;
+        assert_eq!(hasil(printer).await, hidup_jam("03:06"));
+
+        // AC-19.4: penjaga hilang 2 jam. Cek pertamanya gagal semua (jaringannya belum siap) → belum ada yang mati
+        lapor(128, &[], &[a, b]).await;
+        assert_eq!((hasil(printer).await, hasil(cctv).await), (hidup_jam("03:06"), hidup_jam("03:08")));
+        lapor(129, &[b], &[a]).await;
+        lapor(130, &[b], &[a]).await;
+        assert_eq!((hasil(printer).await, hasil(cctv).await), (mati_jam("03:06"), hidup_jam("05:10")));
+        // riwayat: mati dicatat dengan waktu terakhir menjawab, yang belum pernah menjawab tidak dicatat
+        let riwayat = async |id: i64| -> Vec<String> {
+            sqlx::query_scalar("SELECT status || strftime(' %H:%M', waktu) FROM riwayat_status WHERE aset_id = ? ORDER BY id").bind(id).fetch_all(&u.db).await.unwrap()
+        };
+        assert_eq!(riwayat(printer).await, ["online 03:02", "offline 03:06"]);
+        assert_eq!(riwayat(cctv).await, ["online 03:05"]);
+
+        // dipensiunkan atau punya agent sendiri → tidak dicek lagi
+        sqlx::query("UPDATE aset SET status = 'dipensiunkan' WHERE id = ?").bind(cctv).execute(&u.db).await.unwrap();
+        assert_eq!(lapor(131, &[], &[]).await, [a]);
+        sqlx::query("INSERT INTO agent (aset_id, token_hash, aktif, hostname, os, versi_agent) VALUES (?, 'x', 1, 'NAS', 'Linux', '1.1.0')").bind(printer).execute(&u.db).await.unwrap();
+        assert!(lapor(132, &[a], &[]).await.is_empty());
+        assert_eq!(hasil(printer).await, mati_jam("03:06"));
     }
 
     #[tokio::test]
@@ -734,10 +976,10 @@ mod tes {
         let p = panel(&u.db, 1, 420, true).await.unwrap().unwrap();
         // AC-14.1
         assert_eq!((p.cpu, p.ram), (Some(37), Some((81, " dari 16 GB".into()))));
-        assert_eq!((p.drive[0].huruf, p.drive[0].sisa, p.drive[0].total_gb, p.drive[0].warn), ('C', 42, 476, false));
+        assert_eq!((p.drive[0].nama.as_str(), p.drive[0].sisa, p.drive[0].total_gb, p.drive[0].warn), ("Drive C:", 42, 476, false));
         // AC-14.2, AC-14.3
         assert_eq!(p.disk.iter().map(|d| d.teks.as_str()).collect::<Vec<_>>(), ["Sehat, 38°C, aus 12%", "Tidak diketahui, suhu –"]);
-        assert_eq!((p.windows.as_str(), p.uptime.as_deref(), p.ip_lokal.as_deref()), ("11 Pro 23H2", Some("3 hari 4 jam"), Some("192.168.1.23")));
+        assert_eq!((p.os.1.as_str(), p.uptime.as_deref(), p.ip_lokal.as_deref()), ("11 Pro 23H2", Some("3 hari 4 jam"), Some("192.168.1.23")));
         let dicek: bool = sqlx::query_scalar("SELECT perlu_dicek = 1 FROM agent").fetch_one(&u.db).await.unwrap();
         assert!(!dicek);
         // AC-15.3: agent 1.0.0 tidak mengirim spesifikasi

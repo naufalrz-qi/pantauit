@@ -21,7 +21,7 @@
     <div class="detail">
       <section class="panel" id="p-status" aria-label="Status">
         <div class="panel-body status-line">
-          <span class="led" data-status="{{ pantau }}">{{ label_pantau() }}{% if let Some(t) = a.terakhir %}, melapor <time data-time="{{ t }}">{{ t }}</time>{% else if a.koneksi.is_none() %}: belum ada agent{% endif %}</span>
+          <span class="led" data-status="{{ pantau }}">{{ label_pantau() }}{% if let Some(t) = a.terakhir %}, {% if a.lewat_penjaga %}menjawab{% else %}melapor{% endif %} <time data-time="{{ t }}">{{ t }}</time>{% else if a.koneksi.is_none() && !a.lewat_penjaga %}: belum ada agent{% endif %}</span>
           <span class="row-name">{% if a.perlu_dicek %}<span class="badge" data-status="perlu-dicek">Perlu dicek</span>{% endif %}{% if a.perlu_dilengkapi %}<span class="badge" data-status="perlu-dilengkapi">Perlu dilengkapi</span>{% endif %}<span class="mono small muted">{{ a.kode_aset }}</span></span>
         </div>
       </section>
@@ -41,6 +41,9 @@
             {% if let Some(t) = a.garansi_sampai %}<dt>Garansi sampai</dt><dd>{{ tanggal(t) }}</dd>{% endif %}
             {% if let Some(h) = a.harga_beli %}<dt>Harga beli</dt><dd class="num">{{ rupiah(h) }}</dd>{% endif %}
             <dt>Status</dt><dd>{% if a.status == "aktif" %}{{ status() }}{% else %}<span class="badge" data-status="{{ a.status }}">{{ status() }}</span>{% endif %}</dd>
+            {% if let Some(r) = a.rustdesk_id %}<dt>Remote desktop</dt><dd><a class="btn" href="rustdesk://connection/new/{{ r }}">Buka RustDesk</a> <span class="mono small muted">ID {{ r }}</span></dd>{% endif %}
+            {% if let Some(i) = a.alamat_ip %}<dt>Alamat IP</dt><dd class="mono">{{ i }}</dd>{% endif %}
+            {% if a.penjaga %}{% if let Some(p) = penjaga %}<dt>Penjaga cabang</dt><dd>Ya, untuk {{ p.jumlah }} perangkat beralamat IP di {{ a.cabang }}</dd>{% endif %}{% endif %}
             {% if let Some(c) = a.catatan %}<dt>Catatan</dt><dd>{{ c }}</dd>{% endif %}
           </dl>
         </section>
@@ -62,11 +65,11 @@
         {% if let Some(g) = agent %}
         {% if let Some(t) = a.terakhir %}
         <section class="panel" id="p-kondisi" aria-labelledby="h-kondisi">
-          <div class="panel-head"><h2 id="h-kondisi">Kondisi PC</h2><span class="small muted">dari laporan <time data-time="{{ t }}">{{ t }}</time></span></div>
+          <div class="panel-head"><h2 id="h-kondisi">Kondisi perangkat</h2><span class="small muted">dari laporan <time data-time="{{ t }}">{{ t }}</time></span></div>
           <dl class="panel-body kv">
             {% if let Some(c) = g.cpu %}<dt>CPU</dt><dd class="meter"><span class="num">{{ c }}%</span><span class="bar" style="--p:{{ c }}%"></span></dd>{% endif %}
             {% if let Some(r) = g.ram %}<dt>RAM</dt><dd class="meter"><span class="num">{{ r.0 }}%{{ r.1 }}</span><span class="bar" style="--p:{{ r.0 }}%"></span></dd>{% endif %}
-            {% for d in g.drive %}<dt>Drive {{ d.huruf }}:</dt><dd class="meter"><span class="num{% if d.warn %} warn{% endif %}">Sisa {{ d.sisa }}% dari {{ d.total_gb }} GB</span><span class="bar"{% if d.warn %} data-status="warn"{% endif %} style="--p:{{ d.terpakai }}%"></span></dd>{% endfor %}
+            {% for d in g.drive %}<dt>{{ d.nama }}</dt><dd class="meter"><span class="num{% if d.warn %} warn{% endif %}">Sisa {{ d.sisa }}% dari {{ d.total_gb }} GB</span><span class="bar"{% if d.warn %} data-status="warn"{% endif %} style="--p:{{ d.terpakai }}%"></span></dd>{% endfor %}
             {% for d in g.disk %}<dt>{{ d.judul }}</dt><dd><span class="mono small">{{ d.model }}</span>{{ d.ukuran }}<br><span{% if d.warn %} class="warn"{% endif %}>{{ d.teks }}</span></dd>{% endfor %}
           </dl>
         </section>
@@ -86,14 +89,34 @@
           <div class="panel-head"><h2 id="h-spek">Spesifikasi</h2></div>
           <dl class="panel-body kv">
             {% for s in g.spek %}<dt>{{ s.0 }}</dt><dd>{{ s.1 }}</dd>{% endfor %}
-            {% if g.spek.is_empty() %}<dt>Windows</dt><dd>{{ g.windows }}</dd>{% endif %}
+            {% if g.spek.is_empty() %}<dt>{{ g.os.0 }}</dt><dd>{{ g.os.1 }}</dd>{% endif %}
           </dl>
           {% if g.spek.is_empty() && !sesi.viewer() %}<p class="panel-body small muted">Agent {{ g.versi }} belum mengirim spesifikasi lengkap. Pasang ulang agent dengan perintah di halaman cabang <a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>.</p>{% endif %}
+        </section>
+        {% else if a.lewat_penjaga %}
+        <section class="panel" id="p-agent" aria-labelledby="h-agent">
+          <div class="panel-head"><h2 id="h-agent">Cek jaringan</h2></div>
+          {% if let Some(p) = penjaga %}
+          <dl class="panel-body kv">
+            <dt>Penjaga cabang</dt><dd><a href="/aset/{{ p.id }}">{{ p.nama }}</a></dd>
+            <dt>Terakhir dicek</dt><dd>{% if let Some(t) = a.dicek_at %}<time data-time="{{ t }}">{{ t }}</time>{% else %}Belum pernah{% endif %}</dd>
+            <dt>Terakhir menjawab</dt><dd>{% if let Some(t) = a.terakhir %}<time data-time="{{ t }}">{{ t }}</time>{% else %}Belum pernah{% endif %}</dd>
+          </dl>
+          {% if !p.online %}
+          <p class="panel-body small muted">Penjaga cabang sedang tidak melapor, jadi hidup atau matinya perangkat ini tidak diketahui.</p>
+          {% else if a.koneksi.is_none() %}
+          <p class="panel-body small muted">Menunggu hasil cek, paling lama 5 menit.{% if !sesi.viewer() %} Kalau tetap kosong, pasang ulang agent di {{ p.nama }}: pengecekan butuh agent Windows 1.3.0 atau Linux/macOS 1.1.0 ke atas. Jika itu PC Windows 7, 8, atau 32-bit, pilih komputer lain.{% endif %}</p>
+          {% else if a.terakhir.is_none() && !sesi.viewer() %}
+          <p class="panel-body small muted">Periksa alamat IP-nya, dan pastikan ping tidak dimatikan di perangkat itu.</p>
+          {% endif %}
+          {% else %}
+          <p class="panel-body">Cabang ini belum punya penjaga, jadi perangkat ini belum dicek.{% if !sesi.viewer() %} Caranya ada di halaman cabang <a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>.{% endif %}</p>
+          {% endif %}
         </section>
         {% else %}
         <section class="panel" id="p-agent" aria-labelledby="h-agent">
           <div class="panel-head"><h2 id="h-agent">Agent</h2></div>
-          <p class="panel-body">Belum ada agent di aset ini.{% if !sesi.viewer() %} Cara memasangnya ada di halaman cabang <a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>.{% endif %}</p>
+          <p class="panel-body">Belum ada agent di aset ini.{% if !sesi.viewer() %}{% if bisa_dicek_penjaga() %} Isi alamat IP lewat Ubah supaya dicek penjaga cabang.{% else %} Cara memasangnya ada di halaman cabang <a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>.{% endif %}{% endif %}</p>
         </section>
         {% endif %}
         {% if !riwayat.is_empty() %}
@@ -101,7 +124,7 @@
           <div class="panel-head"><h2 id="h-riwayat">Riwayat status</h2><span class="small muted">30 terakhir</span></div>
           <ul class="rows">
             {% for r in riwayat %}
-            <li class="row"><span class="row-name">{% if r.0 %}<span class="led" data-status="online">Mulai melapor</span>{% else %}<span class="led" data-status="tidak-melapor">Berhenti melapor</span>{% endif %}</span><span class="row-end">{{ tanggal_jam(r.1) }} {{ zona() }}</span></li>
+            <li class="row"><span class="row-name">{% if r.0 %}<span class="led" data-status="online">Mulai {% if a.lewat_penjaga %}menjawab{% else %}melapor{% endif %}</span>{% else %}<span class="led" data-status="tidak-melapor">Berhenti {% if a.lewat_penjaga %}menjawab{% else %}melapor{% endif %}</span>{% endif %}</span><span class="row-end">{{ tanggal_jam(r.1) }} {{ zona() }}</span></li>
             {% endfor %}
           </ul>
         </section>
@@ -109,7 +132,7 @@
       </div>
 
       <section class="panel" id="p-akt" aria-labelledby="h-akt">
-        <div class="panel-head"><h2 id="h-akt">Aktivitas</h2>{% if !sesi.viewer() %}<a class="btn btn-primary" href="/aktivitas/baru?aset={{ a.id }}">Catat aktivitas</a>{% endif %}</div>
+        <div class="panel-head"><h2 id="h-akt">Aktivitas</h2>{% if !sesi.viewer() %}<a class="btn-text" href="/aktivitas/baru?aset={{ a.id }}">Catat aktivitas</a>{% endif %}</div>
         {% if aktivitas.is_empty() %}
         <p class="panel-body muted">Belum ada aktivitas di aset ini.</p>
         {% else %}
@@ -128,7 +151,7 @@
 <form id="f-cabut" method="post" action="/aset/{{ a.id }}/cabut"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"></form>
 <dialog id="dlg-cabut" aria-labelledby="dlg-cabut-h">
   <h2 id="dlg-cabut-h">Cabut token agent {{ a.nama }}?</h2>
-  <p>Server berhenti menerima laporan dari komputer ini. Agent harus didaftarkan ulang supaya terpantau lagi.</p>
+  <p>Server berhenti menerima laporan dari perangkat ini. Agent harus didaftarkan ulang supaya terpantau lagi.</p>
   <div class="dialog-act">
     <button type="button" class="btn" data-close>Batal</button>
     <button type="button" class="btn btn-danger" data-confirm-ok>Cabut token</button>
