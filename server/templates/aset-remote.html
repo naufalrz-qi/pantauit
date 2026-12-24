@@ -1,0 +1,20 @@
+{% extends "dasar.html" %}
+{% block judul %}Remote {{ a.nama }}{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <a class="back" href="/aset/{{ a.id }}" aria-label="Akhiri dan kembali ke {{ a.nama }}"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
+    <h1>Remote {{ a.nama }}</h1>
+    <div class="pagehead-act"><button type="button" class="btn" id="r-penuh" hidden>Layar penuh</button><a class="btn" id="r-akhiri" href="/aset/{{ a.id }}">Akhiri</a></div>
+  </header>
+  <div class="content">
+    <section class="panel" aria-label="Layar {{ a.nama }}">
+      <div class="panel-body remote">
+        <p id="r-status" role="status">Menghubungi {{ a.nama }}…</p>
+        <button type="button" class="btn" id="r-ulang" hidden>Minta lagi</button>
+        <canvas id="r-layar" tabindex="0" hidden aria-label="Layar {{ a.nama }}. Keyboard dan mouse diteruskan ke perangkat itu. Tekan Ctrl+Alt+Home untuk keluar dari layar ini."></canvas>
+        <noscript><p>Remote butuh JavaScript.</p></noscript>
+      </div>
+    </section>
+  </div>
+  <script type="module" src="/static/js/remote.js?v={{ crate::VERSI }}"></script>
+{% endblock %}

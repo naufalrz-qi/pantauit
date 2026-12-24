@@ -13,7 +13,7 @@ use sqlx::SqlitePool;
 use tower_http::services::ServeDir;
 
 use crate::auth::{self, Sesi};
-use crate::{agent, aktivitas, aset, audit, backup, beranda, impor, klien, pengguna};
+use crate::{agent, aktivitas, aset, audit, backup, beranda, impor, klien, pengguna, remote};
 
 pub fn router(db: SqlitePool) -> Router {
     Router::new()
@@ -37,6 +37,8 @@ pub fn router(db: SqlitePool) -> Router {
         .route("/aset/{id}/ubah", get(aset::form_ubah).post(aset::ubah))
         .route("/aset/{id}/hapus", post(aset::hapus))
         .route("/aset/{id}/cabut", post(agent::cabut))
+        .route("/aset/{id}/remote", get(remote::halaman_remote))
+        .route("/aset/{id}/remote/ws", get(remote::ws))
         .route("/aktivitas", get(aktivitas::daftar))
         .route("/aktivitas/ekspor.xlsx", get(aktivitas::ekspor))
         .route("/aktivitas/baru", get(aktivitas::form_baru).post(aktivitas::tambah))
@@ -58,6 +60,10 @@ pub fn router(db: SqlitePool) -> Router {
         .route("/backup/{nama}", get(backup::unduh))
         .route("/api/agent/daftar", post(agent::daftar).layer(DefaultBodyLimit::max(pantauit_shared::BATAS_BODY)))
         .route("/api/agent/lapor", post(agent::lapor).layer(DefaultBodyLimit::max(pantauit_shared::BATAS_BODY)))
+        .route("/api/agent/remote", get(remote::tunggu))
+        .route("/api/agent/remote/{sesi}/layar", post(remote::layar).layer(DefaultBodyLimit::max(remote::BATAS_LAYAR)))
+        .route("/api/agent/remote/{sesi}/masukan", get(remote::masukan))
+        .route("/api/agent/remote/{sesi}/akhir", post(remote::akhir).layer(DefaultBodyLimit::max(pantauit_shared::BATAS_BODY)))
         .nest_service("/static", ServeDir::new("static"))
         .fallback(tidak_ditemukan)
         .layer(middleware::from_fn(keamanan))
@@ -341,5 +347,98 @@ mod tes {
         let r = super::galat(axum::http::StatusCode::NOT_FOUND, "x", "y");
         let html = String::from_utf8(axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
         assert!(html.contains(&format!("/static/css/app.css?v={}", crate::VERSI)), "{html}");
+    }
+
+    /// FR-20: browser lewat WebSocket sungguhan, agent lewat HTTP seperti `agent/src/remote.rs`.
+    #[tokio::test]
+    async fn remote() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::{connect_async, tungstenite::{Message, client::IntoClientRequest}};
+
+        let u = siapkan().await;
+        let pc = crate::aset::simpan(&u.db, &u.admin, None, &data("PC-KASIR", u.medan)).await.unwrap();
+        for (jenis, token) in [("agent", "tok"), ("sesi", "t-admin")] {
+            let hash = crate::auth::hash_token(token);
+            let sql = if jenis == "agent" {
+                "INSERT INTO agent (aset_id, token_hash, aktif, hostname, os, versi_agent, status_koneksi) VALUES (?2, ?1, 1, 'PC', 'Windows 11 Pro', '1.5.0', 'online')"
+            } else {
+                "INSERT INTO sesi (id_hash, pengguna_id, csrf_token) VALUES (?1, 1, ?2)"
+            };
+            sqlx::query(sql).bind(hash).bind(pc).execute(&u.db).await.unwrap();
+        }
+        let alamat = nyalakan(&u).await;
+        let sambung = async |asal: &str| {
+            let mut r = format!("ws://{alamat}/aset/{pc}/remote/ws").into_client_request().unwrap();
+            r.headers_mut().insert("cookie", "sesi=t-admin".parse().unwrap());
+            r.headers_mut().insert("origin", asal.parse().unwrap());
+            connect_async(r).await.map(|x| x.0)
+        };
+        let agent = async |metode: &str, jalur: &str, isi: &str| {
+            let kirim = format!(
+                "{metode} /api/agent/remote{jalur} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer tok\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{isi}",
+                isi.len()
+            );
+            let mut s = tokio::net::TcpStream::connect(alamat).await.unwrap();
+            s.write_all(kirim.as_bytes()).await.unwrap();
+            let mut balasan = String::new();
+            s.read_to_string(&mut balasan).await.unwrap();
+            let (kepala, isi) = balasan.split_once("\r\n\r\n").unwrap();
+            (kepala[9..12].parse::<u16>().unwrap(), isi.to_owned())
+        };
+        let teks = |m: Option<Result<Message, _>>| match m {
+            Some(Ok(Message::Text(t))) => t.to_string(),
+            m => panic!("{m:?}"),
+        };
+        let asal = format!("http://{alamat}");
+
+        assert!(minta(alamat, "t-admin", "GET", &format!("/aset/{pc}")).await.1.contains(&format!("/aset/{pc}/remote")));
+        assert_eq!(minta(alamat, "t-admin", "GET", &format!("/aset/{pc}/remote")).await.0, 200);
+        assert_eq!(minta(alamat, "", "GET", "/api/agent/remote").await.0, 401); // tanpa token agent
+        assert!(sambung("https://jahat.test").await.is_err());
+
+        // agent sudah menunggu sebelum ada yang meminta
+        let (minta_remote, ws) = tokio::join!(agent("GET", "", ""), async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            sambung(&asal).await.unwrap()
+        });
+        let mut ws = ws;
+        assert_eq!(minta_remote.0, 200);
+        let m: pantauit_shared::MintaRemote = serde_json::from_str(&minta_remote.1).unwrap();
+        assert_eq!(m.nama, "Admin");
+        let abaikan_ping = async |ws: &mut tokio_tungstenite::WebSocketStream<_>| loop {
+            match ws.next().await {
+                Some(Ok(Message::Ping(_))) => {}
+                m => return m,
+            }
+        };
+        assert_eq!(teks(abaikan_ping(&mut ws).await), r#"{"izin":true}"#);
+
+        // satu perangkat, satu remote
+        let mut kedua = sambung(&asal).await.unwrap();
+        assert!(teks(abaikan_ping(&mut kedua).await).contains("sedang di-remote oleh Admin"));
+
+        // sebelum ada gambar (belum diizinkan) ketikan dibuang; sesudahnya diteruskan, isi yang bukan masukan tidak
+        let kunci = |vk: u8| Message::text(format!(r#"{{"t":"kunci","vk":{vk},"turun":true}}"#));
+        ws.send(kunci(65)).await.unwrap();
+        assert_eq!(agent("POST", &format!("/{}/layar", m.sesi), "gambar-1").await.0, 204);
+        assert!(matches!(abaikan_ping(&mut ws).await, Some(Ok(Message::Binary(b))) if b.as_ref() == b"gambar-1"));
+        ws.send(Message::text("ok")).await.unwrap();
+        ws.send(Message::text("{\"t\":\"jalankan\"}")).await.unwrap();
+        ws.send(kunci(66)).await.unwrap();
+        let (status, isi) = agent("GET", &format!("/{}/masukan", m.sesi), "").await;
+        assert_eq!((status, isi.as_str()), (200, r#"[{"t":"kunci","vk":66,"turun":true}]"#));
+
+        // kunci sesi yang salah tidak bisa apa-apa
+        assert_eq!(agent("POST", "/salah/layar", "x").await.0, 410);
+        assert_eq!(agent("GET", "/salah/masukan", "").await.0, 410);
+
+        assert_eq!(agent("POST", &format!("/{}/akhir", m.sesi), "\"diakhiri\"").await.0, 204);
+        assert_eq!(teks(abaikan_ping(&mut ws).await), r#"{"akhir":"Diakhiri orang di perangkat itu."}"#);
+        assert_eq!(agent("POST", &format!("/{}/layar", m.sesi), "gambar-2").await.0, 410);
+        let audit: Vec<String> = sqlx::query_scalar("SELECT aksi || coalesce(' ' || json_extract(detail, '$.hasil'), '') FROM audit_log WHERE aksi LIKE 'remote.%' ORDER BY id")
+            .fetch_all(&u.db)
+            .await
+            .unwrap();
+        assert_eq!(audit, ["remote.mulai", "remote.selesai Diakhiri orang di perangkat itu."]);
     }
 }

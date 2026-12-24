@@ -1,7 +1,7 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.19
+- Versi: 1.20
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
 - Terakhir diubah: 2026-12-24
@@ -26,7 +26,8 @@
 | 1.15 | 2026-12-22 | FR-07: beranda jadi ringkasan saja. Daftar per perangkat dan aktivitas terbaru diganti angka yang bertautan ke daftarnya, ditambah kesehatan per cabang, aset per jenis, dan grafik aktivitas IT 14 hari (AC-07.7–AC-07.10). Filter status aset "Selain dipensiunkan". |
 | 1.16 | 2026-12-24 | FR-17 Agent untuk Linux, macOS, dan BSD (skrip `sh`), Windows 7, 8, dan 32-bit (file `cmd`), dan Android 6+ (APK). FR-18 Remote desktop lewat RustDesk: tautan di detail aset, tanpa jalur kendali lewat server PantauIT. Keduanya tadinya "Nanti" atau "Tidak dikerjakan". `drive[].huruf` boleh berisi tempat pasang seperti "/home". Migration `0005`, tanpa library baru. |
 | 1.17 | 2026-12-24 | FR-19 Penjaga cabang: satu komputer ber-agent per cabang mengecek printer, CCTV, dan router lewat ping, tadinya "Nanti". Agent Windows 1.3.0 dan Linux/macOS 1.1.0. BR-02 diperluas, BR-23, EC-31 sampai EC-33. Migration `0006`, tanpa library baru. |
-| 1.19 | 2026-12-24 | FR-20 Remote desktop lewat PantauIT (PRD 1.18, server 1.10.0, agent 1.4.0) dikeluarkan dari `master` dan dikembangkan di branch `remote-desktop`. Agent 1.4.0 yang sudah terpasang tetap melapor seperti biasa. Nomor FR-20, BR-24, EC-34, dan EC-35 tidak dipakai ulang. |
+| 1.18 | 2026-12-24 | FR-20 Remote desktop lewat PantauIT untuk Windows 10/11, tadinya "Tidak dikerjakan". Agent Windows 1.4.0. Orang di perangkat itu harus memberi izin tiap kali, dan izin itu diputuskan agent, bukan server. BR-24, EC-34, EC-35. Library baru: jpeg-encoder dan windows-sys (agent), fitur `ws` axum (server). Tanpa migration. |
+| 1.20 | 2026-12-24 | FR-20 dikeluarkan dari `master` di 1.19 (server 1.11.0, agent 1.4.1) dan dikembangkan di branch `remote-desktop`. Agent minimal 1.5.0, karena 1.4.1 tidak punya remote. |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -47,7 +48,7 @@ PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan b
 | G-06 | Disk bermasalah ketahuan sebelum mati | Disk yang dinilai Windows tidak sehat tampil di "Perlu dicek" ≤ 2 jam setelah Windows mendeteksinya |
 
 ### 2.3 Bukan tujuan
-- Bukan RMM penuh: tidak ada perintah jarak jauh atau patch. Remote desktop diserahkan ke RustDesk (FR-18).
+- Bukan RMM penuh: tidak ada perintah jarak jauh atau patch. Remote desktop hanya dengan izin orang di perangkat itu (FR-20), atau lewat RustDesk (FR-18).
 - Bukan MDM: HP hanya dicatat sebagai aset.
 - Bukan helpdesk/tiket.
 - Tidak memantau aktivitas karyawan.
@@ -122,6 +123,7 @@ Orang dari pihak klien bisa diberi akun Viewer yang dibatasi ke klien atau caban
 - FR-17 Agent untuk Linux, macOS, BSD, Windows lama, dan Android
 - FR-18 Remote desktop lewat RustDesk
 - FR-19 Penjaga cabang (printer, CCTV, router)
+- FR-20 Remote desktop lewat PantauIT
 - Tampilan responsive untuk HP dan desktop
 
 ### Nanti
@@ -133,10 +135,9 @@ Orang dari pihak klien bisa diberi akun Viewer yang dibatasi ke klien atau caban
 - Update agent otomatis; pemasangan agent massal (GPO)
 - Code signing untuk file agent
 - Halaman pengaturan (versi 1 memakai file `.env`)
-- FR-20 Remote desktop lewat PantauIT, dengan izin orang di perangkat itu (branch `remote-desktop`)
 
 ### Tidak dikerjakan
-- Perintah jarak jauh, instal software jarak jauh, patch management (alasan: rumit dan berisiko tinggi jika aplikasi dibobol)
+- Remote desktop tanpa izin orang di perangkat itu, perintah jarak jauh, instal software jarak jauh, patch management (alasan: rumit dan berisiko tinggi jika aplikasi dibobol)
 - Mengatur HP (kunci, hapus data, pasang aplikasi) dan memantau iPhone (alasan: butuh MDM, produk yang berbeda)
 - Pemantauan aktivitas karyawan (alasan: privasi)
 - Helpdesk/tiket (alasan: di luar kebutuhan)
@@ -405,6 +406,19 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
   - AC-19.6 Given server mengirim alamat internet, loopback, atau 169.254.x.x, Then agent tidak mengeceknya.
   - AC-19.7 Given IT yang tidak boleh melihat data jaringan, When membuka dan menyimpan form printer, Then alamat IP tidak ada di HTML dan tidak terhapus.
 
+### FR-20: Remote desktop lewat PantauIT
+- Peran: Superadmin, IT
+- Prioritas: Wajib
+- Terkait: FR-12, FR-16, FR-18, BR-24, NFR-06, EC-34, EC-35
+- Deskripsi: Tombol "Remote" di detail aset yang online dan ber-agent Windows 1.5.0+ membuka layar perangkat itu di browser, lengkap dengan mouse dan keyboard. Agent menahan satu permintaan `GET /api/agent/remote`, jadi permintaan remote sampai seketika. Setelah diizinkan, agent menjalankan `pantauit-agent.exe remote` di layar orang itu, mengirim bagian layar yang berubah sebagai JPEG (`POST /api/agent/remote/{sesi}/layar`), dan mengambil mouse dan keyboard (`GET .../masukan`). Browser terhubung lewat WebSocket `/aset/{id}/remote/ws`. Kecepatannya mengikuti jaringan: gambar berikutnya baru dikirim setelah yang sebelumnya digambar. Semua monitor tampil sebagai satu layar. Belum ada: suara, salin-tempel, kirim file, Ctrl+Alt+Del, keyboard dari HP.
+- Kriteria penerimaan:
+  - AC-20.1 Given IT menekan Remote, When orang di PC itu menekan Tidak atau tidak menjawab 60 detik, Then tidak ada gambar yang dikirim dan browser menampilkan sebabnya.
+  - AC-20.2 Given remote berjalan, When orang di PC itu menutup kotak penanda, atau IT meninggalkan halamannya, Then remote berakhir di kedua sisi.
+  - AC-20.3 Given perangkat sedang di-remote Sari, When Budi menekan Remote, Then Budi diberi tahu bahwa perangkat itu sedang di-remote oleh Sari.
+  - AC-20.4 Given Viewer mana pun, When membuka `/aset/{id}/remote` atau WebSocket-nya, Then ditolak 403, dan tombolnya tidak ada di HTML.
+  - AC-20.5 Given WebSocket dibuka dari situs lain, Then ditolak 403.
+  - AC-20.6 Audit mencatat `remote.mulai` saat diminta, dan `remote.selesai` dengan sebab dan lamanya.
+
 ## 7. Aturan Bisnis
 | ID | Aturan | Contoh |
 |---|---|---|
@@ -430,7 +444,8 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 | BR-20 | Isi kondisi PC: `cpu_persen` = rata-rata sejak laporan sebelumnya (0–100). `ram_persen` = terpakai ÷ total (0–100). `drive[]` = drive lokal tetap saja (bukan USB, jaringan, atau CD), maks 26 item `{huruf, total_gb, sisa_persen}`; `huruf` = "C" di Windows, tempat pasang seperti "/home" di OS lain (1–100 karakter). `disk[]` = disk fisik, maks 16 item `{model, jenis: ssd/hdd/lain, kesehatan: sehat/peringatan/rusak/tidak_diketahui, suhu_c, aus_persen}`; `suhu_c` dan `aus_persen` boleh kosong. Kesehatan disk dari penilaian Windows sendiri, dibaca agent maks 1 kali per 60 menit. `disk[].total_gb` = kapasitas disk dalam GB desimal (seperti di label disk), boleh kosong. `spek` (boleh tidak ada) = `{pabrikan, model, motherboard, bios, cpu, cpu_core, cpu_thread, ram[] maks 16 {kapasitas_mb, kecepatan_mhz}, gpu[] maks 4, os_build, nic[] maks 8 {nama, mac}, rustdesk}`; `rustdesk` = 6–32 huruf, angka, strip, atau garis bawah; setiap teks 1–100 karakter dan setiap isi boleh kosong. Hanya nilai terakhir yang disimpan. | Lihat AC-14.1–14.3, AC-15.1 |
 | BR-21 | Aset "Perlu dicek" (kuning) jika punya agent aktif dan laporan terakhirnya memenuhi salah satu: kesehatan disk peringatan atau rusak; sisa drive < `BATAS_DISK_SISA_PERSEN` (10); suhu disk ≥ `BATAS_SUHU_DISK_C` (60); keausan SSD ≥ `BATAS_AUS_SSD_PERSEN` (90). CPU dan RAM tidak memicu. Tidak bergantung pada status pantau: aset bisa Bermasalah dan Perlu dicek sekaligus. | Drive D: sisa 9% → Perlu dicek |
 | BR-22 | Data sensitif disaring di server, bukan hanya disembunyikan di tampilan. IP lokal, IP publik, alamat IP aset (FR-19), MAC, dan hostname: Superadmin selalu melihat; IT melihat kecuali disembunyikan; Viewer tidak melihat kecuali diizinkan. Harga beli: Viewer tidak melihat kecuali diizinkan. Catatan aset: Viewer tidak pernah melihat, karena teks bebas bisa berisi password. Kolom yang tidak boleh dilihat tidak ada di Excel. | Nama aset yang sama dengan hostname tetap tampil |
-| BR-23 | Penjaga cabang: maksimal 1 per cabang, dan hanya mengecek alamat aset di cabangnya sendiri, maksimal 100 alamat. Alamatnya harus IPv4 jaringan lokal (10.x.x.x, 172.16–31.x.x, 192.168.x.x); diperiksa server saat disimpan dan diperiksa lagi oleh agent, jadi server yang dibobol tidak bisa menyuruh agent menghubungi internet. Selain ping, agent tidak menerima perintah apa pun. Mati = 3 cek berturut-turut tidak dijawab; jeda lebih dari 5 menit (`BATAS_TIDAK_MELAPOR_MENIT`) mengulang hitungan. Hasil cek berlaku 5 menit, setelah itu dianggap tidak diketahui. | Penjaga mati → printernya Tidak dipantau, bukan merah |
+| BR-23 | Penjaga cabang: maksimal 1 per cabang, dan hanya mengecek alamat aset di cabangnya sendiri, maksimal 100 alamat. Alamatnya harus IPv4 jaringan lokal (10.x.x.x, 172.16–31.x.x, 192.168.x.x); diperiksa server saat disimpan dan diperiksa lagi oleh agent, jadi server yang dibobol tidak bisa menyuruh agent menghubungi internet. Selain ping dan permintaan remote yang harus diizinkan orang di PC itu (FR-20), agent tidak menerima perintah apa pun. Mati = 3 cek berturut-turut tidak dijawab; jeda lebih dari 5 menit (`BATAS_TIDAK_MELAPOR_MENIT`) mengulang hitungan. Hasil cek berlaku 5 menit, setelah itu dianggap tidak diketahui. | Penjaga mati → printernya Tidak dipantau, bukan merah |
+| BR-24 | Remote (FR-20): 1 per perangkat, hanya Superadmin dan IT, dan hanya setelah orang yang login di perangkat itu menekan Ya. Tidak dijawab 60 detik = ditolak. Pertanyaannya diajukan dan dijawab di agent, jadi server yang dibobol tetap tidak bisa membuka layar tanpa orang di sana mengizinkan. Selama remote ada kotak penanda berisi nama orang IT-nya; menutupnya mengakhiri remote. Gambar layar dan ketikan tidak disimpan dan tidak masuk log. | |
 
 ## 8. Struktur Data
 Konvensi SQLite:
@@ -657,7 +672,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | NFR-03 | Akses | Hak akses dan filter klien dicek di server pada setiap request; data klien lain dibalas 404. |
 | NFR-04 | Konsistensi | Perubahan ke beberapa tabel dibungkus 1 database transaction: pendaftaran agent (aset + agent + audit), perubahan status (agent + riwayat_status), simpan aset/aktivitas/pengguna (+ audit). Error tidak boleh meninggalkan data setengah tersimpan. |
 | NFR-05 | Waktu | Simpan dalam UTC. Daftar memakai waktu relatif ("12 menit lalu"). Detail aset memakai zona cabang (WIB/WITA/WIT). Log audit dan nama file backup memakai WIB. Jam dari agent tidak dipakai. |
-| NFR-06 | Audit | Dicatat: login sukses/gagal, logout, perubahan pengguna/klien/cabang/aset/aktivitas, buat ulang kode, daftar dan cabut agent, unduh backup, backup otomatis gagal, restore. Laporan rutin agent tidak dicatat. |
+| NFR-06 | Audit | Dicatat: login sukses/gagal, logout, perubahan pengguna/klien/cabang/aset/aktivitas, buat ulang kode, daftar dan cabut agent, remote desktop, unduh backup, backup otomatis gagal, restore. Laporan rutin agent tidak dicatat. |
 | NFR-07 | Performa | Dengan 1.000 aset yang melapor: endpoint laporan p95 < 200 ms di sisi server; dashboard dan daftar aset < 2 detik; pencarian aset < 1 detik; import 2.000 baris < 10 detik. |
 | NFR-08 | Ukuran data | Laporan agent tidak disimpan satu per satu; kondisi PC hanya nilai terakhir. Target ukuran database < 100 MB untuk 1.000 aset selama 1 tahun (batas upload Cloudflare Free). |
 | NFR-09 | Ketersediaan | Server dan agent berjalan sebagai Windows service yang menyala otomatis saat boot. Server yang crash atau gagal start dicoba lagi setelah 5 detik (dua kali pertama), lalu tiap 60 detik. Stop paling lama 10 detik walau ada koneksi menggantung. |
@@ -702,6 +717,8 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | EC-31 | Penjaga cabang dibawa keluar atau pindah jaringan, tapi masih tersambung internet | Semua perangkat cabangnya tampak mati, karena memang tidak menjawab dari sana. Form menyarankan komputer yang menetap; ganti penjaganya |
 | EC-32 | Alamat IP printer berubah karena DHCP | Tampak mati, atau perangkat lain yang memakai IP itu dikira printer. Pakai IP statis atau reservasi DHCP di router |
 | EC-33 | Penjaga memakai agent lama, atau `ping` di Linux tidak terpasang atau tidak diizinkan | Tidak ada hasil cek, jadi perangkatnya tetap Tidak dipantau, bukan mati. Detail aset menyebut versi agent yang dibutuhkan |
+| EC-34 | Remote diminta saat tidak ada yang login, layar terkunci, atau orangnya pergi | Tanpa yang login: langsung diberi tahu. Terkunci atau pergi: berakhir setelah 60 detik tanpa jawaban. Untuk perangkat tanpa orang, pakai RustDesk (FR-18) |
+| EC-35 | Koneksi putus, akun dinonaktifkan, atau token agent dicabut di tengah remote | Berakhir paling lama 45 detik kemudian. Tombol keyboard dan mouse yang masih tertahan dilepas |
 
 ## 12. Teknologi & Batasan
 - Bahasa: Rust (stable), satu workspace berisi 3 bagian: `server`, `agent`, dan `shared` (format JSON yang dipakai keduanya)
@@ -734,6 +751,8 @@ Library di luar daftar ini harus disetujui dulu.
 | Bersama | rand, sha2 | Token acak dan hash token |
 | Bersama | windows-service | Menjalankan server dan agent sebagai Windows service |
 | Agent | ureq (rustls) | Klien HTTPS sederhana tanpa async, cocok untuk agent kecil |
+| Agent | jpeg-encoder | Gambar layar ke JPEG (FR-20), tanpa library lain di belakangnya |
+| Agent | windows-sys | Fungsi Windows untuk layar, mouse, keyboard, dan sesi login (FR-20); sudah terpasang lewat windows-service |
 | Agent | sysinfo | Info OS, hostname, nomor seri, uptime, CPU, RAM, drive, IP |
 | Agent | wmi | Membaca kesehatan, suhu, dan keausan disk, serta mengenali disk USB, dari namespace Storage Windows |
 
