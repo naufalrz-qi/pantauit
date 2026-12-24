@@ -47,10 +47,18 @@ fn perintah_pasang(url: &str, kode: &str) -> String {
     )
 }
 
-/// Satu baris untuk cmd di Windows lama: PowerShell bawaan Windows 7 belum punya Invoke-WebRequest.
+/// Satu baris untuk cmd di Windows lama: PowerShell bawaan Windows 7 belum punya Invoke-WebRequest, dan bitsadmin di sana
+/// gagal mengunduh. Pengunduhnya JScript yang membuka koneksi persis seperti `post` di agent-win7/pantauit-agent.cmd, jadi
+/// PC yang bisa melapor pasti bisa mengunduh. Gagal ditangani sendiri: cscript tetap exit 0 walau skripnya error.
 fn perintah_cmd(url: &str, kode: &str) -> String {
-    const FILE: &str = "\"%TEMP%\\pantauit-agent.cmd\"";
-    format!("bitsadmin /transfer PantauIT /download /priority foreground {url}/static/pantauit-agent.cmd {FILE} && {FILE} install --server {url} --kode {kode}")
+    format!(
+        "cd /d \"%TEMP%\" && >pantauit-unduh.js echo \
+         try{{h=new ActiveXObject(\"WinHttp.WinHttpRequest.5.1\");h.Open(\"GET\",\"{url}/static/pantauit-agent.cmd\",false);\
+         try{{h.Option(9)=2048}}catch(e){{}}h.Send();if(h.Status!=200)throw new Error(\"HTTP \"+h.Status);\
+         f=new ActiveXObject(\"Scripting.FileSystemObject\").CreateTextFile(\"pantauit-agent.cmd\",true);f.Write(h.ResponseText);f.Close()}}\
+         catch(e){{WScript.Echo(\"Unduhan gagal: \"+e.message);WScript.Quit(1)}} \
+         && cscript //Nologo pantauit-unduh.js && .\\pantauit-agent.cmd install --server {url} --kode {kode}"
+    )
 }
 
 /// Satu baris untuk terminal Linux, macOS, dan BSD. Skripnya sendiri yang memanggil sudo jika perlu. Folder sementara
@@ -644,8 +652,12 @@ mod tes {
         );
         assert_eq!(
             perintah_cmd("https://it.domainmu.com", "ABCD2345EFGH"),
-            "bitsadmin /transfer PantauIT /download /priority foreground https://it.domainmu.com/static/pantauit-agent.cmd \"%TEMP%\\pantauit-agent.cmd\" \
-             && \"%TEMP%\\pantauit-agent.cmd\" install --server https://it.domainmu.com --kode ABCD2345EFGH"
+            "cd /d \"%TEMP%\" && >pantauit-unduh.js echo \
+             try{h=new ActiveXObject(\"WinHttp.WinHttpRequest.5.1\");h.Open(\"GET\",\"https://it.domainmu.com/static/pantauit-agent.cmd\",false);\
+             try{h.Option(9)=2048}catch(e){}h.Send();if(h.Status!=200)throw new Error(\"HTTP \"+h.Status);\
+             f=new ActiveXObject(\"Scripting.FileSystemObject\").CreateTextFile(\"pantauit-agent.cmd\",true);f.Write(h.ResponseText);f.Close()}\
+             catch(e){WScript.Echo(\"Unduhan gagal: \"+e.message);WScript.Quit(1)} \
+             && cscript //Nologo pantauit-unduh.js && .\\pantauit-agent.cmd install --server https://it.domainmu.com --kode ABCD2345EFGH"
         );
         assert_eq!(
             perintah_unix("https://it.domainmu.com", "ABCD2345EFGH"),

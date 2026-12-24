@@ -130,7 +130,7 @@ Jika PC tidak tampil Online, lihat `C:\ProgramData\PantauIT\agent.log` sebagai A
 
 Satu file cmd yang hanya memakai bawaan Windows (JScript, WMI, Task Scheduler), jadi tidak ada yang di-compile atau dipasang dulu.
 
-- Pasang dan update: perintah di halaman cabang, dijalankan di Command Prompt sebagai Administrator. File dan tokennya ada di `C:\Program Files\PantauIT`; Task Scheduler menjalankannya tiap menit lewat tugas "PantauIT Agent".
+- Pasang dan update: perintah di halaman cabang, dijalankan di Command Prompt sebagai Administrator. File dan tokennya ada di `C:\Program Files\PantauIT`; Task Scheduler menjalankannya tiap menit lewat tugas "PantauIT Agent". Perintahnya mengunduh lewat WinHTTP, jalur yang sama dengan laporannya, bukan bitsadmin yang gagal di Windows 7.
 - Windows 7 butuh SP1 dan update [KB3140245](https://support.microsoft.com/kb/3140245) supaya bisa HTTPS TLS 1.2. Jika mendaftar gagal dengan pesan sertifikat, periksa juga tanggal PC-nya.
 - Hapus: `"%ProgramFiles%\PantauIT\pantauit-agent.cmd" uninstall`, lalu cabut tokennya di halaman aset. Lakukan ini sebelum mengganti ke `pantauit-agent.exe` setelah Windows di-upgrade.
 - Tidak tampil Online: `"%ProgramFiles%\PantauIT\pantauit-agent.cmd" lapor` mengirim satu laporan sekarang dan menampilkan hasilnya; `cek` menampilkan datanya. Log ada di `C:\Program Files\PantauIT\data\agent.log`.
