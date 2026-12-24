@@ -152,6 +152,11 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.93em; } /* mono tampak
   .panel-head, .panel-body { padding-inline: var(--s4); }
 }
 
+/* Layar perangkat yang di-remote (FR-20): utuh di dalam jendela, perbandingan sisinya tetap */
+.remote { display: grid; gap: var(--s3); justify-items: start; }
+.remote canvas { justify-self: center; max-width: 100%; max-height: calc(100dvh - 180px); background: var(--sunken); touch-action: none; }
+.remote canvas[hidden] { display: none; }
+
 /* Lampu status */
 .led { display: inline-flex; align-items: center; gap: var(--s2); }
 .led::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }

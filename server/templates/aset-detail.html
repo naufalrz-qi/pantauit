@@ -41,7 +41,8 @@
             {% if let Some(t) = a.garansi_sampai %}<dt>Garansi sampai</dt><dd>{{ tanggal(t) }}</dd>{% endif %}
             {% if let Some(h) = a.harga_beli %}<dt>Harga beli</dt><dd class="num">{{ rupiah(h) }}</dd>{% endif %}
             <dt>Status</dt><dd>{% if a.status == "aktif" %}{{ status() }}{% else %}<span class="badge" data-status="{{ a.status }}">{{ status() }}</span>{% endif %}</dd>
-            {% if let Some(r) = a.rustdesk_id %}<dt>Remote desktop</dt><dd><a class="btn" href="rustdesk://connection/new/{{ r }}">Buka RustDesk</a> <span class="mono small muted">ID {{ r }}</span></dd>{% endif %}
+            {% if bisa_remote() %}<dt>Remote desktop</dt><dd><a class="btn" href="/aset/{{ a.id }}/remote">Remote</a> <span class="small muted">Orang di perangkat itu harus menekan Ya</span></dd>{% endif %}
+            {% if let Some(r) = a.rustdesk_id %}<dt>RustDesk</dt><dd><a class="btn" href="rustdesk://connection/new/{{ r }}">Buka RustDesk</a> <span class="mono small muted">ID {{ r }}</span></dd>{% endif %}
             {% if let Some(i) = a.alamat_ip %}<dt>Alamat IP</dt><dd class="mono">{{ i }}</dd>{% endif %}
             {% if a.penjaga %}{% if let Some(p) = penjaga %}<dt>Penjaga cabang</dt><dd>Ya, untuk {{ p.jumlah }} perangkat beralamat IP di {{ a.cabang }}</dd>{% endif %}{% endif %}
             {% if let Some(c) = a.catatan %}<dt>Catatan</dt><dd>{{ c }}</dd>{% endif %}
@@ -84,6 +85,7 @@
             <dt>Versi agent</dt><dd class="mono">{{ g.versi }}</dd>
             <dt>Didaftarkan</dt><dd>{{ g.didaftarkan }} {{ zona() }}</dd>
           </dl>
+          {% if g.os.0 == "Windows" && !g.remote && !sesi.viewer() %}<p class="panel-body small muted">Remote lewat PantauIT butuh Windows 10 atau 11 dengan agent 1.4.0 ke atas. Pasang ulang agent dengan perintah di halaman cabang <a href="/cabang/{{ a.cabang_id }}">{{ a.cabang }}</a>.</p>{% endif %}
         </section>
         <section class="panel" id="p-spek" aria-labelledby="h-spek">
           <div class="panel-head"><h2 id="h-spek">Spesifikasi</h2></div>

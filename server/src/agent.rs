@@ -284,10 +284,19 @@ async fn isi_aset(tx: &mut SqliteConnection, aset_id: i64, s: &Spek, ip: Option<
     audit::catat(&mut *tx, a).await
 }
 
+fn token(headers: &HeaderMap) -> Option<&str> {
+    headers.get(header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
+}
+
+/// Aset pemilik token agent yang masih aktif (FR-20).
+pub async fn aset_dari_token(db: &SqlitePool, headers: &HeaderMap) -> sqlx::Result<Option<i64>> {
+    let Some(token) = token(headers) else { return Ok(None) };
+    sqlx::query_scalar("SELECT aset_id FROM agent WHERE token_hash = ? AND aktif = 1").bind(auth::hash_token(token)).fetch_optional(db).await
+}
+
 /// POST /api/agent/lapor
 pub async fn lapor(State(db): State<SqlitePool>, headers: HeaderMap, body: Bytes) -> Response {
-    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
-    let Some(token) = token else {
+    let Some(token) = token(&headers) else {
         return galat_api(StatusCode::UNAUTHORIZED, "Token tidak berlaku");
     };
     let l: Laporan = match serde_json::from_slice(&body) {
@@ -530,6 +539,8 @@ pub struct Panel {
     /// FR-15: baris (judul, isi) panel Spesifikasi; kosong = agent belum mengirimnya
     pub spek: Vec<(&'static str, String)>,
     pub versi: String,
+    /// FR-20: agent-nya bisa di-remote lewat PantauIT
+    pub remote: bool,
     /// di zona cabang, tanpa nama zona
     pub didaftarkan: String,
 }
@@ -647,7 +658,6 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64, jaringan: bool) -
         })
         .collect();
     Ok(Some(Panel {
-        os,
         hostname: jaringan.then_some(b.hostname),
         ip_lokal: b.ip_lokal.filter(|s| jaringan && !s.is_empty()),
         ip_publik: b.ip_publik.filter(|_| jaringan),
@@ -658,8 +668,10 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64, jaringan: bool) -
         drive,
         disk,
         spek,
+        remote: crate::remote::bisa(&b.os, &b.versi_agent),
         versi: b.versi_agent,
         didaftarkan: tanggal_jam(&b.didaftarkan),
+        os,
     }))
 }
 

@@ -1,12 +1,12 @@
 [package]
 name = "pantauit-server"
-version = "1.9.1"
+version = "1.10.0"
 edition = "2024"
 
 [dependencies]
 argon2 = "0.6.0"
 askama = "0.16.1"
-axum = { version = "0.8.9", features = ["multipart"] }
+axum = { version = "0.8.9", features = ["multipart", "ws"] }
 axum-extra = { version = "0.12.6", features = ["cookie"] }
 calamine = "0.40.0"
 csv = "1.4.0"
@@ -25,3 +25,7 @@ tracing = "0.1.45"
 tracing-appender = "0.2.6"
 tracing-subscriber = "0.3.24"
 windows-service = "0.8.1"
+
+[dev-dependencies]
+futures-util = "0.3.34"
+tokio-tungstenite = "0.29.0"

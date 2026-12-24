@@ -52,6 +52,41 @@ pub struct HasilCek {
     pub mati: Vec<Ipv4Addr>,
 }
 
+/// FR-20: balasan 200 dari `GET /api/agent/remote`: ada orang IT yang meminta remote ke PC ini.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MintaRemote {
+    /// kunci sesi, hanya diketahui server dan agent PC ini
+    pub sesi: String,
+    /// nama orang IT, ditampilkan di pertanyaan izin
+    pub nama: String,
+}
+
+/// Mouse dan keyboard dari browser IT. Posisi 0-65535 dihitung dari pojok kiri atas sampai kanan bawah seluruh layar.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(tag = "t", rename_all = "lowercase")]
+pub enum Masukan {
+    Geser { x: u16, y: u16 },
+    /// 0 = kiri, 1 = tengah, 2 = kanan
+    Tombol { x: u16, y: u16, tombol: u8, turun: bool },
+    /// 120 = satu gerigi roda, positif = ke atas atau ke kanan
+    Gulir { x: i16, y: i16 },
+    /// kode virtual key Windows
+    Kunci { vk: u8, turun: bool },
+}
+
+/// Isi `POST /api/agent/remote/{sesi}/akhir`: kenapa remote tidak jadi atau selesai.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum AkhirRemote {
+    Ditolak,
+    TidakDijawab,
+    /// tidak ada yang login di PC itu
+    TidakAdaOrang,
+    /// diakhiri orang di depan PC
+    Diakhiri,
+    Terputus,
+}
+
 /// Isi `POST /api/agent/daftar`
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Pendaftaran {
