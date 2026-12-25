@@ -1,6 +1,6 @@
 //! FR-26 dan FR-27: internet tiap cabang, dan perangkat yang ada di jaringannya. Keduanya dari laporan penjaga cabang.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 
 use askama::Template;
@@ -273,7 +273,14 @@ fn per_mac(alat: &[Alat]) -> HashMap<String, usize> {
 pub async fn simpan_temuan(tx: &mut SqliteConnection, cabang_id: i64, p: &Pindai, kini: i64, ip: Option<&str>) -> sqlx::Result<()> {
     let mut p = p.clone();
     let n = per_mac(&p.alat);
-    p.alat.retain(|a| n[&a.mac] <= MAKS_PER_MAC || Some(a.ip) == p.router);
+    // Windows menjawab alamat broadcast jaringannya dengan MAC-nya sendiri, jadi penjaga bisa ikut ketemu
+    let nic: String = sqlx::query_scalar(
+        "SELECT coalesce(group_concat(g.spek ->> '$.nic'), '') FROM aset a JOIN agent g ON g.aset_id = a.id AND g.aktif = 1 WHERE a.cabang_id = ? AND a.penjaga = 1",
+    )
+    .bind(cabang_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    p.alat.retain(|a| (n[&a.mac] <= MAKS_PER_MAC || Some(a.ip) == p.router) && !nic.contains(&a.mac));
     p.alat.sort_by_key(|a| a.ip);
     sqlx::query(
         "INSERT INTO jaringan_cabang (cabang_id, temuan, dipindai_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch'))
@@ -665,6 +672,30 @@ pub async fn pilihan(db: &SqlitePool, cabang_id: i64) -> sqlx::Result<Vec<(Strin
     Ok(belum.map(|p| (p.ip, p.judul.unwrap_or(p.mac))).collect())
 }
 
+fn rentang([a, b, c, _]: [u8; 4]) -> String {
+    format!("{a}.{b}.{c}.1–254")
+}
+
+/// (rentang alamat, jumlah aset) jaringan lain di cabang ini, menurut IP dari agent-nya. Terbanyak dulu.
+/// Yang alamatnya cuma satu tidak dihitung: itu laptop yang sedang di luar, atau jaringan virtual yang alamatnya sama di semua PC.
+async fn jaringan_lain(db: &SqlitePool, cabang_id: i64, dicari: Ipv4Addr) -> sqlx::Result<Vec<(String, usize)>> {
+    let ip_lokal: Vec<String> = sqlx::query_scalar(
+        "SELECT g.ip_lokal FROM aset a JOIN agent g ON g.aset_id = a.id AND g.aktif = 1
+         WHERE a.cabang_id = ? AND a.penjaga = 0 AND a.status <> 'dipensiunkan' AND g.ip_lokal IS NOT NULL",
+    )
+    .bind(cabang_id)
+    .fetch_all(db)
+    .await?;
+    let mut per: HashMap<[u8; 4], HashSet<Ipv4Addr>> = HashMap::new();
+    for ip in ip_lokal.iter().flat_map(|s| s.split(", ")).filter_map(|i| i.parse::<Ipv4Addr>().ok()) {
+        let [a, b, c, _] = ip.octets();
+        per.entry([a, b, c, 0]).or_default().insert(ip);
+    }
+    let mut hasil: Vec<(String, usize)> = per.into_iter().filter(|(j, ip)| *j != dicari.octets() && ip.len() > 1).map(|(j, ip)| (rentang(j), ip.len())).collect();
+    hasil.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    Ok(hasil)
+}
+
 #[derive(Template)]
 #[template(path = "jaringan.html")]
 struct Halaman {
@@ -679,6 +710,7 @@ struct Halaman {
     mencari: Option<bool>,
     dipindai_at: Option<String>,
     rentang: String,
+    lain: Vec<(String, usize)>,
     baru: Vec<Perangkat>,
     tercatat: Vec<Perangkat>,
     pesan: Option<&'static str>,
@@ -712,13 +744,13 @@ pub async fn daftar(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: 
         .fetch_optional(&db)
         .await?;
         let p = temuan(&db, id).await?;
-        let semua = match &p {
-            Some(p) => cocokkan(&db, id, p).await?,
-            None => Vec::new(),
+        let (semua, lain) = match &p {
+            Some(p) => (cocokkan(&db, id, p).await?, jaringan_lain(&db, id, p.jaringan).await?),
+            None => Default::default(),
         };
-        Ok::<_, sqlx::Error>((c, agent::penjaga(&db, id).await?, p, semua))
+        Ok::<_, sqlx::Error>((c, agent::penjaga(&db, id).await?, p, semua, lain))
     };
-    let (Some((cabang, dipindai_at, diminta, bisa)), penjaga, p, semua) = (match muat.await {
+    let (Some((cabang, dipindai_at, diminta, bisa)), penjaga, p, semua, lain) = (match muat.await {
         Ok(x) => x,
         Err(e) => return gagal_server(e),
     }) else {
@@ -734,7 +766,8 @@ pub async fn daftar(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: 
         bisa,
         mencari: diminta.map(|t| sekarang() - t > LEWAT),
         dipindai_at: dipindai_at.filter(|_| p.is_some()),
-        rentang: p.map(|p| p.jaringan.octets()).map(|[a, b, c, _]| format!("{a}.{b}.{c}.1–254")).unwrap_or_default(),
+        rentang: p.map(|p| rentang(p.jaringan.octets())).unwrap_or_default(),
+        lain,
         baru,
         tercatat,
         pesan: q.tersimpan.map(|_| "Aset disimpan"),
@@ -976,6 +1009,42 @@ mod tes {
         let p = panel(&u.db, u.medan, 420, JAM_10 + 600).await.unwrap();
         assert!(p.sekarang.is_none() && p.jam.len() == 24 && p.gangguan.len() == 3);
         assert_eq!(sedang_lambat(&u.db).await.unwrap()[&u.binjai], "09:45");
+    }
+
+    /// AC-27.6, AC-27.7
+    #[tokio::test]
+    async fn penjaga_dan_jaringan_lain() {
+        let u = siapkan().await;
+        for (nama, ip, mac) in [
+            ("PENJAGA", "192.168.200.3, 172.27.208.1", "9C-00-00-00-00-03"),
+            ("PC-1", "192.168.200.2", "9C-00-00-00-00-02"),
+            ("KASIR-1", "192.168.0.11, 192.168.56.1", "9C-00-00-00-00-11"), // .56.1 = jaringan virtual, sama di semua PC
+            ("KASIR-2", "fe80::1, 192.168.0.12, 192.168.56.1", "9C-00-00-00-00-12"),
+            ("KASIR-3", "192.168.0.13", "9C-00-00-00-00-13"),
+            ("GUDANG-1", "10.0.0.5", "9C-00-00-00-00-21"),
+            ("GUDANG-2", "10.0.0.6", "9C-00-00-00-00-22"),
+            ("LAPTOP", "192.168.43.7", "9C-00-00-00-00-31"),
+        ] {
+            let id = simpan(&u.db, &u.admin, None, &data(nama, u.medan)).await.unwrap();
+            sqlx::query("INSERT INTO agent (aset_id, token_hash, aktif, hostname, os, versi_agent, ip_lokal, spek) VALUES (?1, ?1, 1, 'x', 'x', '1', ?2, ?3)")
+                .bind(id)
+                .bind(ip)
+                .bind(json!({ "nic": [{ "nama": "x", "mac": mac }] }).to_string())
+                .execute(&u.db)
+                .await
+                .unwrap();
+        }
+        sqlx::query("UPDATE aset SET penjaga = 1 WHERE nama = 'PENJAGA'").execute(&u.db).await.unwrap();
+        // jaringan /29: .7 alamat broadcast-nya, dijawab Windows dengan MAC penjaga sendiri
+        let alat = [(1, "18"), (2, "02"), (7, "03")].map(|(n, m)| Alat { ip: Ipv4Addr::new(192, 168, 200, n), mac: format!("9C-00-00-00-00-{m}"), port: vec![], nama: None });
+        let p = Pindai { jaringan: Ipv4Addr::new(192, 168, 200, 0), router: None, alat: alat.to_vec() };
+        simpan_temuan(&mut *u.db.acquire().await.unwrap(), u.medan, &p, crate::aset::sekarang(), None).await.unwrap();
+        let p = temuan(&u.db, u.medan).await.unwrap().unwrap();
+        assert_eq!(p.alat.iter().map(|a| a.ip.octets()[3]).collect::<Vec<_>>(), [1, 2]);
+
+        let ada = |r: &str, n| (r.to_owned(), n);
+        assert_eq!(jaringan_lain(&u.db, u.medan, p.jaringan).await.unwrap(), [ada("192.168.0.1–254", 3), ada("10.0.0.1–254", 2)]);
+        assert!(jaringan_lain(&u.db, u.binjai, p.jaringan).await.unwrap().is_empty());
     }
 
     /// AC-27.4

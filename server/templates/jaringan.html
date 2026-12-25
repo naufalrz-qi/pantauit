@@ -30,6 +30,9 @@
         {% if let Some(t) = dipindai_at %}
         <p class="small muted">Terakhir dicari <time data-time="{{ t }}">{{ t }}</time> di <span class="mono">{{ rentang }}</span>. Diulang sendiri tiap hari, dan tiap jam selama ada perangkat yang tidak menjawab. Perangkat yang mati saat itu tidak ketemu.</p>
         {% endif %}
+        {% if !lain.is_empty() %}
+        <p>Aset lain di cabang ini ada di jaringan yang tidak ikut dicari: {% for l in lain %}{% if !loop.first %}, {% endif %}<span class="mono">{{ l.0 }}</span> ({{ l.1 }} aset){% endfor %}. Penjaga hanya bisa mencari di jaringannya sendiri. Kalau printer atau CCTV-nya ada di sana, jadikan <a href="/aset?cabang={{ id }}">salah satu komputer di jaringan itu</a> penjaga cabang.</p>
+        {% endif %}
       </div>
     </section>
 

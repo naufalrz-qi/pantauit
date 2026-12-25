@@ -215,7 +215,7 @@ Hasil pertama muncul dalam sekitar 3 menit. Perangkat dianggap mati setelah 3 ce
 
 Perangkat selalu tampak mati padahal menyala: jalankan `ping <alamat IP>` di komputer penjaga. Jika tidak dijawab, periksa alamatnya, atau nyalakan izin ping (ICMP) di perangkat itu. Penjaga hanya bisa mengecek alamat jaringan lokal di cabangnya sendiri, maksimal 100 per cabang.
 
-**Pencarian perangkat** diulang sehari sekali, tiap jam selama ada perangkat yang tidak menjawab, atau saat **Cari sekarang** ditekan. Kalau IP perangkat berubah, asetnya ikut diperbarui lewat MAC-nya. Yang dicari hanya jaringan komputer itu sendiri, 254 alamat; VLAN lain tidak ikut. Antivirus atau firewall kantor bisa menyebutnya pemindaian jaringan, dan itu memang benar.
+**Pencarian perangkat** diulang sehari sekali, tiap jam selama ada perangkat yang tidak menjawab, atau saat **Cari sekarang** ditekan. Kalau IP perangkat berubah, asetnya ikut diperbarui lewat MAC-nya. Yang dicari hanya jaringan komputer itu sendiri, 254 alamat; VLAN lain tidak ikut. Jadi pilih penjaga yang satu jaringan dengan printer dan CCTV-nya. Halaman itu menyebut jaringan lain di cabang yang tidak ikut dicari. Antivirus atau firewall kantor bisa menyebutnya pemindaian jaringan, dan itu memang benar.
 
 ### Internet cabang
 

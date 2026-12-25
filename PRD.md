@@ -1,7 +1,7 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.23
+- Versi: 1.24
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
 - Terakhir diubah: 2026-12-25
@@ -30,6 +30,7 @@
 | 1.21 | 2026-12-25 | FR-21 Komponen, sparepart, dan riwayat perubahan aset. FR-22 Windows yang tidak didukung lagi. FR-23 Jadwal cabang dan hari libur. FR-24 Notifikasi Telegram, tadinya "Nanti". BR-25 sampai BR-27, EC-36 sampai EC-39. Agent Windows 1.4.2, Linux/macOS/BSD 1.2.0, dan Windows 7 1.1.0 mengirim nomor seri RAM dan disk; agent lama tetap diterima. Batas laporan 16 KB. Server 1.12.0, migration `0007` sampai `0009`, tanpa library baru. PRD 1.20 dan agent 1.5.0 dipakai branch `remote-desktop`. |
 | 1.22 | 2026-12-25 | FR-25 Tiket: masalah yang belum beres dicatat IT, atau dilaporkan orang cabang lewat link tanpa login. "Bukan helpdesk/tiket" jadi "Bukan helpdesk penuh". UF-08, BR-28, BR-29, EC-40. Laporan baru dikabarkan ke Telegram (AC-24.6). Aset yang ada di tiket tidak bisa dihapus permanen (BR-05). Masih di server 1.12.0, migration `0010`, tanpa library baru. |
 | 1.23 | 2026-12-25 | FR-26 Internet cabang dan FR-27 Cari perangkat otomatis, keduanya lewat penjaga cabang. BR-23 diperluas: penjaga juga mengukur internet dan mencari perangkat di jaringannya sendiri. BR-30, BR-31, EC-41 sampai EC-45; EC-32 diubah. Batas laporan 64 KB. Server 1.13.0, agent Windows 1.4.3, Linux/macOS/BSD 1.3.0, migration `0011`, tanpa library baru. |
+| 1.24 | 2026-12-25 | FR-27: PC penjaga tidak ikut terhitung di hasil pencariannya sendiri, dan halamannya menyebut jaringan lain di cabang itu yang tidak ikut dicari (AC-27.6, AC-27.7). EC-45 diubah. Server 1.13.1, agent tetap. |
 
 ## 1. Ringkasan
 PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), menampung laporan masalah dari cabang, dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
@@ -519,6 +520,8 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
   - AC-27.3 Given printer ber-MAC yang alamatnya pindah ke 192.168.1.77, When pencarian berikutnya, Then alamat asetnya ikut berubah dan tercatat di audit sebagai "Alamat IP pindah". MAC yang tampil di beberapa alamat tidak diikuti.
   - AC-27.4 Given perangkat hasil pencarian, Then yang IP atau MAC-nya sama dengan aset di cabang itu tampil sebagai sudah tercatat, dan yang lain bisa dijadikan aset dengan nama, jenis, cabang, dan alamat yang sudah terisi.
   - AC-27.5 Given IT yang tidak boleh melihat data jaringan, atau Viewer, When membuka halamannya, Then ditolak 403, tautannya tidak tampil, dan alamat hasil pencarian tidak ada di form aset. Cabang di luar aksesnya 404.
+  - AC-27.6 Given penjaga di jaringan /29, When Windows menjawab alamat broadcast-nya dengan MAC PC itu sendiri, Then alamat itu tidak masuk hasil pencarian.
+  - AC-27.7 Given penjaga di 192.168.200.x dan 15 PC cabang itu di 192.168.0.x, When halamannya dibuka, Then jaringan 192.168.0.x disebut beserta jumlah asetnya, dengan saran memindahkan penjaga ke sana. Jaringan yang hanya berisi satu alamat tidak disebut.
 
 ## 7. Aturan Bisnis
 | ID | Aturan | Contoh |
@@ -936,7 +939,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | EC-42 | Penjaga mati atau dimatikan saat internet lancar maupun lambat | Internetnya tidak diketahui, bukan putus. Jamnya kosong di grafik, dan catatan lambat berakhir di ukuran terakhir |
 | EC-43 | Jam PC penjaga salah atau melompat | Agent hanya mengirim "berapa detik yang lalu", dan server memotongnya di laporan terakhir (AC-26.3) |
 | EC-44 | Perangkat di belakang repeater WiFi, atau router dengan proxy ARP yang menjawab untuk semua alamat | Satu MAC di beberapa alamat tidak dipelajari dan tidak diikuti (BR-31). Satu MAC di lebih dari 50 alamat dibuang dari hasil pencarian |
-| EC-45 | Jaringan cabang lebih besar dari 254 alamat, atau perangkatnya di VLAN lain | Yang ditemukan hanya 254 alamat di sekitar penjaga. Alamat lain tetap bisa diisi manual dan dicek lewat ping |
+| EC-45 | Jaringan cabang lebih besar dari 254 alamat, atau perangkatnya di VLAN lain | Yang ditemukan hanya 254 alamat di sekitar penjaga, dan halamannya menyebut jaringan lain yang ada PC-nya (AC-27.7). Pindahkan penjaga ke jaringan yang berisi printer dan CCTV. Alamat lain tetap bisa diisi manual dan dicek lewat ping, selama router-nya meneruskan |
 
 ## 12. Teknologi & Batasan
 - Bahasa: Rust (stable), satu workspace berisi 3 bagian: `server`, `agent`, dan `shared` (format JSON yang dipakai keduanya)
