@@ -63,6 +63,11 @@ pub fn file_log() -> PathBuf {
     folder_data().join("agent.log")
 }
 
+/// FR-26: internet cabang yang sedang putus
+pub fn file_putus() -> PathBuf {
+    folder_data().join("putus")
+}
+
 pub struct Config {
     pub server: String,
     pub token: String,

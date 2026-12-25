@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use crate::audit::{self, Audit};
-use crate::{agent, aktivitas, komponen, libur, tiket};
+use crate::{agent, aktivitas, jaringan, komponen, libur, tiket};
 use crate::auth::{FormCsrf, Sesi};
 use crate::klien::zona;
 use crate::web::{Gagal, Isian, QueryTersimpan, angka, galat, gagal_server, halaman, id_url, isi, isian, query, tak_ada};
@@ -85,6 +85,12 @@ pub fn sekarang() -> i64 {
 pub fn waktu_lokal(unix: i64, offset_menit: i64) -> (u32, i32) {
     let t = unix + offset_menit * 60;
     ((t.div_euclid(86_400) + 3).rem_euclid(7) as u32, (t.rem_euclid(86_400) / 60) as i32)
+}
+
+/// "19:05" di zona cabang
+pub fn jam_lokal(unix: i64, offset_menit: i64) -> String {
+    let (_, menit) = waktu_lokal(unix, offset_menit);
+    format!("{:02}:{:02}", menit / 60, menit % 60)
 }
 
 fn menit(hhmm: &str) -> Option<i32> {
@@ -991,8 +997,8 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
                 return Err(Gagal::Isian("umum", DIUBAH_ORANG_LAIN));
             }
             if n.alamat_ip != nilai_lama.alamat_ip || n.cabang_id != nilai_lama.cabang_id {
-                // hasil cek alamat lama tidak berlaku untuk alamat baru
-                sqlx::query("UPDATE aset SET cek_status = NULL, dicek_at = NULL, menjawab_at = NULL, cek_gagal = 0 WHERE id = ?")
+                // hasil cek dan MAC alamat lama tidak berlaku untuk alamat baru
+                sqlx::query("UPDATE aset SET cek_status = NULL, dicek_at = NULL, menjawab_at = NULL, cek_gagal = 0, mac = NULL WHERE id = ?")
                     .bind(id)
                     .execute(&mut *tx)
                     .await?;
@@ -1015,6 +1021,7 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
     for (id, detail) in &tersimpan {
         catat_aset(&mut tx, pelaku, aksi, *id, klien_id, detail.clone()).await?;
     }
+    jaringan::kenali(&mut tx, d.cabang_id, sekarang()).await?;
     tx.commit().await?;
     Ok(tersimpan[0].0)
 }
@@ -1140,13 +1147,15 @@ struct HalamanForm {
     kembar: Option<(i64, String)>,
     /// nama aset sumber saat menduplikat
     salinan: Option<String>,
+    /// (alamat IP, perangkatnya) di jaringan cabang ini yang belum tercatat
+    temuan: Vec<(String, String)>,
     err_kolom: &'static str,
     err_pesan: &'static str,
 }
 
-type IsiForm = (Vec<Grup>, Option<i64>, i64, Option<(i64, String)>);
+type IsiForm = (Vec<Grup>, Option<i64>, i64, Option<(i64, String)>, Vec<(String, String)>);
 
-/// Pilihan cabang, zona cabang terpilih, jumlah aktivitas, dan aset kembar (jika error nomor seri).
+/// Pilihan cabang, zona cabang terpilih, jumlah aktivitas, aset kembar (jika error nomor seri), dan perangkat di jaringannya.
 async fn muat_form(db: &SqlitePool, sesi: &Sesi, id: Option<i64>, d: &Data, pesan: &str) -> sqlx::Result<IsiForm> {
     let klien: Option<i64> = match id {
         Some(id) => sqlx::query_scalar("SELECT klien_id FROM aset WHERE id = ?").bind(id).fetch_optional(db).await?,
@@ -1157,12 +1166,13 @@ async fn muat_form(db: &SqlitePool, sesi: &Sesi, id: Option<i64>, d: &Data, pesa
         sqlx::query_scalar("SELECT utc_offset_menit FROM cabang WHERE id = ?").bind(d.cabang_id).fetch_optional(db).await?;
     let aktivitas: i64 = sqlx::query_scalar("SELECT count(*) FROM aktivitas WHERE aset_id = ?").bind(id).fetch_one(db).await?;
     let kembar = if pesan == SERI_KEMBAR { seri_kembar(db, d.cabang_id, &d.nomor_seri, id).await? } else { None };
-    Ok((grup, offset, aktivitas, kembar))
+    let temuan = if sesi.lihat_jaringan && sesi.boleh_cabang(d.cabang_id) { jaringan::pilihan(db, d.cabang_id).await? } else { Vec::new() };
+    Ok((grup, offset, aktivitas, kembar, temuan))
 }
 
 async fn tampil_form(db: &SqlitePool, sesi: Sesi, id: Option<i64>, d: Data, err: (&'static str, &'static str), salinan: Option<String>) -> Response {
     match muat_form(db, &sesi, id, &d, err.1).await {
-        Ok((grup, offset, aktivitas, kembar)) => {
+        Ok((grup, offset, aktivitas, kembar, temuan)) => {
             let status = if err.0.is_empty() { StatusCode::OK } else { StatusCode::UNPROCESSABLE_ENTITY };
             let zona = offset.map_or("waktu cabang", zona);
             let (jenis, status_aset) = (opsi(&JENIS, &d.jenis), opsi(&STATUS, &d.status));
@@ -1181,6 +1191,7 @@ async fn tampil_form(db: &SqlitePool, sesi: Sesi, id: Option<i64>, d: Data, err:
                 aktivitas,
                 kembar,
                 salinan,
+                temuan,
                 err_kolom: err.0,
                 err_pesan: err.1,
             };
@@ -1195,12 +1206,18 @@ pub struct QueryBaru {
     cabang: Option<i64>,
     /// id aset yang diduplikat
     dari: Option<String>,
+    /// dari halaman perangkat di jaringan (FR-27)
+    ip: Option<String>,
+    jenis: Option<String>,
+    nama: Option<String>,
 }
 
 pub async fn form_baru(State(db): State<SqlitePool>, sesi: Sesi, Query(q): Query<QueryBaru>) -> Response {
     let Some(dari) = q.dari else {
         let d = Data {
-            jenis: "pc".into(),
+            nama: q.nama.unwrap_or_default(),
+            jenis: q.jenis.unwrap_or_else(|| "pc".into()),
+            alamat_ip: q.ip.unwrap_or_default(),
             status: "aktif".into(),
             cabang_id: q.cabang.unwrap_or(0),
             jadwal: JADWAL[0].0.into(),
@@ -1255,8 +1272,13 @@ pub async fn form_ubah(State(db): State<SqlitePool>, Path(id): Path<String>, ses
     }
 }
 
-pub async fn tambah(State(db): State<SqlitePool>, sesi: Sesi, Form(f): Form<Isian>) -> Response {
-    proses(&db, sesi, None, f).await
+pub async fn tambah(State(db): State<SqlitePool>, sesi: Sesi, Query(q): Query<QueryBaru>, Form(f): Form<Isian>) -> Response {
+    let hasil = proses(&db, sesi, None, f).await;
+    match q.cabang {
+        // kembali ke daftar perangkat di jaringan, karena biasanya masih ada yang mau dijadikan aset
+        Some(id) if q.ip.is_some() && hasil.status().is_redirection() => Redirect::to(&format!("/cabang/{id}/jaringan?tersimpan=1")).into_response(),
+        _ => hasil,
+    }
 }
 
 pub async fn ubah(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Form(f): Form<Isian>) -> Response {
@@ -1338,6 +1360,7 @@ struct Detail {
     catatan: Option<String>,
     rustdesk_id: Option<String>,
     alamat_ip: Option<String>,
+    mac: Option<String>,
     penjaga: bool,
     /// punya alamat IP dan tanpa agent, jadi statusnya dari penjaga cabang (FR-19)
     lewat_penjaga: bool,
@@ -1451,7 +1474,7 @@ pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: 
                 a.tgl_beli, a.garansi_sampai, a.harga_beli, a.perlu_dilengkapi = 1 AS perlu_dilengkapi,
                 coalesce(j.jadwal_hari, a.jadwal_hari) AS jadwal_hari, coalesce(j.jadwal_mulai, a.jadwal_mulai) AS jadwal_mulai,
                 coalesce(j.jadwal_selesai, a.jadwal_selesai) AS jadwal_selesai, j.id IS NOT NULL AS ikut_cabang, a.catatan, a.rustdesk_id,
-                a.alamat_ip, a.penjaga = 1 AS penjaga, a.alamat_ip IS NOT NULL AND g.id IS NULL AS lewat_penjaga, a.dicek_at,
+                a.alamat_ip, a.mac, a.penjaga = 1 AS penjaga, a.alamat_ip IS NOT NULL AND g.id IS NULL AS lewat_penjaga, a.dicek_at,
                 c.id AS cabang_id, c.nama AS cabang, c.utc_offset_menit AS offset, k.nama AS klien,
                 coalesce(g.status_koneksi, iif(unixepoch(a.dicek_at) >= ?2, a.cek_status, NULL)) AS koneksi,
                 coalesce(g.terakhir_melapor, a.menjawab_at) AS terakhir, coalesce(g.perlu_dicek, 0) = 1 AS perlu_dicek
@@ -1472,6 +1495,7 @@ pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: 
             catatan: a.catatan.filter(|_| !sesi.viewer()), // teks bebas, bisa berisi password
             rustdesk_id: a.rustdesk_id.filter(|_| !sesi.viewer()),
             alamat_ip: a.alamat_ip.filter(|_| sesi.lihat_jaringan),
+            mac: a.mac.filter(|_| sesi.lihat_jaringan),
             ..a
         },
         Ok(_) => return tak_ada(), // EC-13

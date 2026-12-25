@@ -6,6 +6,7 @@ mod auth;
 mod backup;
 mod beranda;
 mod impor;
+mod jaringan;
 mod klien;
 mod komponen;
 mod libur;

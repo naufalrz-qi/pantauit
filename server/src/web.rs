@@ -13,7 +13,7 @@ use sqlx::SqlitePool;
 use tower_http::services::ServeDir;
 
 use crate::auth::{self, Sesi};
-use crate::{agent, aktivitas, aset, audit, backup, beranda, impor, klien, komponen, libur, pengguna, tiket};
+use crate::{agent, aktivitas, aset, audit, backup, beranda, impor, jaringan, klien, komponen, libur, pengguna, tiket};
 
 pub fn router(db: SqlitePool) -> Router {
     Router::new()
@@ -61,6 +61,7 @@ pub fn router(db: SqlitePool) -> Router {
         .route("/klien/{id}/cabang-baru", get(klien::form_cabang_baru).post(klien::tambah_cabang))
         .route("/cabang/{id}", get(klien::detail_cabang))
         .route("/cabang/{id}/ubah", get(klien::form_cabang_ubah).post(klien::ubah_cabang))
+        .route("/cabang/{id}/jaringan", get(jaringan::daftar).post(jaringan::cari))
         .route("/cabang/{id}/kode", post(klien::buat_ulang_kode))
         .route("/cabang/{id}/link-laporan", post(klien::link_laporan))
         .route("/pengguna", get(pengguna::daftar))
@@ -352,6 +353,66 @@ mod tes {
         // AC-17.10: perangkat tidak dikenali → tetap satu bagian terbuka, tanpa label
         assert!(status == 200 && html.contains("accept-ch: ") && !html.contains("Cocok untuk perangkat ini"));
         assert_eq!(html.matches("<details class=\"rekap\" open>").count(), 1);
+    }
+
+    /// FR-27: dari daftar perangkat sampai jadi aset
+    #[tokio::test]
+    async fn perangkat_jadi_aset() {
+        let u = siapkan().await;
+        let printer = crate::aset::simpan(&u.db, &u.admin, None, &crate::aset::Data { alamat_ip: "192.168.1.50".into(), jenis: "printer".into(), ..data("PRN-LAMA", u.medan) }).await.unwrap();
+        let penjaga = crate::aset::simpan(&u.db, &u.admin, None, &data("PC-PENJAGA", u.medan)).await.unwrap();
+        sqlx::query("UPDATE aset SET penjaga = 1 WHERE id = ?").bind(penjaga).execute(&u.db).await.unwrap();
+        sqlx::query("INSERT INTO agent (aset_id, token_hash, aktif, hostname, os, versi_agent, status_koneksi) VALUES (?, 'x', 1, 'x', 'x', '1.4.3', 'online')").bind(penjaga).execute(&u.db).await.unwrap();
+        sqlx::raw_sql(
+            r#"INSERT INTO pengguna (id, username, nama, password_hash, peran, lihat_jaringan) VALUES (2, 'sari', 'Sari', 'x', 'it', 0);
+            INSERT INTO jaringan_cabang (cabang_id, ukuran, diukur_at, dipindai_at, temuan) VALUES (1, '{"router":null,"luar":{"kirim":10,"terima":10,"ms":31}}',
+              strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+              '{"jaringan":"192.168.1.0","router":"192.168.1.1","alat":[{"ip":"192.168.1.50","mac":"AA-BB-CC-00-00-50","port":[9100]},
+                {"ip":"192.168.1.60","mac":"AA-BB-CC-00-00-60","port":[80,9100],"nama":"HP <b>M404</b> &amp; co"}]}')"#,
+        )
+        .execute(&u.db)
+        .await
+        .unwrap();
+        for (id, token) in [(1, "t-admin"), (2, "t-sari")] {
+            sqlx::query("INSERT INTO sesi (id_hash, pengguna_id, csrf_token) VALUES (?, ?, 'c')").bind(crate::auth::hash_token(token)).bind(id).execute(&u.db).await.unwrap();
+        }
+        let alamat = nyalakan(&u).await;
+        let halaman = format!("/cabang/{}/jaringan", u.medan);
+
+        // AC-27.5: tanpa izin melihat alamat IP: ditolak, dan tidak ditawarkan di halaman cabang maupun form
+        for metode in ["GET", "POST"] {
+            assert_eq!(kirim(alamat, "t-sari", metode, &halaman, "csrf=c").await.0, 403);
+        }
+        for jalur in [format!("/cabang/{}", u.medan), format!("/aset/{printer}/ubah"), format!("/aset/baru?cabang={}", u.medan)] {
+            let (status, html) = minta(alamat, "t-sari", "GET", &jalur).await;
+            assert!(status == 200 && !html.contains("/jaringan\"") && !html.contains("192.168.1."), "{jalur}");
+        }
+        let (_, html) = minta(alamat, "t-admin", "GET", &format!("/cabang/{}", u.medan)).await;
+        assert!(html.contains(&halaman) && html.contains("2 ditemukan") && html.contains("Lancar") && html.contains("31 ms"));
+
+        // AC-27.4: yang belum tercatat bisa dijadikan aset, isian formnya sudah terisi
+        let (status, html) = minta(alamat, "t-admin", "GET", &halaman).await;
+        assert!(status == 200 && html.contains("HP &#60;b&#62;M404&#60;/b&#62; &#38; co") && html.contains(&format!("href=\"/aset/{printer}\">PRN-LAMA")));
+        let form = format!("/aset/baru?cabang={}&ip=192.168.1.60&jenis=printer&nama=HP%20%3Cb%3EM404%3C%2Fb%3E%20%26%20co&", u.medan);
+        assert_eq!(html.matches("/aset/baru?").count(), 1);
+        assert!(html.contains(&form.replace('&', "&#38;")), "{html}");
+        let (status, html) = minta(alamat, "t-admin", "GET", &form).await;
+        assert!(status == 200 && html.contains("value=\"192.168.1.60\"") && html.contains("<option value=\"printer\" selected>") && html.contains("list=\"ip-temuan\""));
+        let isi = format!("csrf=c&versi=0&nama=PRN-BARU&jenis=printer&status=aktif&jumlah=1&cabang_id={}&alamat_ip=192.168.1.60&jadwal=cabang", u.medan);
+        let (status, html) = kirim(alamat, "t-admin", "POST", &form, &isi).await;
+        assert!(status == 303 && html.contains(&format!("location: {halaman}?tersimpan=1")), "{html}");
+        let mac: Option<String> = sqlx::query_scalar("SELECT mac FROM aset WHERE nama = 'PRN-BARU'").fetch_one(&u.db).await.unwrap();
+        assert_eq!(mac.as_deref(), Some("AA-BB-CC-00-00-60"));
+        let (_, html) = minta(alamat, "t-admin", "GET", &halaman).await;
+        assert!(html.contains("Semua yang ditemukan sudah tercatat") && html.contains("Cari sekarang"));
+
+        // AC-27.1: tombol cari
+        assert_eq!(kirim(alamat, "t-admin", "POST", &halaman, "csrf=x").await.0, 403);
+        assert_eq!(kirim(alamat, "t-admin", "POST", "/cabang/99/jaringan", "csrf=c").await.0, 404);
+        assert_eq!(kirim(alamat, "t-admin", "POST", &halaman, "csrf=c").await.0, 303);
+        let (_, html) = minta(alamat, "t-admin", "GET", &halaman).await;
+        assert!(html.contains("PC-PENJAGA sedang mencari") && !html.contains("lebih dari 10 menit") && !html.contains("Cari sekarang"));
+        assert_eq!(minta(alamat, "t-admin", "GET", "/cabang/99/jaringan").await.0, 404);
     }
 
     /// BR-29: halaman untuk orang cabang, tanpa login.

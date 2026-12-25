@@ -5,13 +5,14 @@ set -u
 umask 077
 export LC_ALL=C
 
-VERSI=1.2.0
+VERSI=1.3.0
 AKAR=${PANTAUIT_AKAR:-} # hanya untuk tes.sh: folder berisi /proc, /sys, dan /etc tiruan
 [ -n "$AKAR" ] || PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/pkg/sbin:/usr/pkg/bin
 OS=$(uname -s)
 DMI=$AKAR/sys/class/dmi/id
 PROGRAM=/usr/local/bin/pantauit-agent
 CONF=$AKAR/etc/pantauit/agent.conf # dibaca curl (-K): alamat lapor dan header token, supaya token tidak tampak di `ps`
+PUTUS=${CONF%/*}/putus # internet yang sedang putus (FR-26), supaya tidak hilang jika perangkat ini direstart
 LOG=/var/log/pantauit-agent.log # hanya macOS dan cron; di systemd: journalctl -u pantauit-agent
 PIDFILE=$AKAR/var/run/pantauit-agent.pid
 UNIT=/etc/systemd/system/pantauit-agent.service
@@ -404,11 +405,11 @@ ip_lokal_saja() {
     }'
 }
 
-# Selesai paling lama 3 detik. Di Linux ping diulang tiap detik sampai ada satu balasan.
+# Selesai paling lama 3 detik, atau $2. Di Linux ping diulang tiap detik sampai ada satu balasan.
 menjawab() {
     case $OS in
-        Darwin | FreeBSD | DragonFly) ping -q -o -c 3 -t 3 "$1" ;;
-        *) ping -q -c 1 -w 3 "$1" ;; # Linux, busybox, OpenBSD, NetBSD
+        Darwin | FreeBSD | DragonFly) ping -q -o -c "${2:-3}" -t "${2:-3}" "$1" ;;
+        *) ping -q -c 1 -w "${2:-3}" "$1" ;; # Linux, busybox, OpenBSD, NetBSD
     esac >/dev/null 2>&1
 }
 
@@ -423,19 +424,170 @@ cek_jaringan() {
         END { printf "{\"hidup\":[%s],\"mati\":[%s]}", s["hidup"], s["mati"] }'
 }
 
+# ---------- Penjaga cabang: router dan internet (FR-26) ----------
+
+# Server DNS umum milik dua perusahaan. 1.0.0.1, bukan 1.1.1.1, karena alamat itu sering dipakai sendiri oleh router lama.
+LUAR='8.8.8.8 1.0.0.1'
+router=        # yang terakhir diketahui: rutenya bisa hilang begitu kabelnya lepas
+router_pernah= # yang belum pernah menjawab ping sejak agent menyala dianggap memblokir ping, bukan mati
+luar_pernah=
+diam=    # ukuran barusan tidak dijawab internet: "waktu router_menjawab"
+putus=   # putus yang masih berlangsung, isinya sama
+selesai= # baris "mulai selesai router_menjawab" yang belum diterima server
+
+# Mengisi $sendiri dan $gerbang: alamat di jaringan yang menuju internet, dan router-nya. Kosong = tidak ada, atau bukan alamat lokal.
+jalur() {
+    if [ "$OS" = Linux ]; then
+        rute=$(ip -4 route get 8.8.8.8 2>/dev/null)
+    else
+        rute=$(route -n get 8.8.8.8 2>/dev/null | awk '$1 == "gateway:" { v = $2 } $1 == "interface:" { i = $2 } END { print "- via", v, "dev", i }')
+        rute="$rute src $(ifconfig "${rute##* }" 2>/dev/null | awk '$1 == "inet" { print $2; exit }')"
+    fi
+    sendiri=$(printf '%s\n' "$rute" | sed -n 's/.* src \([0-9.]*\).*/\1/p' | ip_lokal_saja)
+    gerbang=$(printf '%s\n' "$rute" | sed -n 's/.* via \([0-9.]*\).*/\1/p' | ip_lokal_saja)
+}
+
+# Alamat → "alamat kirim terima ms" dari 5 ping. Tanpa ringkasan (misalnya "Network is unreachable") = tidak ada yang sampai.
+ukur() {
+    case $OS in
+        Darwin | FreeBSD | DragonFly) ping -q -c 5 -t 8 "$1" ;;
+        *) ping -q -c 5 -w 8 "$1" ;;
+    esac 2>/dev/null | awk -v ip="$1" '
+        /packets transmitted/ { k = $1; t = $4 }
+        /min\/avg\/max/ { sub(/.*= */, ""); split($0, m, "/") }
+        END { if (!k) k = 5; if (t > k) t = k; print ip, k, t + 0, (t > 0 ? int(m[2] + 0.5) : "null") }'
+}
+
+# Mengisi $internet (JSON) dan $diam. Aturannya sama dengan `Koneksi` di agent Windows (agent/src/jaringan.rs).
+ukur_internet() {
+    internet='{"router":null,"luar":null}' diam=
+    menjawab 127.0.0.1 || return 0 # ping tidak bisa dipakai di perangkat ini
+    jalur
+    [ -z "$gerbang" ] || [ "$gerbang" = "$router" ] || { router=$gerbang && router_pernah=; }
+    # Tujuan yang diam sama sekali tidak dihitung sebagai paket hilang: bisa jadi hanya server itu yang bermasalah.
+    # shellcheck disable=SC2046
+    set -- $(for ip in $router $LUAR; do ukur "$ip" & done | awk -v router="$router" '
+        function ping(k, t, ms) { return sprintf("{\"kirim\":%d,\"terima\":%d,\"ms\":%s}", k, t, ms) }
+        $1 == router { r = ping($2, $3, $4); rt = $3; next }
+        $3 > 0 { k += $2; t += $3; if (ms == "" || $4 < ms) ms = $4; next }
+        { kosong = ping($2, 0, "null") }
+        END { print (r ? r : "null"), (t ? ping(k, t, ms) : kosong), rt + 0, t + 0 }')
+    kini=$(date +%s)
+    [ "$3" = 0 ] || router_pernah=1
+    if [ -z "$router_pernah" ]; then hidup=null; elif [ "$3" = 0 ]; then hidup=false; else hidup=true; fi
+    [ -n "$router_pernah" ] || set -- null "$2" 0 "$4"
+    if [ "$4" != 0 ]; then
+        luar_pernah=1
+        tutup "$kini"
+    elif [ -n "$luar_pernah" ]; then
+        diam="$kini $hidup"
+    else
+        set -- "$1" null
+    fi
+    # waktunya "sekian detik yang lalu", karena jam perangkat ini boleh salah (EC-06)
+    internet="{\"router\":$1,\"luar\":$2,\"putus\":$(printf '%s\n' "$selesai" | awk -v kini="$kini" '
+        function lalu(w, maks) { w = kini - w; return w < 0 ? 0 : (w > maks ? maks : w) }
+        NF == 3 { m = lalu($1, 31622400); printf "{\"mulai\":%d,\"selesai\":%d,\"router\":%s}\n", m, lalu($2, m), $3 }' | larik 100)}"
+}
+
+tutup() { # waktu tersambung lagi
+    [ -n "$putus" ] || return 0
+    catat "Internet tersambung lagi"
+    selesai=$(printf '%s\n%s\n' "$selesai" "${putus% *} $1 ${putus#* }" | tail -n 100)
+    putus=
+    rm -f "$PUTUS"
+}
+
+# Setelah laporan dikirim. $1 = kode HTTP balasannya, 000 = server tidak bisa dihubungi.
+terkirim() {
+    case $1 in 2??) selesai= ;; esac
+    if [ "$1" != 000 ]; then
+        tutup "$(date +%s)"
+    elif [ -z "$putus" ] && [ -n "$diam" ]; then
+        # laporan gagal padahal ping dijawab = server-nya yang bermasalah, bukan internet cabang ini
+        catat "Internet putus"
+        putus=$diam
+        echo "$putus" >"$PUTUS"
+    fi
+}
+
+# ---------- Penjaga cabang: mencari perangkat (FR-27) ----------
+
+# Untuk menebak jenisnya: halaman web (80), printer (515, 631, 9100), CCTV (554, 34567, 37777), dan MikroTik (8291).
+# Tidak ada yang dikirim ke port itu, karena printer mencetak apa pun yang masuk ke 9100.
+PORT='80 515 554 631 8291 9100 34567 37777'
+
+# → baris "alamat MAC" di jaringan $1. macOS menulis MAC tanpa nol di depan, dan BSD menaruh alamatnya di dalam kurung.
+tabel_arp() {
+    if [ -r "$AKAR/proc/net/arp" ]; then awk '$3 != "0x0"' "$AKAR/proc/net/arp"; else arp -an 2>/dev/null; fi | awk -v awal="$1." '{
+        ip = mac = ""
+        for (i = 1; i <= NF; i++) {
+            gsub(/[()]/, "", $i)
+            if (index($i, awal) == 1 && $i !~ /[^0-9.]/) ip = $i
+            if ($i !~ /[^0-9a-fA-F:]/ && split($i, b, ":") == 6)
+                for (n = 1; n <= 6; n++) mac = mac (n > 1 ? "-" : "") (length(b[n]) < 2 ? "0" : "") toupper(b[n])
+        }
+        if (ip != "" && length(mac) == 17 && mac !~ /^(00-00-00-00-00-00|FF-FF-FF-FF-FF-FF)$/ && !ada[ip]++) print ip, mac }'
+}
+
+# Judul halaman web perangkat, yang sering berisi merek dan tipenya.
+judul() {
+    curl -q -s -f -m 3 --noproxy '*' "http://$1/" 2>/dev/null </dev/null | tr -d '\0' | awk '
+        { s = s " " $0; if (length(s) > 16384) exit }
+        END {
+            k = tolower(s); a = index(k, "<title"); if (!a) exit
+            s = substr(s, a); k = substr(k, a); a = index(k, ">"); z = index(k, "</title")
+            if (a && z > a) print substr(s, a + 1, z - a - 1)
+        }'
+}
+
+alat() { # alamat, MAC → JSON
+    port=$(for p in $PORT; do
+        [ -z "$(curl -q -s -m 1 --noproxy '*' -o /dev/null -w '%{remote_ip}' "telnet://$1:$p" 2>/dev/null </dev/null)" ] || echo "$p"
+    done | larik 8)
+    case $port in '[80]' | '[80,'*) nama=$(judul "$1") ;; *) nama= ;; esac
+    printf '{"ip":"%s","mac":"%s","port":%s,"nama":%s}\n' "$1" "$2" "$port" "$(js "$nama")"
+}
+
+# → JSON, atau kosong jika tidak tersambung ke jaringan lokal. Alamat dan port-nya ditentukan di sini, bukan oleh server (BR-23).
+# ponytail: hanya x.y.z.1 sampai .254 di sekitar perangkat ini; jaringan yang lebih besar atau VLAN lain tidak ikut.
+pindai() {
+    jalur
+    lan=$(ip -4 -o addr show dev br-lan 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4; exit }' | ip_lokal_saja)
+    [ -z "$lan" ] || { sendiri=$lan && gerbang=; } # OpenWrt: router-nya perangkat ini sendiri
+    [ -n "$sendiri" ] || return 0
+    # ping hanya memancing ARP, yang dijawab semua perangkat, juga yang mengabaikan ping
+    n=0
+    while [ "$n" -lt 254 ]; do
+        n=$((n + 1))
+        menjawab "${sendiri%.*}.$n" 1 &
+        [ $((n % 64)) != 0 ] || wait
+    done
+    wait
+    sleep 8 # Linux baru menghapus perangkat yang sudah pergi setelah 8 detik tidak dijawab
+    temuan=$(tabel_arp "${sendiri%.*}" | while read -r ip mac; do
+        [ "$ip" != "$sendiri" ] || continue
+        alat "$ip" "$mac" &
+        n=$((n + 1))
+        [ $((n % 32)) != 0 ] || wait
+    done | sort | larik 254)
+    printf '{"jaringan":"%s.0","router":%s,"alat":%s}' "${sendiri%.*}" "$(js "$gerbang")" "$temuan"
+}
+
 # ---------- Bicara dengan server ----------
 
-laporan() { # cpu_mentah lama, cpu_mentah baru, JSON disk, JSON spek, alamat yang dijaga
+laporan() { # cpu_mentah lama, cpu_mentah baru, JSON disk, JSON spek, alamat yang dijaga, isian tambahan dari penjaga cabang
     persen=$(cpu_persen "$1" "$2")
     r=$(ram)
-    printf '{%s,"ip_lokal":%s,"uptime_detik":%s,"cpu_persen":%s,"ram_persen":%s,"ram_total_mb":%s,"drive":%s,"disk":%s,"spek":%s,"cek":%s}' \
-        "$(identitas)" "$(ip_lokal)" "$(angka "$(uptime_detik)")" "$(angka "$persen")" "$(angka "${r% *}")" "$(angka "${r#* }")" "$(drive)" "$3" "$4" "$(cek_jaringan "$5")"
+    printf '{%s,"ip_lokal":%s,"uptime_detik":%s,"cpu_persen":%s,"ram_persen":%s,"ram_total_mb":%s,"drive":%s,"disk":%s,"spek":%s,"cek":%s%s}' \
+        "$(identitas)" "$(ip_lokal)" "$(angka "$(uptime_detik)")" "$(angka "$persen")" "$(angka "${r% *}")" "$(angka "${r#* }")" "$(drive)" "$3" "$4" "$(cek_jaringan "$5")" "$6"
 }
 
 # Isi dari stdin. Baris terakhir hasilnya kode HTTP. -q: ~/.curlrc milik root tidak ikut dipakai.
 post() { curl -q -sS -m 30 -A "pantauit-agent/$VERSI" -H 'Content-Type: application/json' --data-binary @- -w '\n%{http_code}' "$@" 2>&1; }
 
 # AC-12.2 dan AC-12.4: melapor tiap 50-70 detik, atau 15 menit jika token mati. Laporan yang gagal dibuang.
+# Penjaga yang internetnya putus mencoba tiap 20 detik, supaya selesainya tercatat lebih tepat.
 jalankan() {
     [ -r "$CONF" ] || gagal "$CONF tidak bisa dibaca. Jalankan sebagai root, dan pasang agent dulu."
     # cron memanggil ini tiap menit, supaya agent yang mati menyala lagi
@@ -449,7 +601,12 @@ jalankan() {
     lama=$(cpu_mentah)
     sleep 1
     ke=0
-    dijaga= # diisi balasan server jika perangkat ini penjaga cabang
+    penjaga= dijaga= cari= dipindai=0 # diisi dari balasan server
+    putus=$(grep -E '^[0-9]+ (true|false|null)$' "$PUTUS" 2>/dev/null)
+    if [ -n "$putus" ]; then # agent berhenti di tengah putus
+        penjaga=1 luar_pernah=1
+        case $putus in *null) ;; *) router_pernah=1 ;; esac
+    fi
     while :; do
         if [ $((ke % 60)) = 0 ]; then
             d=$(disk)
@@ -457,19 +614,40 @@ jalankan() {
         fi
         ke=$((ke + 1))
         baru=$(cpu_mentah)
-        balasan=$(laporan "$lama" "$baru" "$d" "$s" "$dijaga" | post -K "$CONF")
+        tambahan=
+        if [ -n "$penjaga" ]; then
+            ukur_internet
+            tambahan=",\"internet\":$internet"
+        fi
+        if [ -n "$cari" ]; then
+            cari= dipindai=$(date +%s)
+            catat "Mencari perangkat di jaringan ini"
+            temuan=$(pindai)
+            [ -z "$temuan" ] || tambahan="$tambahan,\"pindai\":$temuan"
+        fi
+        balasan=$(laporan "$lama" "$baru" "$d" "$s" "$dijaga" "$tambahan" | post -K "$CONF")
+        kode=$(printf '%s\n' "$balasan" | tail -n 1)
         lama=$baru
+        [ -z "$penjaga" ] || terkirim "$kode"
         jeda=$((50 + ($$ + ke * 7) % 21))
-        case $(printf '%s\n' "$balasan" | tail -n 1) in
+        [ -z "$putus" ] || jeda=20
+        case $kode in
             2??)
                 catat "Laporan diterima server"
-                dijaga=$(printf '%s\n' "$balasan" | sed -n 's/^{"cek":\[\([0-9.,"]*\)\]}$/\1/p' | ip_lokal_saja)
+                case $balasan in '{"cek":['*) penjaga=1 ;; *) penjaga= ;; esac
+                dijaga=$(printf '%s\n' "$balasan" | sed -n 's/^{"cek":\[\([0-9.,"]*\)\].*$/\1/p' | ip_lokal_saja)
+                case $balasan in *'"pindai":true'*)
+                    # BR-23: paling sering dua menit sekali, sesering apa pun server memintanya
+                    kini=$(date +%s)
+                    if [ "$kini" -lt "$dipindai" ] || [ $((kini - dipindai)) -ge 120 ]; then cari=1; fi
+                    ;;
+                esac
                 ;;
-            401) catat "Token tidak berlaku. Daftarkan ulang agent." && jeda=900 ;;
+            401) catat "Token tidak berlaku. Daftarkan ulang agent." && jeda=900 penjaga= dijaga= ;;
             000) catat "Laporan gagal: $(printf '%s\n' "$balasan" | head -n 1)" ;;
-            *) catat "Laporan gagal: server membalas HTTP $(printf '%s\n' "$balasan" | tail -n 1)" ;;
+            *) catat "Laporan gagal: server membalas HTTP $kode" ;;
         esac
-        sleep "$jeda"
+        [ -n "$cari" ] || sleep "$jeda" # ada orang yang menunggu hasil pencariannya
     done
 }
 
@@ -585,7 +763,7 @@ pasang() { # server kode
     mkdir -p "${PROGRAM%/*}" "${CONF%/*}" && cp "$0" "$PROGRAM.baru" && chmod 755 "$PROGRAM.baru" && mv -f "$PROGRAM.baru" "$PROGRAM" ||
         gagal "Gagal menyalin agent ke $PROGRAM"
     hentikan
-    rm -f "$CONF"
+    rm -f "$CONF" "$PUTUS"
     printf 'url = "%s/api/agent/lapor"\nheader = "Authorization: Bearer %s"\n' "$alamat" "$token" >"$CONF" || gagal "Gagal menulis $CONF"
     nyalakan || gagal "Agent terdaftar, tapi tidak bisa dijalankan otomatis. Jalankan sendiri saat boot: $PROGRAM jalankan"
     echo "Agent terpasang dan berjalan. Dalam 2 menit perangkat ini tampil Online di PantauIT."
@@ -593,7 +771,7 @@ pasang() { # server kode
 
 copot() {
     hentikan
-    rm -f "$UNIT" "$PLIST" "$CONF" "$LOG" "$PROGRAM"
+    rm -f "$UNIT" "$PLIST" "$CONF" "$PUTUS" "$LOG" "$PROGRAM"
     rmdir "${CONF%/*}" 2>/dev/null
     if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
     echo "Agent dihapus dari perangkat ini. Cabut juga tokennya di halaman aset PantauIT."
@@ -616,7 +794,7 @@ utama() {
         cek)
             lama=$(cpu_mentah)
             sleep 1
-            laporan "$lama" "$(cpu_mentah)" "$(disk)" "$(spek)" ""
+            laporan "$lama" "$(cpu_mentah)" "$(disk)" "$(spek)" "" ""
             echo
             ;;
         *) gagal "$CARA_PAKAI" ;;

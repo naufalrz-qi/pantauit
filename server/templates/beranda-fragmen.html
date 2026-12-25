@@ -36,7 +36,7 @@
               {% if c.h.bermasalah > 0 %}<span class="row-end bad">{{ c.h.bermasalah }} bermasalah</span>{% endif %}
               {{ c.h.strip(c.nama, true)|safe }}
               <span class="row-meta"><span>{{ c.klien }}</span><span>{% if c.h.terpantau() > 0 %}{{ c.h.online }} dari {{ c.h.terpantau() }} online{% else %}Tidak dipantau{% endif %}</span></span>
-              {% if let Some(p) = c.putus %}<span class="row-putus small">{{ p.0 }} agent berhenti bersamaan sekitar {{ p.1 }}. Mungkin internet atau listrik putus.</span>{% endif %}
+              {% if let Some(p) = c.putus %}<span class="row-putus small">{{ p.0 }} agent berhenti bersamaan sekitar {{ p.1 }}. Mungkin internet atau listrik putus.</span>{% else if let Some(l) = c.lambat %}<span class="row-putus small warn">Internet lambat sejak {{ l }}</span>{% endif %}
             </li>
             {% endfor %}
             {% if let Some(l) = i.r.lainnya %}

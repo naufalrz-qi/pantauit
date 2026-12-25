@@ -1,0 +1,54 @@
+    <section class="panel" aria-labelledby="h-internet" id="internet" data-refresh="60">
+      <div class="panel-head"><h2 id="h-internet">Internet</h2>{% if let Some(s) = internet.sekarang %}<span class="small muted">diukur <time data-time="{{ s.diukur_at }}">{{ s.diukur_at }}</time></span>{% endif %}</div>
+      <div class="panel-body summary">
+        {% if let Some(s) = internet.sekarang %}
+        <dl class="kv">
+          <dt>Keadaan</dt><dd>{% if let Some(l) = s.lambat %}<span class="badge" data-status="perlu-dicek">Lambat</span> sejak {{ l.0 }}{% if !l.1.is_empty() %}<br><span class="small">{{ l.1 }}</span>{% endif %}{% else if s.luar.is_some() %}<span class="led" data-status="online">Lancar</span>{% else %}Tidak bisa diukur, jaringan ini memblokir ping{% endif %}</dd>
+          {% if let Some(l) = s.luar %}<dt>Ke internet</dt><dd class="num">{{ l }}</dd>{% endif %}
+          {% if let Some(r) = s.router %}<dt>Ke router</dt><dd class="num">{{ r }}</dd>{% endif %}
+        </dl>
+        {% else if let Some(p) = penjaga %}
+        {% if p.online %}
+        <p>Menunggu ukuran pertama dari <a href="/aset/{{ p.id }}">{{ p.nama }}</a>, penjaga cabang ini. Kalau 5 menit belum muncul, agent-nya versi lama: jalankan lagi perintah pasang di PC itu. Minimal versi 1.4.3 di Windows, atau 1.3.0 di Linux, macOS, dan BSD.</p>
+        {% else %}
+        <p><a href="/aset/{{ p.id }}">{{ p.nama }}</a>, penjaga cabang ini, sedang tidak melapor. Bisa jadi internetnya putus, bisa juga PC-nya mati. Kalau internetnya yang putus, lamanya tercatat di sini setelah tersambung lagi.</p>
+        {% endif %}
+        {% else %}
+        <p>Belum diukur, karena cabang ini belum punya penjaga. Pilih satu komputer ber-agent yang selalu menyala, buka <a href="/aset?cabang={{ c.id }}">asetnya</a>, tekan Ubah, lalu centang Penjaga cabang.</p>
+        {% endif %}
+        {% if !internet.jam.is_empty() %}
+        <figure>
+          <figcaption class="kolom-sumbu small muted"><span>Waktu tanggap per jam</span><span>Garis: batas lambat {{ internet.batas.0 }} ms</span></figcaption>
+          <ol class="kolom kolom-jam" style="--batas:{{ internet.batas.1 }}%">
+            {% for j in internet.jam %}<li><span{% if !j.status.is_empty() %} data-status="{{ j.status }}"{% endif %} style="--p:{{ j.persen }}%" data-tip="{{ j.keterangan }}"><span class="sr">{{ j.keterangan }}</span></span></li>{% endfor %}
+          </ol>
+          <p class="kolom-sumbu small muted" aria-hidden="true"><span>24 jam lalu</span><span>Sekarang</span></p>
+        </figure>
+        <p class="small muted">{{ internet.sejak }}</p>
+        <dl class="kv">
+          {% for r in internet.ringkas %}<dt>{{ r.0 }}</dt><dd class="num">{{ r.1 }}</dd>{% endfor %}
+        </dl>
+        <p class="small muted">Yang diukur waktu tanggap dan paket yang hilang, bukan kecepatan Mbps.</p>
+        {% endif %}
+      </div>
+      {% if !internet.gangguan.is_empty() %}
+      <ul class="rows nama-utuh">
+        {% for g in internet.gangguan %}
+        {% if loop.index0 < 5 %}{% include "internet-gangguan.html" %}{% endif %}
+        {% endfor %}
+      </ul>
+      {% if internet.gangguan.len() > 5 %}
+      <details class="rekap" id="gangguan-lain">
+        <summary><strong>Gangguan sebelumnya</strong><span class="muted">{{ internet.gangguan.len() - 5 }} lagi</span></summary>
+        <ul class="rows nama-utuh">
+          {% for g in internet.gangguan %}
+          {% if loop.index0 >= 5 %}{% include "internet-gangguan.html" %}{% endif %}
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+      {% endif %}
+      {% if sesi.lihat_jaringan %}
+      <div class="group-note small">{% if let Some(p) = internet.perangkat %}<a href="/cabang/{{ c.id }}/jaringan">Perangkat di jaringan ini</a>: {{ p.0 }} ditemukan <time data-time="{{ p.1 }}">{{ p.1 }}</time>{% else %}<a href="/cabang/{{ c.id }}/jaringan">Cari perangkat di jaringan ini</a>, misalnya printer dan CCTV, lalu jadikan aset{% endif %}</div>
+      {% endif %}
+    </section>

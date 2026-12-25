@@ -73,9 +73,10 @@
             <p class="hint" id="rustdesk-hint">Untuk tombol remote desktop. Di komputer yang ada agent dan RustDesk-nya terisi sendiri. Jangan tulis password RustDesk di sini.</p></div>
           <div class="field untuk-alat"><label for="ip">Alamat IP <span class="opt">(opsional)</span></label>
             {% if sesi.lihat_jaringan %}
-            <input class="mono" id="ip" name="alamat_ip" maxlength="15" value="{{ d.alamat_ip }}" placeholder="192.168.1.50" autocomplete="off" spellcheck="false" aria-describedby="{% if err_kolom == "alamat_ip" %}ip-err {% endif %}ip-hint"{% if err_kolom == "alamat_ip" %} aria-invalid="true" autofocus{% endif %}>
+            <input class="mono" id="ip" name="alamat_ip" maxlength="15" value="{{ d.alamat_ip }}" placeholder="192.168.1.50"{% if !temuan.is_empty() %} list="ip-temuan"{% endif %} autocomplete="off" spellcheck="false" aria-describedby="{% if err_kolom == "alamat_ip" %}ip-err {% endif %}ip-hint"{% if err_kolom == "alamat_ip" %} aria-invalid="true" autofocus{% endif %}>
             {% if err_kolom == "alamat_ip" %}<p class="err" id="ip-err">{{ err_pesan }}</p>{% endif %}
-            <p class="hint" id="ip-hint">Penjaga cabang mengecek alamat ini tiap menit lewat ping. Pakai IP yang tetap (statis), dan isi jadwal pantau di bawah supaya tampil merah saat mati.</p>
+            {% if !temuan.is_empty() %}<datalist id="ip-temuan">{% for t in temuan %}<option value="{{ t.0 }}">{{ t.1 }}</option>{% endfor %}</datalist>{% endif %}
+            <p class="hint" id="ip-hint">Penjaga cabang mengecek alamat ini tiap menit lewat ping. Sebaiknya IP yang tetap (statis); kalau berubah, penjaga mencoba menemukannya lagi. Isi jadwal pantau di bawah supaya tampil merah saat mati.</p>
             {% else %}
             <p class="hint">Disembunyikan untuk akunmu. Isinya tidak berubah saat disimpan.</p>
             {% endif %}

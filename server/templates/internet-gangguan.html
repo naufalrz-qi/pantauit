@@ -1,0 +1,1 @@
+<li class="row"><span class="led" data-status="{% if g.putus %}bermasalah{% else %}lambat{% endif %}"></span><span class="row-name"><span>{{ g.judul }}</span></span><span class="row-meta"><span>{{ g.kapan }}</span>{% if !g.sebab.is_empty() %}<span>{{ g.sebab }}</span>{% endif %}</span></li>

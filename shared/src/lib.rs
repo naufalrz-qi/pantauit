@@ -1,11 +1,11 @@
-//! Format JSON antara agent dan server (FR-05, FR-06, FR-19, BR-20), beserta batas isinya.
+//! Format JSON antara agent dan server (FR-05, FR-06, FR-19, FR-26, FR-27, BR-20), beserta batas isinya.
 
 use std::net::{IpAddr, Ipv4Addr};
 
 use serde::{Deserialize, Serialize};
 
-/// Ukuran maksimal satu request agent (FR-06). Server dengan 16 keping RAM dan 16 disk bisa lewat 8 KB.
-pub const BATAS_BODY: usize = 16 * 1024;
+/// Ukuran maksimal satu request agent (FR-06). Laporan biasa di bawah 10 KB; hasil memindai 254 perangkat (FR-27) sekitar 40 KB.
+pub const BATAS_BODY: usize = 64 * 1024;
 pub const MAKS_HOSTNAME: usize = 63;
 /// os, nomor seri, dan model disk
 pub const MAKS_TEKS: usize = 100;
@@ -18,6 +18,10 @@ pub const MAKS_GPU: usize = 4;
 pub const MAKS_NIC: usize = 8;
 /// FR-19: alamat yang dicek satu penjaga cabang. 100 alamat = 1,8 KB, jadi laporannya tetap jauh di bawah `BATAS_BODY`.
 pub const MAKS_CEK: usize = 100;
+/// FR-26: gangguan yang diingat agent selama server belum bisa dihubungi
+pub const MAKS_PUTUS: usize = 100;
+/// FR-27: sekali memindai = .1 sampai .254 di jaringan penjaga
+pub const MAKS_ALAT: usize = 254;
 
 /// EC-03: nomor seri bawaan pabrik PC rakitan dan mesin virtual, sama di banyak PC.
 const SERI_SAMPAH: [&str; 7] = ["TO BE FILLED BY O.E.M.", "DEFAULT STRING", "SYSTEM SERIAL NUMBER", "0", "NONE", "NOT SPECIFIED", "NOT APPLICABLE"];
@@ -48,9 +52,13 @@ pub fn boleh_dicek(ip: Ipv4Addr) -> bool {
 }
 
 /// Balasan 200 dari `/api/agent/lapor` untuk penjaga cabang (FR-19); agent lain dibalas 204 tanpa isi.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Tugas {
     pub cek: Vec<Ipv4Addr>,
+    /// FR-27: pindai jaringannya sendiri. Hanya ditulis saat diminta, karena agent Linux sebelum 1.3.0 hanya mengenali
+    /// balasan yang isinya `cek` saja.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pindai: bool,
 }
 
 /// Hasil mengecek alamat di `Tugas` yang terakhir diterima. Yang tidak bisa dicek tidak masuk keduanya.
@@ -58,6 +66,93 @@ pub struct Tugas {
 pub struct HasilCek {
     pub hidup: Vec<Ipv4Addr>,
     pub mati: Vec<Ipv4Addr>,
+}
+
+/// Hasil beberapa ping ke satu tujuan.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
+pub struct Ping {
+    pub kirim: i64,
+    pub terima: i64,
+    /// rata-rata waktu tanggap; kosong jika tidak ada yang dijawab
+    pub ms: Option<i64>,
+}
+
+impl Ping {
+    pub fn hilang_persen(&self) -> i64 {
+        (self.kirim - self.terima) * 100 / self.kirim.max(1)
+    }
+
+    fn periksa(&self) -> bool {
+        (1..=100).contains(&self.kirim) && (0..=self.kirim).contains(&self.terima) && self.ms.is_some() == (self.terima > 0) && self.ms.is_none_or(|m| (0..=60_000).contains(&m))
+    }
+}
+
+/// FR-26: koneksi cabang, diukur penjaganya sebelum tiap laporan.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct Internet {
+    /// kosong jika router tidak ketemu, atau memang tidak pernah menjawab ping
+    pub router: Option<Ping>,
+    /// ke internet; kosong jika ping-nya tidak pernah dijawab, biasanya karena diblokir di jaringan itu
+    pub luar: Option<Ping>,
+    /// yang selesai sejak laporan terakhir diterima server
+    #[serde(default)]
+    pub putus: Vec<Putus>,
+}
+
+/// Internet sempat putus. Waktunya "sekian detik sebelum laporan ini", karena jam perangkat tidak dipercaya (EC-06).
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct Putus {
+    pub mulai: i64,
+    pub selesai: i64,
+    /// router menjawab saat putusnya mulai; kosong = tidak diketahui
+    pub router: Option<bool>,
+}
+
+impl Internet {
+    fn periksa(&self) -> Result<(), &'static str> {
+        let putus_sah = |p: &Putus| (0..=p.mulai).contains(&p.selesai) && p.mulai <= 366 * 86_400;
+        if ![self.router, self.luar].iter().flatten().all(Ping::periksa) || self.putus.len() > MAKS_PUTUS || !self.putus.iter().all(putus_sah) {
+            return Err("isi internet tidak valid");
+        }
+        Ok(())
+    }
+}
+
+/// FR-27: perangkat yang menjawab di jaringan penjaga cabang.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct Pindai {
+    /// "192.168.1.0": yang dipindai .1 sampai .254
+    pub jaringan: Ipv4Addr,
+    pub router: Option<Ipv4Addr>,
+    pub alat: Vec<Alat>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct Alat {
+    pub ip: Ipv4Addr,
+    /// "AA-BB-CC-DD-EE-FF"
+    pub mac: String,
+    /// yang terbuka dari daftar port di agent; server yang menebak jenisnya
+    #[serde(default)]
+    pub port: Vec<u16>,
+    /// judul halaman web perangkat itu, misalnya "HP LaserJet M402n"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nama: Option<String>,
+}
+
+/// "AA-BB-CC-DD-EE-FF"
+pub fn mac_sah(s: &str) -> bool {
+    s.len() == 17 && s.bytes().enumerate().all(|(i, c)| if i % 3 == 2 { c == b'-' } else { c.is_ascii_digit() || (b'A'..=b'F').contains(&c) })
+}
+
+impl Pindai {
+    fn periksa(&self) -> Result<(), &'static str> {
+        let alat_sah = |a: &Alat| boleh_dicek(a.ip) && mac_sah(&a.mac) && a.port.len() <= 16 && a.nama.as_deref().is_none_or(|n| (1..=MAKS_TEKS).contains(&panjang(n)));
+        if !boleh_dicek(self.jaringan) || self.alat.len() > MAKS_ALAT || !self.alat.iter().all(alat_sah) {
+            return Err("isi pindai tidak valid");
+        }
+        Ok(())
+    }
 }
 
 /// Isi `POST /api/agent/daftar`
@@ -221,6 +316,12 @@ pub struct Laporan {
     /// FR-19; tidak ada dari agent lama dan Android
     #[serde(default)]
     pub cek: HasilCek,
+    /// FR-26: hanya dari penjaga cabang. Agent yang mengirim ini juga bisa memindai (FR-27).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub internet: Option<Internet>,
+    /// FR-27: hanya di laporan setelah diminta lewat `Tugas`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pindai: Option<Pindai>,
 }
 
 fn panjang(s: &str) -> usize {
@@ -282,6 +383,8 @@ impl Laporan {
         if self.cek.hidup.len() + self.cek.mati.len() > MAKS_CEK {
             return Err("cek maksimal 100 alamat");
         }
+        self.internet.as_ref().map_or(Ok(()), Internet::periksa)?;
+        self.pindai.as_ref().map_or(Ok(()), Pindai::periksa)?;
         self.spek.as_ref().map_or(Ok(()), Spek::periksa)
     }
 }

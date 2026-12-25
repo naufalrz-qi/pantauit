@@ -6,6 +6,8 @@
 //! - `pulih:ID`     15 menit setelah itu, selagi perangkat lainnya menyusul
 //! - `cek:ID:soal`  alasan Perlu dicek; disimpan minimal 24 jam, karena suhu disk bisa naik turun di sekitar batasnya
 //! - `lepas:ID`     komponen yang tidak terbaca lagi dan belum dicatat ke mana
+//! - `putus:ID`     internet cabang yang sempat putus, dikabarkan setelah tersambung lagi
+//! - `lambat:ID`    internet cabang yang lambat, sampai lancar lagi
 //! - `tiket:ID`     laporan orang cabang lewat link, sampai tiketnya ditutup
 //! - `backup`       backup otomatis gagal
 //! - `aktif:CHAT`   sapaan pertama
@@ -18,11 +20,11 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tokio::io::AsyncWriteExt;
 
-use crate::aset::{self, Baris, hitung_per_cabang, sekarang, waktu_lokal};
-use crate::{agent, backup, beranda, klien, komponen, tiket};
+use crate::aset::{self, Baris, hitung_per_cabang, jam_lokal, sekarang};
+use crate::{agent, backup, beranda, jaringan, klien, komponen, tiket};
 
 const API: &str = "https://api.telegram.org";
-const SAPAAN: &str = "Notifikasi PantauIT aktif. Perangkat yang mati, disk yang perlu dicek, komponen yang dilepas, laporan dari orang cabang, dan backup yang gagal dikabarkan ke sini.";
+const SAPAAN: &str = "Notifikasi PantauIT aktif. Perangkat yang mati, internet cabang yang putus atau lambat, disk yang perlu dicek, komponen yang dilepas, laporan dari orang cabang, dan backup yang gagal dikabarkan ke sini.";
 /// Baris per cabang dalam satu pesan
 const MAKS_BARIS: usize = 15;
 /// Tunggu PC lain di cabang yang sama ikut ditandai offline, supaya internet yang putus jadi satu kabar.
@@ -95,6 +97,7 @@ async fn susun(db: &SqlitePool, lama: &HashMap<String, i64>, kini: i64) -> sqlx:
     let hitungan = hitung_per_cabang(&baris);
     let perlu_dicek = agent::semua_alasan(db).await?;
     let lepas = komponen::tidak_terbaca(db, kini - JEDA_LEPAS).await?;
+    let mut internet = jaringan::kabar(db, lama, kini).await?;
     let mut cabang: BTreeMap<(&str, &str, i64), Vec<&Baris>> = BTreeMap::new();
     for b in baris.iter().filter(|b| b.status != "dipensiunkan") {
         cabang.entry((&b.klien, &b.cabang, b.cabang_id)).or_default().push(b);
@@ -132,6 +135,9 @@ async fn susun(db: &SqlitePool, lama: &HashMap<String, i64>, kini: i64) -> sqlx:
         } else {
             satu_satu = true;
         }
+        let (isi, k) = internet.remove(&id).unwrap_or_default();
+        kabar.extend(isi);
+        kunci.extend(k);
 
         for b in baris.iter().filter(|b| b.status == "aktif") {
             let nama = b.alias.as_ref().map_or_else(|| b.nama.clone(), |a| format!("{} ({a})", b.nama));
@@ -187,10 +193,7 @@ async fn susun(db: &SqlitePool, lama: &HashMap<String, i64>, kini: i64) -> sqlx:
 /// " sejak 10:05" di zona cabangnya, atau " sejak 3 hari lalu"
 fn sejak(kini: i64, b: &Baris) -> String {
     match b.terakhir_unix {
-        Some(t) if kini - t < 86_400 => {
-            let (_, menit) = waktu_lokal(t, b.offset);
-            format!(" sejak {:02}:{:02}", menit / 60, menit % 60)
-        }
+        Some(t) if kini - t < 86_400 => format!(" sejak {}", jam_lokal(t, b.offset)),
         Some(t) => format!(" sejak {} hari lalu", (kini - t) / 86_400),
         None => String::new(),
     }
@@ -258,6 +261,7 @@ mod tes {
 
     use super::*;
     use crate::aset::tes::{Uji, data, siapkan};
+    use crate::aset::waktu_lokal;
     use crate::klien::{DataCabang, simpan_cabang};
 
     type Kotak = Arc<Mutex<(bool, Vec<Value>)>>;
@@ -413,6 +417,19 @@ mod tes {
             sqlx::query("UPDATE tiket SET status = ?").bind(status).execute(&u.db).await.unwrap();
             assert_eq!(menit_ke(1_805).await.unwrap(), "", "{status}");
         }
+
+        // AC-26.5: internet yang sempat putus ikut di kabar cabangnya
+        sqlx::raw_sql(
+            "INSERT INTO jaringan_cabang (cabang_id, diukur_at) VALUES (1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+             INSERT INTO gangguan_internet (cabang_id, jenis, mulai, selesai, router)
+             VALUES (1, 'putus', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 1)",
+        )
+        .execute(&u.db)
+        .await
+        .unwrap();
+        let pesan = menit_ke(1_805).await.unwrap();
+        assert!(pesan.starts_with("Klien A, Medan\n🟢 Internet kembali setelah putus 20 menit (") && pesan.lines().count() == 2, "{pesan}");
+        assert_eq!(menit_ke(1_805).await.unwrap(), "");
 
         for (status, pesan) in [("disk penuh", "🔴 Backup otomatis gagal: disk penuh"), ("berhasil", "🟢 Backup otomatis berhasil lagi")] {
             sqlx::query("INSERT OR REPLACE INTO info_sistem (kunci, nilai) VALUES ('backup_terakhir_status', ?)").bind(status).execute(&u.db).await.unwrap();

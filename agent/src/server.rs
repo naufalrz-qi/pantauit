@@ -1,17 +1,21 @@
 //! Bicara dengan server: mendaftar (FR-05) dan melapor tiap menit (FR-06).
 
-use std::net::Ipv4Addr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pantauit_shared::{BATAS_BODY, Galat, Laporan, Pendaftaran, Terdaftar, Tugas};
 use serde::Serialize;
 use ureq::{Body, http::Response};
 
+use crate::jaringan::{self, Koneksi};
 use crate::kondisi::{Identitas, Kondisi};
-use crate::{Config, VERSI, jaringan, log};
+use crate::{Config, VERSI, file_putus, log};
 
 const JEDA_TOKEN_MATI: Duration = Duration::from_secs(15 * 60);
+/// Selama internet putus, supaya selesainya tercatat lebih tepat (FR-26).
+const JEDA_PUTUS: Duration = Duration::from_secs(20);
+/// BR-23: sesering apa pun server memintanya, jaringan cabang tidak dipindai lebih sering dari ini.
+const JEDA_PINDAI: Duration = Duration::from_secs(2 * 60);
 
 fn http() -> ureq::Agent {
     ureq::Agent::config_builder()
@@ -63,28 +67,32 @@ pub fn daftar(server: &str, kode: &str, token_lama: Option<String>) -> Result<St
 
 #[derive(Debug, PartialEq)]
 enum Hasil {
-    /// alamat yang harus dicek sebelum laporan berikutnya; kosong kecuali PC ini penjaga cabang (FR-19)
-    Diterima(Vec<Ipv4Addr>),
+    /// Some = PC ini penjaga cabang (FR-19)
+    Diterima(Option<Tugas>),
     TokenMati,
-    Gagal(String),
+    /// server menjawab, tapi laporannya tidak diterima
+    Ditolak(String),
+    /// server tidak bisa dihubungi
+    Putus(String),
 }
 
 fn kirim(http: &ureq::Agent, cfg: &Config, l: &Laporan) -> Hasil {
     match post(http, &format!("{}/api/agent/lapor", cfg.server), Some(&cfg.token), l) {
         Ok(mut r) if r.status().is_success() => {
             let isi = r.body_mut().with_config().limit(BATAS_BODY as u64).read_to_string().unwrap_or_default();
-            Hasil::Diterima(serde_json::from_str::<Tugas>(&isi).unwrap_or_default().cek)
+            Hasil::Diterima(serde_json::from_str(&isi).ok())
         }
         Ok(r) if r.status().as_u16() == 401 => Hasil::TokenMati,
-        Ok(r) => Hasil::Gagal(format!("server membalas HTTP {}", r.status().as_u16())),
-        Err(e) => Hasil::Gagal(e.to_string()),
+        Ok(r) => Hasil::Ditolak(format!("server membalas HTTP {}", r.status().as_u16())),
+        Err(e) => Hasil::Putus(e.to_string()),
     }
 }
 
 /// AC-12.2: 60 ± 10 detik acak, supaya ribuan agent tidak melapor bersamaan. AC-12.4: 15 menit jika token mati.
-fn jeda(h: &Hasil) -> Duration {
+fn jeda(h: &Hasil, putus: bool) -> Duration {
     match h {
         Hasil::TokenMati => JEDA_TOKEN_MATI,
+        _ if putus => JEDA_PUTUS,
         _ => Duration::from_millis(rand::random_range(50_000..=70_000)),
     }
 }
@@ -95,26 +103,44 @@ pub fn melapor(cfg: &Config, berhenti: &Receiver<()>) {
     let http = http();
     let mut kondisi = Kondisi::baru();
     let mut lancar = false;
-    let mut dijaga: Vec<Ipv4Addr> = Vec::new();
+    let mut tugas = Tugas::default();
+    let mut koneksi = Koneksi::lanjutan(file_putus()); // Some = PC ini penjaga cabang
+    let mut dipindai: Option<Instant> = None;
     loop {
         let mut laporan = kondisi.laporan();
-        laporan.cek = jaringan::cek(&dijaga);
+        laporan.cek = jaringan::cek(&tugas.cek);
+        laporan.internet = koneksi.as_mut().map(Koneksi::ukur);
+        if std::mem::take(&mut tugas.pindai) {
+            laporan.pindai = jaringan::pindai(&http);
+            dipindai = Some(Instant::now());
+            log(&format!("Mencari perangkat di jaringan ini: {} ketemu", laporan.pindai.as_ref().map_or(0, |p| p.alat.len())));
+        }
         let h = kirim(&http, cfg, &laporan);
+        if let Some(k) = &mut koneksi {
+            k.terkirim(matches!(h, Hasil::Diterima(_)), !matches!(h, Hasil::Putus(_)));
+        }
+        let jeda = jeda(&h, koneksi.as_ref().is_some_and(Koneksi::sedang_putus));
         match &h {
-            Hasil::Diterima(cek) => {
-                if !lancar {
-                    log("Laporan diterima server");
-                }
-                if cek.len() != dijaga.len() {
-                    log(&format!("Penjaga cabang: mengecek {} alamat", cek.len()));
-                }
-                dijaga.clone_from(cek);
-            }
+            Hasil::Diterima(_) if !lancar => log("Laporan diterima server"),
+            Hasil::Diterima(_) => {}
             Hasil::TokenMati => log("Token tidak berlaku. Daftarkan ulang agent."),
-            Hasil::Gagal(e) => log(&format!("Laporan gagal: {e}")),
+            Hasil::Ditolak(e) | Hasil::Putus(e) => log(&format!("Laporan gagal: {e}")),
         }
         lancar = matches!(h, Hasil::Diterima(_));
-        if berhenti.recv_timeout(jeda(&h)) != Err(RecvTimeoutError::Timeout) {
+        match h {
+            Hasil::Diterima(Some(t)) => {
+                if koneksi.is_none() || t.cek.len() != tugas.cek.len() {
+                    log(&format!("Penjaga cabang: mengecek {} alamat", t.cek.len()));
+                }
+                koneksi.get_or_insert_with(|| Koneksi::baru(file_putus()));
+                tugas = Tugas { pindai: t.pindai && dipindai.is_none_or(|d| d.elapsed() >= JEDA_PINDAI), ..t };
+            }
+            Hasil::Diterima(None) | Hasil::TokenMati => (koneksi, tugas) = (None, Tugas::default()),
+            Hasil::Ditolak(_) | Hasil::Putus(_) => {}
+        }
+        // ada orang yang menunggu hasil pencariannya
+        let jeda = if tugas.pindai { Duration::ZERO } else { jeda };
+        if berhenti.recv_timeout(jeda) != Err(RecvTimeoutError::Timeout) {
             return log("Agent berhenti");
         }
     }
@@ -124,7 +150,7 @@ pub fn melapor(cfg: &Config, berhenti: &Receiver<()>) {
 mod tes {
     use super::*;
     use std::io::{Read, Write};
-    use std::net::TcpListener;
+    use std::net::{Ipv4Addr, TcpListener};
     use std::sync::mpsc;
     use std::thread;
 
@@ -159,21 +185,23 @@ mod tes {
     #[test]
     fn balasan_server() {
         let (cfg, t) = tiruan("HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n");
-        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Diterima(vec![]));
+        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Diterima(None));
         let r = t.join().unwrap().to_lowercase();
         assert!(r.starts_with("post /api/agent/lapor http/1.1") && r.contains("authorization: bearer abc123") && r.contains("\"hostname\":\"pc\""), "{r}");
         // FR-19: penjaga cabang dibalas dengan alamat; isi yang bukan alamat IP membuat semuanya diabaikan
         let (cfg, _t) = tiruan("HTTP/1.1 200 OK\r\ncontent-length: 24\r\nconnection: close\r\n\r\n{\"cek\":[\"192.168.1.50\"]}");
-        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Diterima(vec![Ipv4Addr::new(192, 168, 1, 50)]));
+        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Diterima(Some(Tugas { cek: vec![Ipv4Addr::new(192, 168, 1, 50)], pindai: false })));
+        let (cfg, _t) = tiruan("HTTP/1.1 200 OK\r\ncontent-length: 24\r\nconnection: close\r\n\r\n{\"cek\":[],\"pindai\":true}");
+        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Diterima(Some(Tugas { cek: vec![], pindai: true })));
         let (cfg, _t) = tiruan("HTTP/1.1 200 OK\r\ncontent-length: 21\r\nconnection: close\r\n\r\n{\"cek\":[\"evil.test\"]}");
-        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Diterima(vec![]));
+        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Diterima(None));
         let (cfg, _t) = tiruan("HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
         assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::TokenMati);
         // EC-14: kode HTTP masuk log; pengalihan tidak diikuti
         let (cfg, _t) = tiruan("HTTP/1.1 302 Found\r\nlocation: /login\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
-        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Gagal("server membalas HTTP 302".into()));
+        assert_eq!(kirim(&http(), &cfg, &contoh()), Hasil::Ditolak("server membalas HTTP 302".into()));
         let mati = Config { server: "http://127.0.0.1:9".into(), token: "x".into() };
-        assert!(matches!(kirim(&http(), &mati, &contoh()), Hasil::Gagal(_)));
+        assert!(matches!(kirim(&http(), &mati, &contoh()), Hasil::Putus(_)));
     }
 
     #[test]
@@ -190,10 +218,11 @@ mod tes {
 
     #[test]
     fn jarak_laporan() {
-        let banyak: Vec<u64> = (0..500).map(|_| jeda(&Hasil::Diterima(vec![])).as_secs()).collect();
+        let banyak: Vec<u64> = (0..500).map(|_| jeda(&Hasil::Diterima(None), false).as_secs()).collect();
         assert!(banyak.iter().all(|d| (50..=70).contains(d)) && banyak.iter().max() != banyak.iter().min());
-        assert_eq!(jeda(&Hasil::TokenMati), Duration::from_secs(900));
-        assert!(jeda(&Hasil::Gagal(String::new())).as_secs() <= 70);
+        assert_eq!(jeda(&Hasil::TokenMati, false), Duration::from_secs(900));
+        assert!((50..=70).contains(&jeda(&Hasil::Putus(String::new()), false).as_secs())); // server yang mati, bukan internet
+        assert_eq!(jeda(&Hasil::Putus(String::new()), true), JEDA_PUTUS);
     }
 
     #[test]

@@ -1,0 +1,63 @@
+{% extends "dasar.html" %}
+{% block judul %}Perangkat di jaringan {{ cabang }}{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <a class="back" href="/cabang/{{ id }}" aria-label="Kembali ke {{ cabang }}"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
+    <h1>Perangkat di jaringan {{ cabang }}</h1>
+  </header>
+  <div class="content" id="perangkat" data-refresh="15">
+    {% if let Some(p) = pesan %}
+    <div class="flash" data-status="ok" role="status"><p>{{ p }}</p></div>
+    {% endif %}
+    <section class="panel" aria-labelledby="h-cari">
+      <div class="panel-head"><h2 id="h-cari">Pencarian</h2>
+        {% if bisa && mencari.is_none() %}
+        <form method="post" data-once><input type="hidden" name="csrf" value="{{ sesi.csrf }}"><button class="btn" data-busy="Meminta…">Cari sekarang</button></form>
+        {% endif %}
+      </div>
+      <div class="panel-body summary">
+        {% if let Some(p) = penjaga %}
+        {% if !p.online %}
+        <p><a href="/aset/{{ p.id }}">{{ p.nama }}</a>, penjaga cabang ini, sedang tidak melapor. Pencarian jalan lagi setelah PC itu online.</p>
+        {% else if !bisa %}
+        <p>Agent di <a href="/aset/{{ p.id }}">{{ p.nama }}</a>, penjaga cabang ini, belum bisa mencari perangkat. Jalankan lagi perintah pasang dari <a href="/cabang/{{ id }}">halaman cabang</a> di PC itu. Minimal versi 1.4.3 di Windows, atau 1.3.0 di Linux, macOS, dan BSD.</p>
+        {% else if let Some(lewat) = mencari %}
+        <p role="status">{{ p.nama }} sedang mencari. Biasanya selesai dalam 2 menit, dan halaman ini memperbarui diri.{% if lewat %} Ini sudah lebih dari 10 menit, jadi mungkin jaringannya tidak bisa dipindai. Lihat <code>agent.log</code> di PC itu.{% endif %}</p>
+        {% endif %}
+        {% else %}
+        <p>Yang mencari adalah penjaga cabang, dan cabang ini belum punya. Pilih satu komputer ber-agent yang selalu menyala, buka <a href="/aset?cabang={{ id }}">asetnya</a>, tekan Ubah, lalu centang Penjaga cabang.</p>
+        {% endif %}
+        {% if let Some(t) = dipindai_at %}
+        <p class="small muted">Terakhir dicari <time data-time="{{ t }}">{{ t }}</time> di <span class="mono">{{ rentang }}</span>. Diulang sendiri tiap hari, dan tiap jam selama ada perangkat yang tidak menjawab. Perangkat yang mati saat itu tidak ketemu.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if dipindai_at.is_some() %}
+    <section class="panel" aria-labelledby="h-baru">
+      <div class="panel-head"><h2 id="h-baru">Belum tercatat</h2><span class="small muted">{{ baru.len() }} perangkat</span></div>
+      {% if baru.is_empty() %}
+      <p class="panel-body muted">Semua yang ditemukan sudah tercatat sebagai aset.</p>
+      {% else %}
+      <ul class="rows nama-utuh">
+        {% for p in baru %}
+        <li class="row"><span class="row-name">{% if let Some(j) = p.judul %}<span>{{ j }}</span>{% else %}<span class="mono">{{ p.ip }}</span>{% endif %}</span><span class="row-end"><a class="btn" href="/aset/baru?{{ p.tambah }}">Jadikan aset<span class="sr"> {{ p.ip }}</span></a></span><span class="row-meta">{% if p.judul.is_some() %}<span class="mono">{{ p.ip }}</span>{% endif %}<span class="mono">{{ p.mac }}</span>{% for s in p.petunjuk %}<span>{{ s }}</span>{% endfor %}</span></li>
+        {% endfor %}
+      </ul>
+      <div class="group-note small muted">Asetnya sudah ada, tapi belum punya alamat IP? Buka aset itu, tekan Ubah, lalu pilih alamatnya di kolom Alamat IP.</div>
+      {% endif %}
+    </section>
+
+    {% if !tercatat.is_empty() %}
+    <section class="panel" aria-labelledby="h-tercatat">
+      <div class="panel-head"><h2 id="h-tercatat">Sudah tercatat</h2><span class="small muted">{{ tercatat.len() }} perangkat</span></div>
+      <ul class="rows">
+        {% for p in tercatat %}
+        {% if let Some(a) = p.aset %}<li class="row"><span class="row-name"><a class="row-link" href="/aset/{{ a.0 }}">{{ a.1 }}</a></span><span class="row-end mono">{{ p.ip }}</span><span class="row-meta"><span class="mono">{{ p.mac }}</span>{% for s in p.petunjuk %}<span>{{ s }}</span>{% endfor %}</span></li>{% endif %}
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+    {% endif %}
+  </div>
+{% endblock %}

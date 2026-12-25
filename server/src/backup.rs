@@ -275,6 +275,8 @@ async fn catat_info(db: &SqlitePool, kunci: &str) -> sqlx::Result<()> {
 async fn bersihkan(db: &SqlitePool) -> sqlx::Result<()> {
     for sql in [
         "DELETE FROM riwayat_status WHERE waktu < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-90 days')",
+        "DELETE FROM internet_per_jam WHERE jam < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 days')",
+        "DELETE FROM gangguan_internet WHERE selesai < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-365 days')",
         "DELETE FROM audit_log WHERE waktu < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-365 days')",
         "DELETE FROM percobaan_akses WHERE waktu < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')",
         "DELETE FROM sesi WHERE terakhir_aktif_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-8 hours')",

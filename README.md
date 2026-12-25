@@ -97,7 +97,7 @@ Backup otomatis jalan setiap hari jam 02:00 WIB, 14 terbaru disimpan. Arahkan `B
 
 ### Notifikasi Telegram
 
-Server mengirim kabar ke satu grup Telegram saat ada masalah baru dan saat masalahnya selesai: perangkat yang mati di dalam jadwalnya, satu cabang yang putus, disk yang perlu dicek, komponen yang hilang dari PC, laporan orang cabang lewat link, dan backup yang gagal.
+Server mengirim kabar ke satu grup Telegram saat ada masalah baru dan saat masalahnya selesai: perangkat yang mati di dalam jadwalnya, satu cabang yang putus, disk yang perlu dicek, komponen yang hilang dari PC, laporan orang cabang lewat link, internet cabang yang putus 5 menit atau lambat 15 menit, dan backup yang gagal.
 
 1. Di Telegram, buka [@BotFather](https://t.me/BotFather), kirim `/newbot`, lalu ikuti petunjuknya sampai mendapat token. Token itu seperti password: siapa pun yang memegangnya bisa memakai bot-nya. Kalau bocor, minta token baru dengan `/token`.
 2. Buat grup, lalu masukkan bot itu.
@@ -206,14 +206,25 @@ Aplikasi ini terpisah dari aplikasi PantauIT di atas: yang ini untuk perangkat y
 
 ### Penjaga cabang (printer, CCTV, router)
 
-Satu komputer ber-agent per cabang mem-ping perangkat yang tidak bisa dipasangi agent, tiap menit, lalu melaporkannya.
+Satu komputer ber-agent per cabang mem-ping perangkat yang tidak bisa dipasangi agent, tiap menit, lalu melaporkannya. Komputer yang sama mengukur internet cabang itu dan mencari perangkat di jaringannya.
 
-1. Pilih komputer yang selalu menyala dan tidak dibawa keluar. Buka asetnya, tekan **Ubah**, lalu centang **Penjaga cabang**. Butuh agent Windows 1.3.0 atau Linux/macOS 1.1.0 ke atas; pasang ulang agent yang lebih lama dengan perintah di halaman cabang.
-2. Di aset printer, CCTV, atau router, tekan **Ubah**, isi **Alamat IP** dan jadwal pantaunya. Pakai IP statis, atau reservasi DHCP di router. Untuk perangkat 24 jam, centang semua hari dan isi 00:00 sampai 23:59.
+1. Pilih komputer yang selalu menyala dan tidak dibawa keluar. Buka asetnya, tekan **Ubah**, lalu centang **Penjaga cabang**. Butuh agent Windows 1.3.0 atau Linux/macOS 1.1.0 ke atas, dan untuk internet serta pencarian Windows 1.4.3 atau Linux/macOS/BSD 1.3.0; pasang ulang agent yang lebih lama dengan perintah di halaman cabang.
+2. Buka halaman cabang, lalu **Perangkat di jaringan ini**. Tekan **Jadikan aset** di printer, CCTV, atau router yang mau dipantau; nama, jenis, dan alamatnya sudah terisi. Kalau asetnya sudah ada, tekan **Ubah** di aset itu dan pilih **Alamat IP**-nya. Pakai IP statis, atau reservasi DHCP di router. Untuk perangkat 24 jam, centang semua hari dan isi 00:00 sampai 23:59.
 
 Hasil pertama muncul dalam sekitar 3 menit. Perangkat dianggap mati setelah 3 cek berturut-turut tidak dijawab. Jika penjaganya sendiri mati, perangkat yang dijaganya tampil **Tidak dipantau**, bukan merah.
 
 Perangkat selalu tampak mati padahal menyala: jalankan `ping <alamat IP>` di komputer penjaga. Jika tidak dijawab, periksa alamatnya, atau nyalakan izin ping (ICMP) di perangkat itu. Penjaga hanya bisa mengecek alamat jaringan lokal di cabangnya sendiri, maksimal 100 per cabang.
+
+**Pencarian perangkat** diulang sehari sekali, tiap jam selama ada perangkat yang tidak menjawab, atau saat **Cari sekarang** ditekan. Kalau IP perangkat berubah, asetnya ikut diperbarui lewat MAC-nya. Yang dicari hanya jaringan komputer itu sendiri, 254 alamat; VLAN lain tidak ikut. Antivirus atau firewall kantor bisa menyebutnya pemindaian jaringan, dan itu memang benar.
+
+### Internet cabang
+
+Halaman cabang menampilkan internet yang lancar, lambat, atau putus, grafik 24 jam, dan daftar gangguan beserta durasinya. Perkiraan sebabnya dilihat dari router: kalau router tetap menjawab selama putus, kemungkinan dari ISP; kalau router juga diam, kemungkinan router atau kabelnya. Putus baru tampil setelah internetnya tersambung lagi, karena selama putus tidak ada laporan yang bisa dikirim.
+
+- Yang diukur waktu tanggap dan paket yang hilang ke 8.8.8.8 dan 1.0.0.1, bukan kecepatan Mbps.
+- Lambat berarti di atas 150 ms atau 10% paket hilang selama sekitar 5 menit. Batasnya bisa diubah di `.env`: `BATAS_INTERNET_MS` dan `BATAS_INTERNET_HILANG_PERSEN`.
+- Penjaga yang memakai WiFi ikut mengukur WiFi-nya. Pakai komputer yang tersambung kabel supaya hasilnya bisa dijadikan bukti ke ISP.
+- Jaringan yang memblokir ping tidak bisa diukur.
 
 ## Remote desktop
 

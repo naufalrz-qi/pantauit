@@ -26,6 +26,8 @@
       </div>
     </section>
 
+{% include "internet.html" %}
+
     <section class="panel" aria-labelledby="h-pasang">
       <div class="panel-head"><h2 id="h-pasang">Pasang agent</h2></div>
       {% if c.aktif && c.klien_aktif %}
@@ -89,7 +91,7 @@
             {% endif %}
           </div></li>
           <li><div>
-            <p>Di aset printer, CCTV, atau router, tekan Ubah, lalu isi alamat IP dan jadwal pantaunya.{% if let Some(p) = penjaga %} Sudah terisi: {{ p.jumlah }} perangkat.{% endif %}</p>
+            <p>{% if sesi.lihat_jaringan %}<a href="/cabang/{{ c.id }}/jaringan">Cari perangkatnya di jaringan</a>, lalu jadikan aset. Kalau asetnya sudah ada, tekan Ubah di aset itu, lalu isi alamat IP dan jadwal pantaunya.{% else %}Di aset printer, CCTV, atau router, tekan Ubah, lalu isi alamat IP dan jadwal pantaunya.{% endif %}{% if let Some(p) = penjaga %} Sudah terisi: {{ p.jumlah }} perangkat.{% endif %}</p>
           </div></li>
         </ol></div>
       </details>

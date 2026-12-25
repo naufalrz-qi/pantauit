@@ -1,7 +1,7 @@
 # Design: PantauIT
 
 ## 0. Info Dokumen
-- Versi: 1.7
+- Versi: 1.8
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
 - Terakhir diubah: 2026-12-25
@@ -17,6 +17,7 @@
 | 1.5 | 2026-12-22 | Beranda jadi ringkasan saja (6.1, 6.2): satu panel ringkasan, lalu Cabang, Aset per jenis, dan Aktivitas IT dengan grafik kolom 14 hari (5.12). |
 | 1.6 | 2026-12-25 | Halaman Sparepart, Form komponen, dan Hari libur. Detail aset: panel "Komponen" dan "Riwayat perubahan". Pilihan jadwal di form aset dan jadwal di form cabang (PRD v1.21). |
 | 1.7 | 2026-12-25 | Tiket: daftar, form catat, detail, dan halaman lapor tanpa login. Badge status tiket (5.7). Menu bawah di HP jadi 5 item. Beranda: angka di ringkasan turun baris di HP, dan pindah ke bawah bar status jika lebih dari empat (PRD v1.22). |
+| 1.8 | 2026-12-25 | Halaman cabang: panel "Internet" dengan grafik 24 jam (5.12). Halaman baru "Perangkat di jaringan". Lampu status `lambat` (5.2). Beranda menyebut cabang yang internetnya lambat (PRD v1.23). |
 
 ## 1. Konsep: "warna hanya untuk status"
 PantauIT dipakai teknisi untuk satu pertanyaan utama: **perangkat mana yang bermasalah sekarang?** Karena itu tampilannya meniru lampu di rak server. Panelnya polos dan tenang, dan **lampu berwarna hanya menyala untuk status**. Semua yang lain hitam, putih, dan abu-abu, jadi mata langsung tertuju ke warna merah.
@@ -147,6 +148,7 @@ Bar horizontal yang dibagi proporsional menurut jumlah aset per status.
 
 ### 5.2 Lampu status
 - Lingkaran 8px, diikuti label teks. Di baris yang sempit, label boleh disembunyikan secara visual asalkan tetap ada untuk screen reader.
+- Selain status pantau, daftar gangguan internet memakai lampu merah untuk putus dan kuning `--warn-text` (`lambat`) untuk lambat, selalu bersama tulisannya.
 - "Bermasalah" berkedip 3 kali (cincin memudar, 1 detik per kedip) saat statusnya baru berubah, lalu diam. Tidak berkedip jika pengguna menyalakan `prefers-reduced-motion`.
 
 ### 5.3 Baris data
@@ -217,10 +219,16 @@ Untuk CPU, RAM, dan drive di panel "Kondisi PC".
 - Jika melewati batas BR-21, teks dan bar memakai `--warn-text` di atas `--warn-tint`. CPU dan RAM tidak pernah kuning.
 - Suhu dan kesehatan disk ditulis sebagai teks ("Sehat, 41°C, aus 12%"), tanpa bar. "Sehat" tidak hijau, karena hijau hanya untuk Online.
 
-### 5.12 Grafik kolom (beranda)
-- Hanya untuk jumlah aktivitas per hari. Satu warna netral (`--field`), hari yang disorot `--ink`; warna status tidak dipakai.
+### 5.12 Grafik kolom
+Aktivitas per hari di beranda:
+- Satu warna netral (`--field`), hari yang disorot `--ink`; warna status tidak dipakai.
 - Tinggi 64px, lebar kolom maksimal 14px, celah 2px. Hari kosong tetap punya garis dasar. Skala penuh = hari tersibuk, minimal 4 aktivitas.
 - Tiap kolom tautan ke laporan hari itu, dengan keterangan tanggal dan jumlah saat disorot atau difokus. Tanpa JavaScript.
+
+Waktu tanggap internet per jam di halaman cabang (`.kolom-jam`), 24 kolom:
+- Kolom biasa `--field`. Warna status hanya untuk jam yang ada gangguannya: merah = putus, kuning = lambat; tingginya minimal 8px supaya tetap terlihat. Jam yang tidak diukur hanya punya garis dasar.
+- Garis putus-putus menandai batas lambat, dengan angkanya di atas grafik.
+- Keterangan jam, waktu tanggap, paket hilang, dan lama gangguan tampil saat disorot, rata kiri grafik supaya tidak keluar layar. Isinya juga tersedia sebagai teks untuk screen reader. Kolomnya bukan tautan dan tidak ikut urutan Tab; daftar gangguan di bawahnya memuat hal yang sama.
 
 ## 6. Tata letak dan responsive
 Dirancang untuk HP dulu, lalu diperlebar.
@@ -362,7 +370,8 @@ Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal + Komponen, kana
 | Form tiket | Pilih cabang dulu jika tidak dibuka dari aset atau cabang, lalu aset (opsional), pelapor, masalah | Catat tiket |
 | Detail tiket | Isi laporan, lalu form penanganan: status, aset, teknisi atau tanggal dan jenis pekerjaan (mengikuti status yang dipilih), keterangan. Di bawahnya link untuk pelapor. Yang sudah ditutup hanya punya tombol "Buka lagi" | Simpan tiket |
 | Lapor (tanpa login) | Tanpa menu, kolom sempit maks 480px: nama cabang, form nama, perangkat, masalah. Setelah dikirim: status, kabar dari IT, dan link untuk disimpan | Kirim laporan |
-| Klien dan cabang | Daftar klien, lalu daftar cabang dengan strip status. Halaman cabang menampilkan perintah instal agent (mengunduh exe dari server) dan tombol salin, plus tautan teks "Unduh pantauit-agent.exe" untuk pasang manual, tiket yang belum selesai, dan link laporan | Tambah cabang (Superadmin) |
+| Klien dan cabang | Daftar klien, lalu daftar cabang dengan strip status. Halaman cabang menampilkan perintah instal agent (mengunduh exe dari server) dan tombol salin, plus tautan teks "Unduh pantauit-agent.exe" untuk pasang manual, tiket yang belum selesai, link laporan, dan panel "Internet": keadaan sekarang dan perkiraan sebabnya, grafik 24 jam (5.12), ringkasan 30 hari, lalu daftar gangguan (yang lama dilipat) | Tambah cabang (Superadmin) |
+| Perangkat di jaringan | Kapan terakhir dicari, lalu "Belum tercatat": nama atau IP address, MAC, tebakan jenis, port, dan tombol "Jadikan aset"; lalu yang sudah jadi aset, bertautan ke asetnya. Penjaga yang belum ada, mati, atau agent-nya lama disebutkan beserta caranya | Cari sekarang (tombol biasa) |
 | Pengguna | Daftar pengguna, peran, klien yang boleh diakses | Tambah pengguna |
 | Log audit | Filter pengguna, aksi, tanggal; baris berisi waktu, pengguna, aksi, dan perubahan | – |
 | Backup | Status backup terakhir (berhasil/gagal), daftar file backup (nama dalam font mono, ukuran, waktu) | Unduh backup sekarang |
@@ -376,6 +385,7 @@ Semua ada di satu file `static/js/app.js` (maksimal ±220 baris, tanpa framework
 |---|---|
 | `data-refresh="60"` + `data-src="/beranda/fragmen"` | Mengambil potongan HTML beranda setiap 60 detik lalu menggantinya. Berhenti saat tab tidak dilihat dan langsung memperbarui saat tab dibuka lagi. Jika gagal: "Gagal memperbarui. Mencoba lagi dalam 60 detik." |
 | `data-refresh="60"` tanpa `data-src` | Di daftar aset, detail aset, halaman cabang, dan status laporan: mengambil halaman yang sama lalu mengganti isi elemen ber-`id` sama. Dilewati selama ada yang dicentang, teks diblok, dialog terbuka, atau fokus keyboard di dalamnya. |
+| `data-refresh="15"` | Halaman Perangkat di jaringan, supaya hasil pencarian cepat terlihat. Perilakunya sama dengan baris di atas. |
 | `data-id` + `data-status` di setiap baris | Setelah diperbarui, baris yang statusnya berubah diberi tanda sesaat (5.3) dan lampu merahnya berkedip (5.2). |
 | `data-time="2026-12-18T03:15:00Z"` | Ditampilkan sebagai waktu relatif ("12 menit lalu"), diperbarui setiap 30 detik. Dihitung dari jam server (`data-kini` di `<html>`), bukan jam perangkat. Waktu lengkap muncul di `title`. |
 | `data-copy="#id"` | Menyalin teks ke clipboard; teks tombol jadi "Tersalin" selama 2 detik. |
@@ -440,7 +450,7 @@ server/
     icons.svg            bagian 5.10
 ```
 - Nama class CSS pendek dan jelas: `.rows`, `.row`, `.panel`, `.btn`, `.btn-primary`, `.btn-danger`, `.field`, `.led`, `.strip`, `.badge`.
-- Status ditulis lewat atribut, bukan class warna: `<span class="led" data-status="bermasalah">`. Nilainya `online`, `bermasalah`, `tidak-melapor`, `tidak-dipantau`.
+- Status ditulis lewat atribut, bukan class warna: `<span class="led" data-status="bermasalah">`. Nilainya `online`, `bermasalah`, `tidak-melapor`, `tidak-dipantau`, dan `lambat` (5.2).
 - Tidak ada CSS inline dan tidak ada hex lepas di luar blok token. Satu pengecualian: angka data untuk lebar segmen strip (`style="--n:31"`) dan bar (`style="--p:37%"`). Jika nanti memakai CSP, izinkan `style-src-attr 'unsafe-inline'`.
 
 ## 12. Tidak dikerjakan di versi 1

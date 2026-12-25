@@ -11,10 +11,10 @@ use axum::{
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
-use crate::aset::{self, Grup, Hitung, JENIS, hitung_per_cabang, pilihan_cabang, waktu_lokal};
+use crate::aset::{self, Grup, Hitung, JENIS, hitung_per_cabang, jam_lokal, pilihan_cabang};
 use crate::auth::Sesi;
 use crate::web::{angka, gagal_server, halaman};
-use crate::{aktivitas, backup, komponen, tiket};
+use crate::{aktivitas, backup, jaringan, komponen, tiket};
 
 /// Beranda hanya ringkasan. Cabang selebihnya dijumlahkan jadi satu baris.
 const BATAS_CABANG: usize = 6;
@@ -26,6 +26,8 @@ struct Cabang {
     h: Hitung,
     /// EC-02: (jumlah agent, jam) jika semuanya berhenti hampir bersamaan
     putus: Option<(usize, String)>,
+    /// FR-26: jam sejak internetnya lambat
+    lambat: Option<String>,
 }
 
 struct Jenis {
@@ -85,8 +87,7 @@ pub fn cabang_putus(baris: &[&aset::Baris], h: &Hitung) -> Option<(usize, String
     if bersamaan.len() * 10 < baris.len() * 8 {
         return None;
     }
-    let (_, menit) = waktu_lokal(*bersamaan.iter().min()?, baris[0].offset);
-    Some((bersamaan.len(), format!("{:02}:{:02}", menit / 60, menit % 60)))
+    Some((bersamaan.len(), jam_lokal(*bersamaan.iter().min()?, baris[0].offset)))
 }
 
 /// Hitungan murni dari daftar aset, supaya bisa dites tanpa jam server.
@@ -122,7 +123,7 @@ fn hitung(mut baris: Vec<aset::Baris>) -> Ringkas {
         .map(|(id, (nama, klien))| {
             let h = per_cabang.remove(&id).unwrap_or_default();
             let putus = masalah.get(&id).and_then(|m| cabang_putus(m, &h));
-            Cabang { id, nama: nama.into(), klien: klien.into(), h, putus }
+            Cabang { id, nama: nama.into(), klien: klien.into(), h, putus, lambat: None }
         })
         .collect();
     cabang.sort_by(|a, b| b.h.bermasalah.cmp(&a.h.bermasalah).then_with(|| (&a.nama, &a.klien).cmp(&(&b.nama, &b.klien))));
@@ -156,11 +157,13 @@ async fn muat(db: &SqlitePool, sesi: &Sesi, klien: Option<i64>, nama: String) ->
     let baris = aset::cari(db, sesi, &aset::Filter { klien: klien_teks.clone(), ..Default::default() }).await?;
     let (kini, hari_ini): (String, String) =
         sqlx::query_as("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), date('now', '+7 hours')").fetch_one(db).await?;
+    let (mut r, mut lambat) = (hitung(baris), jaringan::sedang_lambat(db).await?);
+    r.cabang.iter_mut().for_each(|c| c.lambat = lambat.remove(&c.id));
     Ok(Isi {
         query: klien.map(|k| format!("klien={k}&")).unwrap_or_default(),
         nama,
         kini,
-        r: hitung(baris),
+        r,
         kerja: aktivitas::ringkas(db, sesi, klien_teks, &hari_ini).await?,
         sparepart: if sesi.viewer() { 0 } else { komponen::belum_dicatat(db, klien).await? },
         tiket: if sesi.viewer() { 0 } else { tiket::terbuka(db, klien).await? },

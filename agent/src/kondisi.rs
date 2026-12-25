@@ -113,7 +113,10 @@ impl Kondisi {
             drive: self.drive(),
             disk: self.disk.clone(),
             spek: self.spek.clone(),
-            cek: Default::default(), // diisi `melapor`
+            // diisi `melapor`
+            cek: Default::default(),
+            internet: None,
+            pindai: None,
         }
     }
 

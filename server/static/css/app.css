@@ -157,6 +157,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.93em; } /* mono tampak
 .led::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
 .led[data-status="online"]::before { background: var(--ok); }
 .led[data-status="bermasalah"]::before { background: var(--bad); }
+.led[data-status="lambat"]::before { background: var(--warn-text); }
 .led[data-status="tidak-dipantau"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--idle); }
 
 /* Strip status. Lebar segmen dari --n (jumlah aset), minimum 4px. */
@@ -204,18 +205,25 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.93em; } /* mono tampak
 .jenis strong { display: inline-block; min-width: 2.5ch; text-align: right; }
 .jenis a:hover { background: var(--sunken); }
 .kerja { align-content: start; }
-/* Kolom per hari. --p = tinggi terhadap hari tersibuk; hari kosong tetap punya garis dasar 2px */
+/* Kolom per hari (tautan) atau per jam (span). --p = tinggi terhadap kolom tertinggi; yang kosong tetap punya garis dasar 2px */
 .kolom { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; height: 64px; margin: var(--s2) 0 var(--s1); padding: 0; list-style: none; }
-.kolom a { position: relative; display: flex; align-items: flex-end; justify-content: center; height: 100%; }
-.kolom a::before { content: ""; width: 100%; max-width: 14px; height: max(var(--p), 2px); border-radius: 3px 3px 0 0; background: var(--field); }
-.kolom a[style="--p:0%"]::before { border-radius: 0; background: var(--line); }
-.kolom a:is(:hover, :focus-visible)::before { background: var(--ink); }
-.kolom a:is(:hover, :focus-visible)::after {
+.kolom [data-tip] { position: relative; display: flex; align-items: flex-end; justify-content: center; height: 100%; }
+.kolom [data-tip]::before { content: ""; width: 100%; max-width: 14px; height: max(var(--p), 2px); border-radius: 3px 3px 0 0; background: var(--field); }
+.kolom [data-tip][style="--p:0%"]::before { border-radius: 0; background: var(--line); }
+.kolom [data-tip]:is(:hover, :focus-visible)::before { background: var(--ink); }
+.kolom [data-tip]:is(:hover, :focus-visible)::after {
   content: attr(data-tip); position: absolute; z-index: 5; top: calc(100% + 2px); left: 0; padding: 2px var(--s2);
   border-radius: var(--r-sm); background: var(--ink); color: var(--surface); font-size: var(--t-caption); white-space: nowrap;
 }
-.kolom li:nth-child(n + 8) a::after { right: 0; left: auto; }
-.kolom-sumbu { display: flex; justify-content: space-between; max-width: none; }
+.kolom li:nth-child(n + 8) > a[data-tip]::after { right: 0; left: auto; }
+/* Internet per jam. Keterangannya selalu di tepi kiri grafik, karena di atas kolom tengah tidak muat di HP. */
+.kolom-jam { position: relative; }
+.kolom-jam::before { content: ""; position: absolute; inset: auto 0 var(--batas); border-top: 1.5px dashed var(--muted); }
+.kolom-jam [data-tip] { position: static; }
+.kolom-jam [data-tip][data-status]::before { height: max(var(--p), 8px); border-radius: 3px 3px 0 0; }
+.kolom-jam [data-tip][data-status="putus"]::before { background: var(--bad); }
+.kolom-jam [data-tip][data-status="lambat"]::before { background: var(--warn-text); }
+.kolom-sumbu { display: flex; justify-content: space-between; gap: var(--s3); max-width: none; }
 @media (min-width: 768px) {
   .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cols > :first-child { grid-row: span 2; } /* Cabang di kiri, dua panel lain bertumpuk di kanan */

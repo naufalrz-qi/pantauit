@@ -52,6 +52,7 @@
             <dt>Status</dt><dd>{% if a.status == "aktif" %}{{ status() }}{% else %}<span class="badge" data-status="{{ a.status }}">{{ status() }}</span>{% endif %}</dd>
             {% if let Some(r) = a.rustdesk_id %}<dt>Remote desktop</dt><dd><a class="btn" href="rustdesk://connection/new/{{ r }}">Buka RustDesk</a> <span class="mono small muted">ID {{ r }}</span></dd>{% endif %}
             {% if let Some(i) = a.alamat_ip %}<dt>Alamat IP</dt><dd class="mono">{{ i }}</dd>{% endif %}
+            {% if let Some(m) = a.mac %}<dt>MAC</dt><dd class="mono">{{ m }}</dd>{% endif %}
             {% if a.penjaga %}{% if let Some(p) = penjaga %}<dt>Penjaga cabang</dt><dd>Ya, untuk {{ p.jumlah }} perangkat beralamat IP di {{ a.cabang }}</dd>{% endif %}{% endif %}
             {% if let Some(c) = a.catatan %}<dt>Catatan</dt><dd>{{ c }}</dd>{% endif %}
           </dl>

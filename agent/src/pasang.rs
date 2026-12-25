@@ -14,7 +14,7 @@ use windows_service::service_control_handler::{self, ServiceControlHandlerResult
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
-use crate::{Config, baca_config, file_config, file_log, folder_data, log, server, system32, tulis_config};
+use crate::{Config, baca_config, file_config, file_log, file_putus, folder_data, log, server, system32, tulis_config};
 
 const NAMA: &str = "PantauITAgent";
 type Hasil<T = ()> = Result<T, String>;
@@ -99,7 +99,7 @@ fn siapkan_folder(dir: &Path) -> Hasil {
 }
 
 fn hapus_data() -> io::Result<()> {
-    for f in [file_config(), file_log(), file_log().with_extension("lama.log")] {
+    for f in [file_config(), file_putus(), file_log(), file_log().with_extension("lama.log")] {
         match fs::remove_file(f) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => {}

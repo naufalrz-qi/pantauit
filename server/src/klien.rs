@@ -13,7 +13,7 @@ use sqlx::SqlitePool;
 
 use crate::aset::{self, Hitung, Opsi, opsi_hari};
 use crate::audit::{self, Audit, beda};
-use crate::{agent, aktivitas, tiket};
+use crate::{agent, aktivitas, jaringan, tiket};
 use crate::auth::{FormCsrf, Sesi};
 use crate::web::{Gagal, Isian, QueryTersimpan, gagal_server, halaman, id_url, isian, tak_ada};
 
@@ -615,6 +615,7 @@ struct HalamanCabang {
     bermasalah: Vec<aset::Baris>,
     aktivitas: Vec<aktivitas::Baris>,
     penjaga: Option<agent::Penjaga>,
+    internet: jaringan::Panel,
     /// yang belum ditutup
     tiket: Vec<tiket::Baris>,
     menu: &'static str,
@@ -629,9 +630,9 @@ struct HalamanCabang {
     pesan: Option<&'static str>,
 }
 
-type IsiCabang = (Hitung, Vec<aset::Baris>, Vec<aktivitas::Baris>, Option<agent::Penjaga>, Vec<tiket::Baris>);
+type IsiCabang = (Hitung, Vec<aset::Baris>, Vec<aktivitas::Baris>, Option<agent::Penjaga>, jaringan::Panel, Vec<tiket::Baris>);
 
-async fn isi_cabang(db: &SqlitePool, sesi: &Sesi, id: i64) -> sqlx::Result<IsiCabang> {
+async fn isi_cabang(db: &SqlitePool, sesi: &Sesi, id: i64, offset: i64) -> sqlx::Result<IsiCabang> {
     let cabang = Some(id.to_string());
     let mut baris = aset::cari(db, sesi, &aset::Filter { cabang: cabang.clone(), ..Default::default() }).await?;
     let h = aset::hitung_per_cabang(&baris).remove(&id).unwrap_or_default();
@@ -639,7 +640,8 @@ async fn isi_cabang(db: &SqlitePool, sesi: &Sesi, id: i64) -> sqlx::Result<IsiCa
     baris.truncate(10);
     let tiket = tiket::cari(db, sesi, &tiket::Filter { cabang: cabang.clone(), ..Default::default() }, 10, 0).await?;
     let f = aktivitas::Filter { cabang, ..Default::default() };
-    Ok((h, baris, aktivitas::cari(db, sesi, &f, 10, 0).await?, agent::penjaga(db, id).await?, tiket))
+    let internet = jaringan::panel(db, id, offset, aset::sekarang()).await?;
+    Ok((h, baris, aktivitas::cari(db, sesi, &f, 10, 0).await?, agent::penjaga(db, id).await?, internet, tiket))
 }
 
 type RowCabang = (String, bool, String, Option<String>, i64, String, bool, i64, i64, Option<String>, Option<String>, Option<String>);
@@ -663,7 +665,7 @@ pub async fn detail_cabang(State(db): State<SqlitePool>, Path(id): Path<String>,
     if !sesi.boleh_cabang(id) {
         return tak_ada(); // EC-13: cabang lain = 404, bukan 403
     }
-    let (h, bermasalah, aktivitas, penjaga, tiket) = match isi_cabang(&db, &sesi, id).await {
+    let (h, bermasalah, aktivitas, penjaga, internet, tiket) = match isi_cabang(&db, &sesi, id, offset).await {
         Ok(x) => x,
         Err(e) => return gagal_server(e),
     };
@@ -682,7 +684,7 @@ pub async fn detail_cabang(State(db): State<SqlitePool>, Path(id): Path<String>,
     let jadwal = teks_jadwal(hari, mulai.as_deref(), selesai.as_deref());
     let link_laporan = kode_laporan.map(|k| format!("{url}/lapor/{k}"));
     let c = Cabang { id, klien_nama, klien_aktif, nama, alamat, zona: zona(offset), jadwal, kode, aktif, aset, link_laporan };
-    let h = HalamanCabang { h, bermasalah, aktivitas, penjaga, tiket, menu: "klien", sesi, c, perintah, perintah_cmd, perintah_unix, cocok, url, pesan };
+    let h = HalamanCabang { h, bermasalah, aktivitas, penjaga, internet, tiket, menu: "klien", sesi, c, perintah, perintah_cmd, perintah_unix, cocok, url, pesan };
     halaman(StatusCode::OK, h)
 }
 
