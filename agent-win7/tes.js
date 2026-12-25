@@ -16,7 +16,7 @@ var smart = [16, 0], kosong = [];
 for (var i = 0; i < 360; i++) smart.push(0);
 smart[2] = 9; smart[7] = 99; // jam menyala
 smart[14] = 194; smart[19] = 38; // suhu
-var usb = { DeviceID: '\\\\.\\PHYSICALDRIVE1', Index: 1, Model: 'WD Elements USB Device', PNPDeviceID: 'USBSTOR\\DISK&VEN_WD\\1', Size: '1000202273280' };
+var usb = { DeviceID: '\\\\.\\PHYSICALDRIVE1', Index: 1, Model: 'WD Elements USB Device', PNPDeviceID: 'USBSTOR\\DISK&VEN_WD\\1', Size: '1000202273280', SerialNumber: 'WXA1' };
 var DATA_WMI = {
     Win32_OperatingSystem: [{ Caption: 'Microsoft Windows 7 Professional ', CSDVersion: 'Service Pack 1', BuildNumber: '7601', OSArchitecture: '32-bit',
         TotalVisibleMemorySize: '3000000', FreePhysicalMemory: '750000', LastBootUpTime: '20261223083000.123456+420', LocalDateTime: '20261224093005.654321+420' }],
@@ -25,14 +25,15 @@ var DATA_WMI = {
     Win32_ComputerSystemProduct: [{ Vendor: 'To Be Filled By O.E.M.', Name: 'H61M-VS', Version: null }],
     Win32_BaseBoard: [{ Manufacturer: 'ASRock', Product: 'H61M-VS' }],
     Win32_Processor: [{ Name: 'Intel(R) Core(TM) i3-2120 CPU @ 3.30GHz', NumberOfCores: 2, NumberOfLogicalProcessors: 4 }],
-    Win32_PhysicalMemory: [{ Capacity: '4294967296', Speed: 1333 }, { Capacity: null }],
+    Win32_PhysicalMemory: [{ Capacity: '4294967296', Speed: 1333, Manufacturer: 'Kingston', PartNumber: '99U5471-020.A00LF ', SerialNumber: '7E2D1A05' },
+        { Capacity: '2147483648', Speed: 1333, Manufacturer: '0198', PartNumber: 'Unknown', SerialNumber: ' ' }, { Capacity: null }],
     Win32_VideoController: [{ Name: 'Intel(R) HD Graphics' }, { Name: 'Intel(R) HD Graphics' }],
     Win32_NetworkAdapter: [{ Name: 'Realtek "GbE"  Controller\u2122', PNPDeviceID: 'PCI\\VEN_10EC', MACAddress: 'AA:BB:CC:DD:EE:FF' }, { Name: 'VPN', PNPDeviceID: 'ROOT\\NET', MACAddress: '00:FF:00:00:00:01' }],
     Win32_NetworkAdapterConfiguration: [{ IPAddress: ['192.168.1.30', 'fe80::1'] }, { IPAddress: ['169.254.3.4', '192.168.1.30'] }, { IPAddress: null }],
     Win32_LogicalDisk: [{ DeviceID: 'C:', Size: '107374182400', FreeSpace: '9663676416' }, { DeviceID: 'D:', Size: '392000000000', FreeSpace: '196000000000' },
         { DeviceID: 'E:', Size: '1000202273280', FreeSpace: '1' }, { DeviceID: 'F:', Size: null, FreeSpace: null }],
-    Win32_DiskDrive: [{ DeviceID: '\\\\.\\PHYSICALDRIVE0', Index: 0, Model: 'ST500DM002-1BD142 ATA Device', PNPDeviceID: 'IDE\\DiskST500DM002\\5&1&0&0.0.0', Size: '500105249280' },
-        { DeviceID: '\\\\.\\PHYSICALDRIVE2', Index: 2, Model: 'KINGSTON SSD A400 ATA Device', PNPDeviceID: 'IDE\\DiskKINGSTON\\5&2&0&1.0.0', Size: '120031511040' },
+    Win32_DiskDrive: [{ DeviceID: '\\\\.\\PHYSICALDRIVE0', Index: 0, Model: 'ST500DM002-1BD142 ATA Device', PNPDeviceID: 'IDE\\DiskST500DM002\\5&1&0&0.0.0', Size: '500105249280', SerialNumber: '2020202020202020202020203357354232434e44' },
+        { DeviceID: '\\\\.\\PHYSICALDRIVE2', Index: 2, Model: 'KINGSTON SSD A400 ATA Device', PNPDeviceID: 'IDE\\DiskKINGSTON\\5&2&0&1.0.0', Size: '120031511040', SerialNumber: '    50026B7784A1B2C3' },
         { DeviceID: '\\\\.\\PHYSICALDRIVE3', Index: 3, Model: 'Generic Card Reader USB Device', PNPDeviceID: 'USBSTOR\\X', Size: null }, usb],
     MSStorageDriver_FailurePredictStatus: [{ InstanceName: 'IDE\\DiskST500DM002\\5&1&0&0.0.0_0', PredictFailure: true }, { InstanceName: 'IDE\\DiskKINGSTON\\5&2&0&1.0.0_0', PredictFailure: false }],
     MSStorageDriver_ATAPISmartData: [{ InstanceName: 'IDE\\DiskST500DM002\\5&1&0&0.0.0_0', VendorSpecific: smart }],

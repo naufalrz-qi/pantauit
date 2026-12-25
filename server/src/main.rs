@@ -7,7 +7,11 @@ mod backup;
 mod beranda;
 mod impor;
 mod klien;
+mod komponen;
+mod libur;
 mod pengguna;
+mod telegram;
+mod tiket;
 mod web;
 
 /// Versi server. Juga ditempel di alamat CSS/JS/ikon (`?v=`) supaya browser mengambil yang baru setelah update,
@@ -122,7 +126,7 @@ fn jalankan(stop: Option<oneshot::Receiver<()>>) -> Hasil {
     hasil
 }
 
-/// Setiap 60 detik: tandai agent offline, dan backup otomatis jika sudah waktunya.
+/// Setiap 60 detik: tandai agent offline, backup otomatis jika sudah waktunya, lalu kabari Telegram.
 async fn tugas_berkala(db: SqlitePool) {
     let mut tik = tokio::time::interval(Duration::from_secs(60));
     tik.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -137,6 +141,7 @@ async fn tugas_berkala(db: SqlitePool) {
         if let Err(e) = backup::otomatis_jika_perlu(&db).await {
             tracing::error!("Tugas backup otomatis gagal: {e}");
         }
+        telegram::periksa(&db).await;
     }
 }
 

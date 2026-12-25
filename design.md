@@ -1,10 +1,10 @@
 # Design: PantauIT
 
 ## 0. Info Dokumen
-- Versi: 1.5
+- Versi: 1.7
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
-- Terakhir diubah: 2026-12-22
+- Terakhir diubah: 2026-12-25
 - Pasangan dari: `docs/PRD.md` v1.2. Jika ada yang bertentangan, PRD yang berlaku.
 
 | Versi | Tanggal | Perubahan |
@@ -15,6 +15,8 @@
 | 1.3 | 2026-12-21 | Halaman cabang: tautan "Unduh pantauit-agent.exe" (PRD v1.9). Detail aset: panel "Spesifikasi" setelah Agent, kapasitas disk di Kondisi PC (PRD v1.10). |
 | 1.4 | 2026-12-22 | Tampilan HP: isi tidak boleh melebar (menu bawah selalu terlihat), menu titik tiga, filter dan dialog dari bawah layar, bar ubah status, animasi pindah halaman (bagian 5, 6, 8). |
 | 1.5 | 2026-12-22 | Beranda jadi ringkasan saja (6.1, 6.2): satu panel ringkasan, lalu Cabang, Aset per jenis, dan Aktivitas IT dengan grafik kolom 14 hari (5.12). |
+| 1.6 | 2026-12-25 | Halaman Sparepart, Form komponen, dan Hari libur. Detail aset: panel "Komponen" dan "Riwayat perubahan". Pilihan jadwal di form aset dan jadwal di form cabang (PRD v1.21). |
+| 1.7 | 2026-12-25 | Tiket: daftar, form catat, detail, dan halaman lapor tanpa login. Badge status tiket (5.7). Menu bawah di HP jadi 5 item. Beranda: angka di ringkasan turun baris di HP, dan pindah ke bawah bar status jika lebih dari empat (PRD v1.22). |
 
 ## 1. Konsep: "warna hanya untuk status"
 PantauIT dipakai teknisi untuk satu pertanyaan utama: **perangkat mana yang bermasalah sekarang?** Karena itu tampilannya meniru lampu di rak server. Panelnya polos dan tenang, dan **lampu berwarna hanya menyala untuk status**. Semua yang lain hitam, putih, dan abu-abu, jadi mata langsung tertuju ke warna merah.
@@ -149,7 +151,7 @@ Bar horizontal yang dibagi proporsional menurut jumlah aset per status.
 
 ### 5.3 Baris data
 Semua daftar (aset, aktivitas, cabang, pengguna, audit) memakai satu markup: `<ul class="rows">`, dengan setiap `<li>` disusun memakai CSS grid.
-- **HP:** dua baris per item. Baris 1: lampu + nama (600) + waktu di kanan. Baris 2: keterangan kecil (`--muted`, 13px), misalnya jenis, cabang, dan klien, dipisah jarak, bukan tanda titik. Di daftar aset, nama sendirian di baris pertama; alias dan badge turun ke bawahnya supaya nama tidak pernah hilang.
+- **HP:** dua baris per item. Baris 1: lampu + nama (600) + waktu di kanan. Baris 2: keterangan kecil (`--muted`, 13px), misalnya jenis, cabang, dan klien, dipisah jarak, bukan tanda titik. Di daftar aset, nama sendirian di baris pertama; alias dan badge turun ke bawahnya supaya nama tidak pernah hilang. Daftar yang namanya panjang dan harus terbaca utuh (komponen, sparepart, hari libur) memakai `.nama-utuh`: nama turun baris, tidak dipotong elipsis.
 - **Desktop (≥ 1024px):** item yang sama tampil sebagai kolom sejajar dengan baris judul kolom. Angka rata kanan.
 - Tinggi minimum 44px di HP dan 40px di desktop. Pemisah memakai garis 1px `--line`. Hover `--sunken` hanya untuk mouse; di layar sentuh, baris menggelap selama ditekan.
 - Seluruh baris bisa diklik; link asli ada di nama, supaya keyboard dan screen reader tetap jelas.
@@ -182,12 +184,18 @@ Wadah untuk satu kelompok isi: latar putih, border 1px `--line`, sudut `--r-md`,
 - **Pemilih jadwal:** 7 tombol hari (Sen–Min) yang bisa dicentang, ditambah 2 input jam. Di bawahnya ada ringkasan yang berubah langsung saat diisi, misalnya "Dipantau Sen–Sab, 08:00–16:00 WITA" atau "06:00–02:00, selesai keesokan harinya".
 - **Harga:** `inputmode="numeric"`, diformat jadi `12.500.000` saat input ditinggalkan.
 
-### 5.7 Badge status aset
+### 5.7 Badge status aset dan tiket
 Status aset (bukan status pantau) memakai badge teks kecil, sudut `--r-sm`:
 - Aktif: tanpa badge, supaya tidak ramai.
 - Rusak: latar `--warn-tint`, teks `--warn-text`.
 - Dipensiunkan: latar `--sunken`, teks `--muted`.
 - Perlu dilengkapi: latar putih, border putus-putus `--field`, teks `--muted`. Garis putus-putus menandakan datanya belum lengkap.
+
+Status tiket selalu ditulis, dengan badge yang sama:
+- Baru: latar `--warn-tint`, teks `--warn-text`, karena menunggu ditangani.
+- Dikerjakan: latar putih, border `--field`.
+- Selesai: latar `--ok-tint`, teks `--ok-text`.
+- Batal: latar `--sunken`, teks `--muted`.
 
 ### 5.8 Pesan dan dialog
 - **Pesan setelah aksi:** bar di atas isi halaman. Berhasil memakai `--ok-tint`/`--ok-text` dan hilang sendiri setelah 5 detik. Error memakai `--bad-tint`/`--bad-text`, tetap tampil, dan bisa ditutup.
@@ -219,14 +227,14 @@ Dirancang untuk HP dulu, lalu diperlebar.
 
 | Lebar layar | Navigasi | Jarak tepi isi |
 |---|---|---|
-| < 768px (HP) | Bar atas 52px + menu bawah 56px (4 item) | 12px |
+| < 768px (HP) | Bar atas 52px + menu bawah 56px (5 item, Viewer 4) | 12px |
 | 768–1023px (tablet) | Rail kiri 64px berisi ikon + label kecil | 16px |
 | ≥ 1024px (desktop) | Sidebar kiri 224px berisi label lengkap | 24px; isi maksimal 1200px, rata kiri |
 
 - Lebar minimum yang didukung: 360px. Di 320px semua halaman tetap tidak melebar, hanya judul panjang yang dipotong.
 - **Isi tidak boleh lebih lebar dari layar.** Kalau melebar, browser HP menggeser menu bawah keluar layar. `.page` memakai `overflow-x: clip` sebagai pengaman; isi panjang tetap harus turun baris atau dipotong dengan elipsis.
 - HP dimiringkan (tinggi ≤ 430px): bar atas 48px, menu bawah 44px dengan ikon dan label sebaris.
-- Menu bawah di HP: Beranda, Aset, Aktivitas, Lainnya. "Lainnya" membuka halaman berisi Klien dan cabang, Pengguna\*, Log audit\*, Backup\*, Akun, dan Keluar.
+- Menu bawah di HP: Beranda, Aset, Tiket (bukan Viewer), Aktivitas, Lainnya. "Lainnya" membuka halaman berisi Sparepart, Klien dan cabang, Hari libur, Pengguna\*, Log audit\*, Backup\*, Akun, dan Keluar.
 - Sidebar desktop berisi item yang sama tanpa "Lainnya". Item bertanda \* hanya tampil untuk Superadmin (server tetap memeriksa hak akses).
 - Menu aktif: latar `--sunken` dan teks tinta 600, plus garis tinta 2px di sisi kiri (desktop). Di HP garisnya pendek (40 × 3px) di atas ikon dan bergeser ke menu yang dibuka.
 - Menu bawah turun keluar layar selama keyboard HP terbuka.
@@ -234,7 +242,7 @@ Dirancang untuk HP dulu, lalu diperlebar.
 - Semua teks rata kiri; angka di kolom rata kanan.
 
 ### 6.1 Beranda di HP
-Ringkasan saja. Daftar perangkat ada di halaman Aset; angka di sini tautannya.
+Ringkasan saja. Daftar perangkat ada di halaman Aset; angka di sini tautannya. Setelah empat angka tetap, ada yang hanya tampil jika tidak nol: Tiket belum selesai, Windows tidak didukung, dan Sparepart belum dicatat. Empat angka per baris.
 ```
 +--------------------------------+
 | Beranda           Semua klien v|  bar atas
@@ -261,24 +269,24 @@ Ringkasan saja. Daftar perangkat ada di halaman Aset; angka di sini tautannya.
 | 22 Bulan ini    30 Bulan lalu  |
 | | . | : | . . | | : | |        |  14 hari
 +--------------------------------+
-| Beranda  Aset  Aktivitas  Lain |  menu bawah
+| Bran  Aset  Tiket  Aktv  Lain  |  menu bawah
 +--------------------------------+
 ```
 
 ### 6.2 Beranda di desktop
-Muat satu layar 1280x800 untuk 5 cabang. Tablet: Cabang di kiri, dua panel lain bertumpuk di kanan.
+Muat satu layar 1280x800 untuk 5 cabang. Jika angkanya lebih dari empat, semuanya pindah ke bawah bar status supaya bar-nya tidak terjepit. Tablet: Cabang di kiri, dua panel lain bertumpuk di kanan.
 ```
 +-----------+--------------------------------------------------+
 | PantauIT  | Beranda                          Semua klien v   |
 |           | 18 bermasalah di 5 cabang    | 79   25   15   25 |
 | Beranda   | [###|==============|///////] | aset dicek rusak  |
 | Aset      | 18 Bermasalah  0 ... 35 ...  |                   |
-| Aktivitas |                                                  |
-| Klien     | +-- Cabang ----+ +-- Per jenis -+ +- Aktivitas -+|
-| Pengguna  | | Medan      6 | | PC  [#|===]30| | 22     30   ||
-| Log audit | | [##|===|//]  | | Lap [#|=] 16 | | ini    lalu ||
-| Backup    | | Binjai     3 | | ...          | | |.|:|..||:| ||
-|           | +--------------+ +--------------+ +-------------+|
+| Tiket     |                                                  |
+| Aktivitas | +-- Cabang ----+ +-- Per jenis -+ +- Aktivitas -+|
+| Klien     | | Medan      6 | | PC  [#|===]30| | 22     30   ||
+| Pengguna  | | [##|===|//]  | | Lap [#|=] 16 | | ini    lalu ||
+| Log audit | | Binjai     3 | | ...          | | |.|:|..||:| ||
+| Backup    | +--------------+ +--------------+ +-------------+|
 | Akun      | Diperbarui 12 detik lalu                         |
 | Keluar    |                                                  |
 +-----------+--------------------------------------------------+
@@ -325,11 +333,17 @@ Muat satu layar 1280x800 untuk 5 cabang. Tablet: Cabang di kiri, dua panel lain 
 |  [Sen][Sel][Rab][Kam][Jum][Sab]|
 |  08:00-16:00 WIB               |
 +--------------------------------+
+| Komponen     [Tambah komponen] |
+|  Kingston KF3200.., 8 GB       |
+|  Dipasang 25 Des 2026          |
++--------------------------------+
+| Riwayat perubahan (20 terakhir)|
++--------------------------------+
 | Riwayat status (30 terakhir)   |
 | Aktivitas    [Catat aktivitas] |
 +--------------------------------+
 ```
-Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal, kanan Kondisi PC + Agent + Spesifikasi + Riwayat status. Aktivitas memakai lebar penuh di bawahnya.
+Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal + Komponen, kanan Kondisi PC + Agent + Spesifikasi + Riwayat perubahan + Riwayat status. Aktivitas memakai lebar penuh di bawahnya.
 
 ## 7. Halaman
 | Halaman | Isi utama | Aksi utama |
@@ -338,10 +352,17 @@ Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal, kanan Kondisi P
 | Beranda | Bagian 6.1 dan 6.2 | – |
 | Aset | Cari + filter (di HP dilipat jadi tombol "Filter (2)" memakai `<details>`) + tombol biasa "Ekspor Excel" di baris yang sama (di HP masuk menu titik tiga), daftar baris dengan alias kecil abu-abu di samping nama (di HP di bawahnya), halaman 50 per halaman | Tambah aset; Impor CSV sebagai tombol biasa |
 | Detail aset | Bagian 6.3; tombol biasa "Duplikat" di samping "Ubah" (di HP masuk menu titik tiga) | Catat aktivitas |
-| Form aset | Kelompok: Identitas (nama, alias, ...), Lokasi dan pemakai, Pembelian, Jadwal pantau, Catatan. Dari "Duplikat": pesan netral di atas form menyebut aset sumbernya | Simpan aset |
+| Form aset | Kelompok: Identitas (nama, alias, ...), Lokasi dan pemakai, Pembelian, Jadwal pantau (Ikuti jadwal cabang, Jadwal sendiri, atau Tanpa jadwal), Catatan. Dari "Duplikat": pesan netral di atas form menyebut aset sumbernya | Simpan aset |
+| Sparepart | Cari + filter klien, cabang, jenis, dan keadaan; daftar komponen yang sudah dilepas: jenis, nomor seri, aset asal, keadaan, tanggal dilepas. Tanpa filter, yang belum dicatat paling atas | – (buka barisnya untuk mencatat ke mana perginya) |
+| Form komponen | Jenis, nama, nomor seri, tanggal dipasang, keadaan, catatan. Yang terbaca agent hanya bisa diisi catatannya, dan keadaannya setelah dilepas | Simpan komponen |
+| Hari libur | Daftar yang sedang dan akan berlaku dengan tombol Hapus, lalu form tambah di bawahnya | Tambah hari libur |
 | Impor CSV | 4 langkah bernomor (Unduh template, Isi dan simpan sebagai CSV UTF-8, Periksa, Impor). Hasil pemeriksaan: tabel Baris, Kolom, Masalah | Impor |
 | Aktivitas | Filter klien, cabang, jenis, tanggal; daftar baris | Catat aktivitas |
-| Klien dan cabang | Daftar klien, lalu daftar cabang dengan strip status. Halaman cabang menampilkan perintah instal agent (mengunduh exe dari server) dan tombol salin, plus tautan teks "Unduh pantauit-agent.exe" untuk pasang manual | Tambah cabang (Superadmin) |
+| Tiket | Filter status, klien, cabang (bawaan: belum selesai) + "Ekspor Excel"; lipatan "Paling sering dilaporkan"; daftar baris: masalah, badge status dengan teknisi atau lamanya, perangkat, cabang, pelapor, waktu lapor | Catat tiket |
+| Form tiket | Pilih cabang dulu jika tidak dibuka dari aset atau cabang, lalu aset (opsional), pelapor, masalah | Catat tiket |
+| Detail tiket | Isi laporan, lalu form penanganan: status, aset, teknisi atau tanggal dan jenis pekerjaan (mengikuti status yang dipilih), keterangan. Di bawahnya link untuk pelapor. Yang sudah ditutup hanya punya tombol "Buka lagi" | Simpan tiket |
+| Lapor (tanpa login) | Tanpa menu, kolom sempit maks 480px: nama cabang, form nama, perangkat, masalah. Setelah dikirim: status, kabar dari IT, dan link untuk disimpan | Kirim laporan |
+| Klien dan cabang | Daftar klien, lalu daftar cabang dengan strip status. Halaman cabang menampilkan perintah instal agent (mengunduh exe dari server) dan tombol salin, plus tautan teks "Unduh pantauit-agent.exe" untuk pasang manual, tiket yang belum selesai, dan link laporan | Tambah cabang (Superadmin) |
 | Pengguna | Daftar pengguna, peran, klien yang boleh diakses | Tambah pengguna |
 | Log audit | Filter pengguna, aksi, tanggal; baris berisi waktu, pengguna, aksi, dan perubahan | – |
 | Backup | Status backup terakhir (berhasil/gagal), daftar file backup (nama dalam font mono, ukuran, waktu) | Unduh backup sekarang |
@@ -354,14 +375,14 @@ Semua ada di satu file `static/js/app.js` (maksimal ±220 baris, tanpa framework
 | Atribut | Perilaku |
 |---|---|
 | `data-refresh="60"` + `data-src="/beranda/fragmen"` | Mengambil potongan HTML beranda setiap 60 detik lalu menggantinya. Berhenti saat tab tidak dilihat dan langsung memperbarui saat tab dibuka lagi. Jika gagal: "Gagal memperbarui. Mencoba lagi dalam 60 detik." |
-| `data-refresh="60"` tanpa `data-src` | Di daftar aset, detail aset, dan halaman cabang: mengambil halaman yang sama lalu mengganti isi elemen ber-`id` sama. Dilewati selama ada yang dicentang, teks diblok, dialog terbuka, atau fokus keyboard di dalamnya. |
+| `data-refresh="60"` tanpa `data-src` | Di daftar aset, detail aset, halaman cabang, dan status laporan: mengambil halaman yang sama lalu mengganti isi elemen ber-`id` sama. Dilewati selama ada yang dicentang, teks diblok, dialog terbuka, atau fokus keyboard di dalamnya. |
 | `data-id` + `data-status` di setiap baris | Setelah diperbarui, baris yang statusnya berubah diberi tanda sesaat (5.3) dan lampu merahnya berkedip (5.2). |
 | `data-time="2026-12-18T03:15:00Z"` | Ditampilkan sebagai waktu relatif ("12 menit lalu"), diperbarui setiap 30 detik. Dihitung dari jam server (`data-kini` di `<html>`), bukan jam perangkat. Waktu lengkap muncul di `title`. |
 | `data-copy="#id"` | Menyalin teks ke clipboard; teks tombol jadi "Tersalin" selama 2 detik. |
 | `data-confirm="#dialog-id"` | Membuka dialog konfirmasi sebelum form dikirim. |
 | `data-once` di form | Tombol kirim berubah jadi "Menyimpan…" dan tidak bisa ditekan lagi. |
 | `data-autosubmit="400"` di kotak cari | Form cari terkirim otomatis 400 ms setelah berhenti mengetik. |
-| `data-jadwal` | Memperbarui ringkasan jadwal saat hari atau jam diubah (5.6). |
+| `data-jadwal` | Memperbarui ringkasan jadwal saat hari atau jam diubah (5.6). Teks saat tidak ada hari yang dipilih diambil dari `data-kosong`. |
 | `data-rupiah` | Memformat angka harga saat input ditinggalkan. |
 
 Gerak:

@@ -14,7 +14,7 @@ use sqlx::SqlitePool;
 use crate::aset::{self, Grup, Hitung, JENIS, hitung_per_cabang, pilihan_cabang, waktu_lokal};
 use crate::auth::Sesi;
 use crate::web::{angka, gagal_server, halaman};
-use crate::{aktivitas, backup};
+use crate::{aktivitas, backup, komponen, tiket};
 
 /// Beranda hanya ringkasan. Cabang selebihnya dijumlahkan jadi satu baris.
 const BATAS_CABANG: usize = 6;
@@ -45,6 +45,8 @@ struct Ringkas {
     perlu_dicek: usize,
     rusak: usize,
     belum_lengkap: usize,
+    /// FR-22
+    os_habis: usize,
     /// terbanyak di atas
     jenis: Vec<Jenis>,
     cabang: Vec<Cabang>,
@@ -59,6 +61,10 @@ struct Isi {
     kini: String,
     r: Ringkas,
     kerja: aktivitas::Ringkas,
+    /// FR-21: komponen yang dilepas dan belum dicatat ke mana; Viewer selalu 0
+    sparepart: i64,
+    /// FR-25: yang belum ditutup; Viewer selalu 0
+    tiket: i64,
     /// tautan ke halaman klien dan tombol tambah tidak ditampilkan
     viewer: bool,
 }
@@ -69,7 +75,7 @@ pub struct Filter {
 }
 
 /// Semua agent cabang mati hampir bersamaan (dalam 10 menit) dan tidak ada yang online → mungkin internet/listrik putus.
-fn cabang_putus(baris: &[&aset::Baris], h: &Hitung) -> Option<(usize, String)> {
+pub fn cabang_putus(baris: &[&aset::Baris], h: &Hitung) -> Option<(usize, String)> {
     if h.online > 0 || baris.len() < 3 {
         return None;
     }
@@ -137,6 +143,7 @@ fn hitung(mut baris: Vec<aset::Baris>) -> Ringkas {
         perlu_dicek: jumlah(|b| b.perlu_dicek),
         rusak: jumlah(|b| b.status == "rusak"),
         belum_lengkap: jumlah(|b| b.perlu_dilengkapi),
+        os_habis: jumlah(|b| b.os_habis.is_some()),
         h,
         jenis,
         cabang,
@@ -155,6 +162,8 @@ async fn muat(db: &SqlitePool, sesi: &Sesi, klien: Option<i64>, nama: String) ->
         kini,
         r: hitung(baris),
         kerja: aktivitas::ringkas(db, sesi, klien_teks, &hari_ini).await?,
+        sparepart: if sesi.viewer() { 0 } else { komponen::belum_dicatat(db, klien).await? },
+        tiket: if sesi.viewer() { 0 } else { tiket::terbuka(db, klien).await? },
         viewer: sesi.viewer(),
     })
 }
@@ -245,6 +254,13 @@ mod tes {
         assert_eq!(r.jenis.iter().map(|j| (j.kode, j.jumlah, j.rusak)).collect::<Vec<_>>(), [("laptop", 2, 0), ("printer", 1, 1)]);
         let dipakai = aset::Filter { status: Some("dipakai".into()), ..Default::default() };
         assert_eq!(aset::cari(&u.db, &u.admin, &dipakai).await.unwrap().len() as i64, r.h.total());
+        // AC-22.1: hanya yang dukungannya sudah lewat, dan angkanya sama dengan daftarnya
+        for (aset, os) in [(srv, "Windows Server 2025 Standard 24H2"), (srv + 1, "Windows 10 Pro 22H2")] {
+            sqlx::query("UPDATE agent SET os = ? WHERE aset_id = ?").bind(os).bind(aset).execute(&u.db).await.unwrap();
+        }
+        assert_eq!(muat(&u.db, &u.admin, None, String::new()).await.unwrap().r.os_habis, 1);
+        let habis = aset::cari(&u.db, &u.admin, &aset::Filter { os_habis: Some("1".into()), ..dipakai }).await.unwrap();
+        assert_eq!(habis.iter().map(|b| (b.nama.as_str(), b.os_habis)).collect::<Vec<_>>(), [("PC-DPS-01", Some("2025-10-14"))]);
         // AC-14.8: dipensiunkan → token dicabut → tidak dihitung lagi
         let d = aset::Data { status: "dipensiunkan".into(), versi: 1, ..data("SRV-MDN-01", u.medan) };
         aset::simpan(&u.db, &u.admin, Some(srv), &d).await.unwrap();

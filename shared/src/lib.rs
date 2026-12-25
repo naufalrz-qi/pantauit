@@ -4,8 +4,8 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use serde::{Deserialize, Serialize};
 
-/// Ukuran maksimal satu request agent (FR-06).
-pub const BATAS_BODY: usize = 8 * 1024;
+/// Ukuran maksimal satu request agent (FR-06). Server dengan 16 keping RAM dan 16 disk bisa lewat 8 KB.
+pub const BATAS_BODY: usize = 16 * 1024;
 pub const MAKS_HOSTNAME: usize = 63;
 /// os, nomor seri, dan model disk
 pub const MAKS_TEKS: usize = 100;
@@ -26,6 +26,14 @@ const SERI_SAMPAH: [&str; 7] = ["TO BE FILLED BY O.E.M.", "DEFAULT STRING", "SYS
 pub fn bersihkan_seri(s: Option<&str>) -> Option<String> {
     let s = s?.trim().to_uppercase();
     (!s.is_empty() && !SERI_SAMPAH.contains(&s.as_str())).then_some(s)
+}
+
+/// FR-21: nomor seri RAM dan disk. Selain isian pabrik, "00000000" dan "SerNum0" (BIOS lama) juga dianggap kosong.
+pub fn bersihkan_seri_komponen(s: Option<&str>) -> Option<String> {
+    let s = bersihkan_seri(s)?;
+    let mut huruf = s.chars().filter(|c| c.is_ascii_alphanumeric());
+    let pertama = huruf.next()?;
+    (huruf.any(|c| c != pertama) && s != "UNKNOWN" && !s.starts_with("SERNUM")).then_some(s)
 }
 
 /// ID RustDesk: angka ("123456789") atau nama buatan sendiri. Dipakai menyusun tautan, jadi karakter lain ditolak.
@@ -113,13 +121,21 @@ pub struct Disk {
     /// kosong dari agent 1.0.0
     #[serde(default)]
     pub total_gb: Option<i64>,
+    /// FR-21. Kosong untuk disk USB (EC-25): yang tanpa nomor seri tidak dicatat sebagai komponen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nomor_seri: Option<String>,
 }
 
 /// Satu keping RAM.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 pub struct Ram {
     pub kapasitas_mb: i64,
     pub kecepatan_mhz: Option<i64>,
+    /// "Kingston KF3200C16D4/8GX"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nama: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nomor_seri: Option<String>,
 }
 
 /// Kartu jaringan fisik.
@@ -164,7 +180,11 @@ impl Spek {
             return Err("spek: ram maksimal 16, gpu 4, nic 8");
         }
         let jumlah = |n: Option<i64>| n.is_none_or(|n| (1..=4096).contains(&n));
-        let ram_sah = |r: &Ram| (1..=4_194_304).contains(&r.kapasitas_mb) && r.kecepatan_mhz.is_none_or(|k| (1..=100_000).contains(&k));
+        let ram_sah = |r: &Ram| {
+            (1..=4_194_304).contains(&r.kapasitas_mb)
+                && r.kecepatan_mhz.is_none_or(|k| (1..=100_000).contains(&k))
+                && [&r.nama, &r.nomor_seri].iter().all(|t| t.as_deref().is_none_or(teks_sah))
+        };
         let nic_sah = |n: &Nic| teks_sah(&n.nama) && (1..=32).contains(&panjang(&n.mac));
         if !jumlah(self.cpu_core) || !jumlah(self.cpu_thread) || !self.ram.iter().all(ram_sah) || !self.nic.iter().all(nic_sah) {
             return Err("isi spek tidak valid");
@@ -254,6 +274,7 @@ impl Laporan {
                 && d.suhu_c.is_none_or(|s| (-50..=200).contains(&s))
                 && d.aus_persen.is_none_or(persen)
                 && d.total_gb.is_none_or(|g| g >= 0)
+                && d.nomor_seri.as_deref().is_none_or(|s| (1..=MAKS_TEKS).contains(&panjang(s)))
         };
         if !self.disk.iter().all(disk_sah) {
             return Err("isi disk tidak valid");

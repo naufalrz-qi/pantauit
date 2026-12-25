@@ -13,7 +13,7 @@ use sqlx::SqlitePool;
 use tower_http::services::ServeDir;
 
 use crate::auth::{self, Sesi};
-use crate::{agent, aktivitas, aset, audit, backup, beranda, impor, klien, pengguna};
+use crate::{agent, aktivitas, aset, audit, backup, beranda, impor, klien, komponen, libur, pengguna, tiket};
 
 pub fn router(db: SqlitePool) -> Router {
     Router::new()
@@ -37,6 +37,19 @@ pub fn router(db: SqlitePool) -> Router {
         .route("/aset/{id}/ubah", get(aset::form_ubah).post(aset::ubah))
         .route("/aset/{id}/hapus", post(aset::hapus))
         .route("/aset/{id}/cabut", post(agent::cabut))
+        .route("/sparepart", get(komponen::daftar))
+        .route("/komponen/baru", get(komponen::form_baru).post(komponen::tambah))
+        .route("/komponen/{id}", get(komponen::form_ubah).post(komponen::ubah))
+        .route("/komponen/{id}/hapus", post(komponen::hapus))
+        .route("/libur", get(libur::daftar).post(libur::tambah))
+        .route("/libur/{id}/hapus", post(libur::hapus))
+        .route("/tiket", get(tiket::daftar))
+        .route("/tiket/ekspor.xlsx", get(tiket::ekspor))
+        .route("/tiket/baru", get(tiket::form_baru).post(tiket::tambah))
+        .route("/tiket/{id}", get(tiket::detail).post(tiket::ubah))
+        .route("/tiket/{id}/hapus", post(tiket::hapus))
+        .route("/lapor/{kode}", get(tiket::lapor_form).post(tiket::lapor).layer(DefaultBodyLimit::max(tiket::BATAS_BODY)))
+        .route("/lapor/tiket/{kode}", get(tiket::lapor_status))
         .route("/aktivitas", get(aktivitas::daftar))
         .route("/aktivitas/ekspor.xlsx", get(aktivitas::ekspor))
         .route("/aktivitas/baru", get(aktivitas::form_baru).post(aktivitas::tambah))
@@ -49,6 +62,7 @@ pub fn router(db: SqlitePool) -> Router {
         .route("/cabang/{id}", get(klien::detail_cabang))
         .route("/cabang/{id}/ubah", get(klien::form_cabang_ubah).post(klien::ubah_cabang))
         .route("/cabang/{id}/kode", post(klien::buat_ulang_kode))
+        .route("/cabang/{id}/link-laporan", post(klien::link_laporan))
         .route("/pengguna", get(pengguna::daftar))
         .route("/pengguna/baru", get(pengguna::form_baru).post(pengguna::tambah))
         .route("/pengguna/{id}", get(pengguna::form_ubah).post(pengguna::ubah))
@@ -223,8 +237,13 @@ mod tes {
     }
 
     async fn minta(alamat: std::net::SocketAddr, token: &str, metode: &str, jalur: &str) -> (u16, String) {
+        kirim(alamat, token, metode, jalur, "").await
+    }
+
+    async fn kirim(alamat: std::net::SocketAddr, token: &str, metode: &str, jalur: &str, isi: &str) -> (u16, String) {
         let kirim = format!(
-            "{metode} {jalur} HTTP/1.1\r\nHost: x\r\nCookie: sesi={token}\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 0\r\n\r\n"
+            "{metode} {jalur} HTTP/1.1\r\nHost: x\r\nCookie: sesi={token}\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{isi}",
+            isi.len()
         );
         loop {
             let mut s = tokio::net::TcpStream::connect(alamat).await.unwrap();
@@ -286,7 +305,7 @@ mod tes {
         assert!(rute.len() > 35, "{rute:?}");
         let boleh = ["/", "/beranda/fragmen", "/lainnya", "/akun", "/aset", "/aset/ekspor.xlsx", "/aset/{id}", "/aktivitas", "/aktivitas/ekspor.xlsx", "/aktivitas/{id}"];
         let id = medan.to_string();
-        for r in rute.iter().filter(|r| !r.starts_with("/api/") && **r != "/login" && !r.ends_with("template.csv")) {
+        for r in rute.iter().filter(|r| !r.starts_with("/api/") && !r.starts_with("/lapor/") && **r != "/login" && !r.ends_with("template.csv")) {
             let jalur = r.replace("{id}", &id).replace("{nama}", "x.db");
             for token in ["t-cabang", "t-owner"] {
                 let (get, _) = minta(alamat, token, "GET", &jalur).await;
@@ -303,7 +322,7 @@ mod tes {
         assert!(status == 200 && html.contains("PC-MEDAN"));
         // app.js mencari elemen ber-id sama saat memperbarui isi, dan jam server di <html>
         assert!(html.contains("id=\"detail\" data-refresh") && html.contains("<html lang=\"id\" data-kini=\"1"));
-        for r in rahasia.iter().chain(&["7.654.321", "sandi-wifi-rahasia", "987654321", "/ubah", "/aktivitas/baru", "/cabang/"]) {
+        for r in rahasia.iter().chain(&["7.654.321", "sandi-wifi-rahasia", "987654321", "/ubah", "/aktivitas/baru", "/tiket", "/cabang/"]) {
             assert!(!html.contains(r), "{r} bocor");
         }
         assert_eq!(minta(alamat, "t-cabang", "GET", &format!("/aset/{denpasar}")).await.0, 404);
@@ -311,7 +330,7 @@ mod tes {
         for jalur in ["/", "/beranda/fragmen", "/aset", "/aset?q=PC", "/aktivitas", &format!("/aset?cabang={}", u.denpasar), &format!("/aktivitas?cabang={}", u.denpasar)] {
             let (status, html) = minta(alamat, "t-cabang", "GET", jalur).await;
             assert!(status == 200 && !html.contains("Denpasar") && !html.contains("DENPASAR"), "{jalur}");
-            assert!(!html.contains("/cabang/") && !html.contains("href=\"/klien\"") && !html.contains("/aset/baru"), "{jalur}");
+            assert!(!html.contains("/cabang/") && !html.contains("href=\"/klien\"") && !html.contains("/aset/baru") && !html.contains("/tiket"), "{jalur}");
         }
 
         // AC-16.1: owner melihat semua cabang, dan data sensitif sesuai izinnya; catatan tetap tidak
@@ -333,6 +352,76 @@ mod tes {
         // AC-17.10: perangkat tidak dikenali → tetap satu bagian terbuka, tanpa label
         assert!(status == 200 && html.contains("accept-ch: ") && !html.contains("Cocok untuk perangkat ini"));
         assert_eq!(html.matches("<details class=\"rekap\" open>").count(), 1);
+    }
+
+    /// BR-29: halaman untuk orang cabang, tanpa login.
+    #[tokio::test]
+    async fn lapor_lewat_link() {
+        let u = siapkan().await;
+        crate::aset::simpan(&u.db, &u.admin, None, &data("PC-RAHASIA", u.medan)).await.unwrap();
+        let alamat = nyalakan(&u).await;
+        let link = async |aksi: &str| {
+            crate::klien::ganti_kode(&u.db, &u.admin, u.medan, aksi).await.unwrap();
+            let kode: Option<String> = sqlx::query_scalar("SELECT kode_laporan FROM cabang WHERE id = ?").bind(u.medan).fetch_one(&u.db).await.unwrap();
+            format!("/lapor/{}", kode.unwrap_or_default())
+        };
+        let buka = async |jalur: &str| minta(alamat, "", "GET", jalur).await;
+        const ISI: &str = "pelapor=Rina&perangkat=printer+kasir&masalah=Kertas+nyangkut+%3Cb%3E%0D%0Asejak+pagi";
+
+        // AC-25.2: kode asal, kode pendaftaran agent, dan cabang tanpa link → tidak berlaku
+        let pendaftaran: String = sqlx::query_scalar("SELECT kode_pendaftaran FROM cabang WHERE id = ?").bind(u.medan).fetch_one(&u.db).await.unwrap();
+        for jalur in ["/lapor/AAAAAAAAAAAA".to_owned(), format!("/lapor/{pendaftaran}"), "/lapor/tiket/AAAAAAAAAAAA".to_owned()] {
+            let (status, html) = buka(&jalur).await;
+            assert!(status == 404 && html.contains("Link tidak berlaku") && !html.contains("Medan"), "{jalur}");
+        }
+        let lama = link("cabang.link_laporan").await;
+        let (status, html) = buka(&lama.to_lowercase()).await;
+        assert!(status == 200 && html.contains("Medan, Klien A") && html.contains("noindex"));
+        assert!(!html.contains("PC-RAHASIA") && !html.contains(&pendaftaran));
+
+        // AC-25.3: terkirim → halaman status; isian kosong dan yang terlalu besar ditolak
+        let (status, html) = kirim(alamat, "", "POST", &lama, "pelapor=&perangkat=printer+kasir&masalah=Kertas+nyangkut").await;
+        assert!(status == 422 && html.contains("Nama wajib diisi") && html.contains("printer kasir") && html.contains("Kertas nyangkut"));
+        assert_eq!(kirim(alamat, "", "POST", &lama, &format!("pelapor=Rina&masalah={}", "x".repeat(40_000))).await.0, 413);
+        let (status, html) = kirim(alamat, "", "POST", &lama, ISI).await;
+        let tiket = html.lines().find_map(|b| b.strip_prefix("location: ")).unwrap().trim().to_owned();
+        assert!(status == 303 && tiket.starts_with("/lapor/tiket/") && tiket.len() == 25, "{tiket}");
+        let (status, html) = buka(&tiket).await;
+        assert!(status == 200 && html.contains("Laporan sudah masuk") && html.contains("Kertas nyangkut &#60;b&#62;"), "{html}");
+        assert!(html.contains("id=\"status\" data-refresh=\"60\"") && html.contains("data-kini=\"1"));
+
+        // kabar dari IT terbaca, tapi siapa dan aset apa tidak
+        let hash = crate::auth::hash_token("t-admin");
+        sqlx::query("INSERT INTO sesi (id_hash, pengguna_id, csrf_token) VALUES (?, 1, 'c')").bind(hash).execute(&u.db).await.unwrap();
+        let aset: i64 = sqlx::query_scalar("SELECT id FROM aset").fetch_one(&u.db).await.unwrap();
+        let tangani = format!("csrf=c&versi=1&status=dikerjakan&aset_id={aset}&teknisi_id=1&keterangan=Menunggu+roller");
+        assert_eq!(kirim(alamat, "t-admin", "POST", "/tiket/1", &tangani.replace("csrf=c", "csrf=x")).await.0, 403);
+        assert_eq!(kirim(alamat, "t-admin", "POST", "/tiket/1", &tangani).await.0, 303);
+        let (_, html) = buka(&tiket).await;
+        assert!(html.contains("Sedang dikerjakan") && html.contains("Menunggu roller") && !html.contains("PC-RAHASIA") && !html.contains("admin"));
+        // halaman IT-nya
+        for (jalur, isi) in [("/tiket", "Kertas nyangkut"), ("/tiket/1", &*tiket), (&format!("/aset/{aset}"), "Kertas nyangkut"), (&format!("/cabang/{}", u.medan), &*lama), ("/", "Tiket belum selesai")] {
+            let (status, html) = minta(alamat, "t-admin", "GET", jalur).await;
+            assert!(status == 200 && html.contains(isi), "{jalur}");
+        }
+
+        // BR-29: 10 laporan sejam per cabang; yang dicatat IT tidak dihitung
+        for _ in 0..9 {
+            assert_eq!(kirim(alamat, "", "POST", &lama, ISI).await.0, 303);
+        }
+        let (status, html) = kirim(alamat, "", "POST", &lama, ISI).await;
+        assert!(status == 429 && html.contains("sudah terlalu banyak") && html.contains("printer kasir"));
+        let dicatat = format!("csrf=c&cabang_id={}&pelapor=Rina&masalah=Tidak+bisa+nyala", u.medan);
+        assert_eq!(kirim(alamat, "t-admin", "POST", "/tiket/baru", &dicatat).await.0, 303);
+
+        // link diganti, dimatikan, atau cabangnya nonaktif → tidak berlaku; halaman status tetap terbuka
+        let baru = link("cabang.link_laporan").await;
+        assert_eq!((buka(&lama).await.0, kirim(alamat, "", "POST", &lama, ISI).await.0, buka(&baru).await.0), (404, 404, 200));
+        sqlx::query("UPDATE cabang SET aktif = 0 WHERE id = ?").bind(u.medan).execute(&u.db).await.unwrap();
+        assert_eq!((buka(&baru).await.0, buka(&tiket).await.0), (404, 200));
+        assert_eq!((link("cabang.matikan_link").await.as_str(), buka(&tiket).await.0), ("/lapor/", 200));
+        let bocor: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE detail LIKE '%' || ? || '%'").bind(&tiket[13..]).fetch_one(&u.db).await.unwrap();
+        assert_eq!(bocor, 0);
     }
 
     #[tokio::test]

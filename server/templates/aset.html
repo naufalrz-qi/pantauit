@@ -51,6 +51,7 @@
             </div>
             <label class="check"><input type="checkbox" name="perlu_dilengkapi" value="1"{% if dilengkapi %} checked{% endif %}>Hanya yang perlu dilengkapi</label>
             <label class="check"><input type="checkbox" name="perlu_dicek" value="1"{% if dicek %} checked{% endif %}>Hanya yang perlu dicek (disk)</label>
+            <label class="check"><input type="checkbox" name="os_habis" value="1"{% if os_habis %} checked{% endif %}>Hanya yang Windows-nya sudah tidak didukung</label>
             <div class="filters-act"><button class="btn">Terapkan filter</button><a class="btn-text" href="/aset">Hapus filter</a></div>
           </div>
         </details>
@@ -97,7 +98,7 @@
         <li class="row" data-status="{{ b.pantau }}">
           {% if sesi.viewer() %}<span class="pilih"></span>{% else %}<label class="pilih"><input type="checkbox" name="id" value="{{ b.id }}" form="ubah-status" aria-label="Pilih {{ b.nama }}"></label>{% endif %}
           <span class="led" data-status="{{ b.pantau }}"><span class="sr">{{ b.pantau_label }}</span></span>
-          <span class="row-name"><a class="row-link" href="/aset/{{ b.id }}">{{ b.nama }}</a>{% if let Some(x) = b.alias %}<span class="row-alias small muted">{{ x }}</span>{% endif %}{% if b.perlu_dicek %}<span class="badge" data-status="perlu-dicek">Perlu dicek</span>{% endif %}{% if b.perlu_dilengkapi %}<span class="badge" data-status="perlu-dilengkapi">Perlu dilengkapi</span>{% endif %}{% if b.status != "aktif" %}<span class="badge" data-status="{{ b.status }}">{{ b.status_label }}</span>{% endif %}</span>
+          <span class="row-name"><a class="row-link" href="/aset/{{ b.id }}">{{ b.nama }}</a>{% if let Some(x) = b.alias %}<span class="row-alias small muted">{{ x }}</span>{% endif %}{% if os_habis %}{% if let Some(x) = b.teks_os() %}<span class="row-alias small muted">{{ x }}</span>{% endif %}{% endif %}{% if b.perlu_dicek %}<span class="badge" data-status="perlu-dicek">Perlu dicek</span>{% endif %}{% if b.perlu_dilengkapi %}<span class="badge" data-status="perlu-dilengkapi">Perlu dilengkapi</span>{% endif %}{% if b.status != "aktif" %}<span class="badge" data-status="{{ b.status }}">{{ b.status_label }}</span>{% endif %}</span>
           <span class="row-meta"><span>{{ b.jenis_label }}</span><span>{{ b.cabang }}</span><span>{{ b.klien }}</span><span class="hide-sm{% if b.pemakai.is_none() %} muted{% endif %}">{% if let Some(p) = b.pemakai %}{{ p }}{% else %}–{% endif %}</span></span>
           {% if let Some(t) = b.terakhir %}<time class="row-end" data-time="{{ t }}">{{ t }}</time>{% else if b.koneksi.is_some() %}<span class="row-end">Belum melapor</span>{% else %}<span class="row-end">Tanpa agent</span>{% endif %}
         </li>

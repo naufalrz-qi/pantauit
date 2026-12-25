@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="id" data-kini="{{ crate::web::kini() }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Lapor masalah IT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="stylesheet" href="/static/css/app.css?v={{ crate::VERSI }}">
+<script src="/static/js/app.js?v={{ crate::VERSI }}" defer></script>
+</head>
+<body>
+<main id="isi" class="login lapor">
+{% if let Some(t) = terkirim %}
+  <div class="summary" id="status" data-refresh="60">
+    <h1>{{ t.judul() }}</h1>
+    {% if t.status == "baru" %}<p>IT akan menanganinya. Simpan link di bawah untuk mengecek statusnya.</p>{% endif %}
+    <dl class="kv">
+      {% if let Some(k) = t.keterangan %}<dt>Kabar dari IT</dt><dd class="pre">{{ k }}</dd>{% endif %}
+      <dt>Nomor</dt><dd>#{{ t.id }}</dd>
+      <dt>Masalah</dt><dd class="pre">{{ t.masalah }}</dd>
+      {% if let Some(p) = t.perangkat %}<dt>Perangkat</dt><dd>{{ p }}</dd>{% endif %}
+      <dt>Cabang</dt><dd>{{ t.tempat }}</dd>
+      <dt>Dilaporkan</dt><dd><time data-time="{{ t.created_at }}">{{ t.created_at }}</time></dd>
+      {% if let Some(w) = t.ditutup_at %}<dt>Ditutup</dt><dd><time data-time="{{ w }}">{{ w }}</time></dd>{% endif %}
+    </dl>
+  </div>
+  <div class="summary">
+    <pre class="code" id="link">{{ link }}</pre>
+    <button type="button" class="btn btn-block" data-copy="#link"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#copy"/></svg><span>Salin link</span></button>
+  </div>
+{% else if let Some(tempat) = tempat %}
+  <div>
+    <h1>Lapor masalah IT</h1>
+    <p class="muted">{{ tempat }}</p>
+  </div>
+  {% if err_kolom == "umum" %}
+  <div class="flash" data-status="bad" role="alert"><p>{{ err_pesan }}</p></div>
+  {% endif %}
+  <form class="fields" method="post" data-once>
+    <div class="field"><label for="pelapor">Nama</label>
+      <input id="pelapor" name="pelapor" value="{{ d.pelapor }}" required maxlength="100" autocomplete="name" placeholder="Contoh: Rina, kasir"{% if err_kolom == "pelapor" %} aria-invalid="true" aria-describedby="pelapor-err" autofocus{% endif %}>
+      {% if err_kolom == "pelapor" %}<p class="err" id="pelapor-err">{{ err_pesan }}</p>{% endif %}</div>
+    <div class="field"><label for="perangkat">Perangkat <span class="opt">(kalau tahu)</span></label>
+      <input id="perangkat" name="perangkat" value="{{ d.perangkat }}" maxlength="100" autocomplete="off" placeholder="Contoh: printer kasir"{% if err_kolom == "perangkat" %} aria-invalid="true" aria-describedby="perangkat-err" autofocus{% endif %}>
+      {% if err_kolom == "perangkat" %}<p class="err" id="perangkat-err">{{ err_pesan }}</p>{% endif %}</div>
+    <div class="field"><label for="masalah">Masalahnya apa?</label>
+      <textarea id="masalah" name="masalah" required minlength="5" maxlength="2000" rows="5" placeholder="Contoh: Kertasnya nyangkut terus sejak tadi pagi" aria-describedby="masalah-hint{% if err_kolom == "masalah" %} masalah-err{% endif %}"{% if err_kolom == "masalah" %} aria-invalid="true" autofocus{% endif %}>{{ d.masalah }}</textarea>
+      {% if err_kolom == "masalah" %}<p class="err" id="masalah-err">{{ err_pesan }}</p>{% endif %}
+      <p class="hint" id="masalah-hint">Jangan tulis password.</p></div>
+    <button class="btn btn-primary btn-block" data-busy="Mengirim…">Kirim laporan</button>
+  </form>
+{% else %}
+  <h1>Link tidak berlaku</h1>
+  <p>Link ini sudah diganti atau salah ketik. Minta link yang baru ke IT.</p>
+{% endif %}
+</main>
+</body>
+</html>

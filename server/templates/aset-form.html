@@ -132,22 +132,17 @@
 
       <section class="panel" aria-labelledby="g-jadwal">
         <div class="panel-head"><h2 id="g-jadwal">Jadwal pantau</h2></div>
-        <div class="panel-body fields" data-jadwal="{{ zona }}">
-          <fieldset>
-            <legend class="label">Hari</legend>
-            <div class="chips chips-days">
-              {% for o in hari %}<label class="chip"><input type="checkbox" name="hari" value="{{ o.kode }}"{% if o.on %} checked{% endif %}><span>{{ o.label }}</span></label>{% endfor %}
+        <div class="panel-body fields jadwal">
+          <fieldset aria-labelledby="g-jadwal">
+            <div class="chips">
+              {% for o in jadwal %}<label class="chip"><input type="radio" name="jadwal" value="{{ o.kode }}" required{% if o.on %} checked{% endif %}><span>{{ o.label }}</span></label>{% endfor %}
             </div>
           </fieldset>
-          <div class="grid-2">
-            <div class="field"><label for="mulai">Jam mulai</label><input type="time" id="mulai" name="jadwal_mulai" value="{{ d.mulai }}"{% if err_kolom == "jadwal" %} aria-invalid="true" aria-describedby="jadwal-err"{% endif %}></div>
-            <div class="field"><label for="selesai">Jam selesai</label><input type="time" id="selesai" name="jadwal_selesai" value="{{ d.selesai }}"{% if err_kolom == "jadwal" %} aria-invalid="true" aria-describedby="jadwal-err"{% endif %}></div>
+          <div class="fields jadwal-sendiri" data-jadwal="{{ zona }}" data-kosong="Pilih minimal satu hari.">
+{% include "jadwal-isian.html" %}
+            <output data-jadwal-out></output>
           </div>
-          {% if err_kolom == "jadwal" %}<p class="err" id="jadwal-err">{{ err_pesan }}</p>{% endif %}
-          <div>
-            <output data-jadwal-out>{% if d.hari == 0 %}Tanpa jadwal: aset ini tidak akan tampil merah saat mati.{% endif %}</output>
-            <p class="hint">Aset dianggap bermasalah jika tidak melapor mulai 15 menit setelah jam mulai. Kosongkan semua hari jika aset tidak punya jadwal tetap.</p>
-          </div>
+          <p class="hint">Aset dianggap bermasalah jika tidak melapor mulai 15 menit setelah jam mulai. Tanpa jadwal, atau selama jadwal cabangnya belum diatur, aset tidak tampil merah saat mati.</p>
         </div>
       </section>
 

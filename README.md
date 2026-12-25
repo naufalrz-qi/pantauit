@@ -24,13 +24,38 @@ Tes: `cargo test --workspace` dari folder paling atas (server memakai database d
 - **Banyak aset sejenis** (misalnya 20 UPS APC): di form Tambah aset isi **Jumlah unit** 20. Tersimpan UPS-01 sampai UPS-20 dengan data yang sama; nomor seri diisi nanti per aset. Kalau ada yang rusak, centang asetnya di daftar Aset, pilih status Rusak, lalu tekan **Ubah status**. Di daftar Aset unit sejenis tampil satu baris ("UPS APC · 20 unit · 2 Rusak"); klik untuk membuka unitnya.
 - **Sejenis tapi beda merek atau model**: tambah satu, lalu tekan **Duplikat** di detail aset. Form terisi data yang sama dengan angka di akhir nama dinaikkan (UPS-01 → UPS-02); nomor seri, pemakai, dan alias dikosongkan. Ganti merek, model, atau status (Aktif/Rusak) yang beda, lalu simpan.
 - **Pemakai** = siapa yang memakai perangkat. **Alias** = nama panggilan perangkat, misalnya "PC kasir depan". Keduanya ikut dicari.
-- **Ekspor Excel** di halaman Aset mengunduh aset yang cocok dengan pencarian dan filter saat itu. Kolomnya sama dengan template impor, jadi file ini bisa dipakai untuk menambah aset lewat Impor: hapus baris aset lama dan isi baris baru dengan `kode_aset` kosong. Impor tidak mengubah aset yang sudah ada.
+- **Ekspor Excel** di halaman Aset mengunduh aset yang cocok dengan pencarian dan filter saat itu. Kolomnya sama dengan template impor ditambah `sistem_operasi` dari agent, jadi file ini bisa dipakai untuk menambah aset lewat Impor: hapus baris aset lama dan isi baris baru dengan `kode_aset` kosong. Impor tidak mengubah aset yang sudah ada.
 - **Ekspor Excel** di halaman Aktivitas mengunduh aktivitas yang cocok dengan filter dan periode (per tahun, bulan, atau tanggal) untuk laporan IT. Tanggal kerja tersimpan sebagai tanggal, jadi bisa difilter per bulan di Excel.
+
+## Komponen dan sparepart
+
+- **PC ber-agent:** motherboard, prosesor, RAM, disk, dan VGA tercatat sendiri di detail aset. Kalau RAM ditambah atau diganti, yang baru tercatat tanggal pasangnya dan yang lama masuk menu **Sparepart**, paling lama satu jam setelah PC menyala lagi.
+- **Mencatat ke mana perginya:** buka barangnya di menu Sparepart, lalu pilih disimpan, dipasang di aset lain, rusak, dibuang atau dijual, atau hilang. Kalau dipasang di PC ber-agent lain milik klien yang sama, pindahnya tercatat sendiri lewat nomor seri.
+- **Power supply, casing, dan perangkat tanpa agent:** tekan **Tambah komponen** di detail aset. Saat dilepas, buka komponennya dan ganti keadaannya.
+- Nomor seri RAM dan disk butuh agent Windows 1.4.2, Linux/macOS/BSD 1.2.0, atau Windows 7 1.1.0. Agent yang lebih lama tetap jalan, tapi RAM hanya dikenali dari ukurannya dan disk tidak dicatat. Pasang ulang dengan perintah di halaman cabang.
+
+## Tiket
+
+Tiket = masalah yang belum beres, supaya laporan dari cabang tidak tenggelam di WA.
+
+- **Dicatat IT:** begitu ada laporan lewat WA atau telepon, tekan **Catat tiket** di menu Tiket, detail aset, atau halaman cabang. Kalau masalahnya sudah beres saat itu juga, langsung catat aktivitas saja.
+- **Dilaporkan orang cabang sendiri (opsional):** di halaman cabang, Superadmin menekan **Buat link laporan**, lalu link-nya dikirim ke grup WA cabang itu. Mereka mengisi nama dan masalahnya tanpa login, dan bisa mengecek statusnya lewat link tiket. Maksimal 10 laporan per jam per cabang. Kalau link-nya disalahgunakan, tekan **Ganti link**.
+- **Menangani:** buka tiketnya, pilih asetnya, lalu simpan sebagai **Dikerjakan** atau **Selesai**. Saat selesai, tulis apa yang dikerjakan; itu langsung tercatat di Aktivitas, jadi tidak perlu dicatat dua kali. Pelapor bisa membaca keterangannya.
+- **Paling sering dilaporkan** di menu Tiket menunjukkan perangkat yang bermasalah lebih dari sekali dalam 90 hari. **Ekspor Excel** berisi waktu lapor, waktu selesai, dan lamanya, untuk laporan ke klien.
+
+## Jadwal pantau dan hari libur
+
+Aset yang mati hanya tampil merah, dan hanya dikabarkan ke Telegram, selama jadwal pantaunya berlaku.
+
+- Isi jadwal sekali di **Ubah cabang** (Superadmin). Semua aset yang memilih **Ikuti jadwal cabang** memakainya; aset baru otomatis begitu, kecuali HP. Untuk yang jamnya beda pilih **Jadwal sendiri**, dan untuk yang boleh mati kapan saja **Tanpa jadwal**.
+- Menu **Hari libur**: selama tanggal itu jadwal tidak berlaku, untuk semua klien, satu klien, atau satu cabang.
+
+Update dari versi sebelum 1.12.0: aset yang belum punya jadwal, kecuali HP, jadi mengikuti jadwal cabangnya. Belum ada yang berubah sampai jadwal cabang diisi. Sebelum mengisinya, ubah aset yang memang tidak perlu dipantau jadi **Tanpa jadwal**.
 
 ## Peran pengguna
 
 - **Superadmin**: semuanya, termasuk pengguna, klien, dan backup.
-- **IT**: mengelola aset dan mencatat aktivitas di semua klien. IP address, MAC, dan hostname bisa disembunyikan per akun.
+- **IT**: mengelola aset, menangani tiket, dan mencatat aktivitas di semua klien. IP address, MAC, dan hostname bisa disembunyikan per akun.
 - **Viewer**: hanya melihat beranda, aset, dan laporan aktivitas (per tahun, bulan, atau tanggal), termasuk ekspor Excel. Pilih "Semua klien dan cabang" untuk owner atau GM, atau centang klien/cabang tertentu. IP address, MAC, hostname, dan harga beli tertutup kecuali dicentang; catatan aset selalu tertutup.
 
 Update dari versi sebelum 1.6.0: pembatasan klien untuk akun IT tidak berlaku lagi. Cek halaman Pengguna, dan ubah ke Viewer jika akun itu memang hanya boleh melihat klien tertentu.
@@ -59,7 +84,7 @@ Update dari versi sebelum 1.6.0: pembatasan klien untuk akun IT tidak berlaku la
 
 ### Setelan dan data
 
-Semuanya di folder server, hanya bisa diubah Administrator:
+Semuanya di folder server, hanya bisa diubah Administrator. `.env` dan folder `data` juga hanya bisa dibaca Administrator:
 
 | Isi | Lokasi |
 |---|---|
@@ -69,6 +94,25 @@ Semuanya di folder server, hanya bisa diubah Administrator:
 | Backup | `data\backup\`, atau folder lain lewat `BACKUP_DIR` |
 
 Backup otomatis jalan setiap hari jam 02:00 WIB, 14 terbaru disimpan. Arahkan `BACKUP_DIR` ke disk lain (misalnya `D:/BackupPantauIT`) supaya data selamat jika disk utama rusak. Unduh dan pulihkan lewat menu Backup, hanya untuk Superadmin.
+
+### Notifikasi Telegram
+
+Server mengirim kabar ke satu grup Telegram saat ada masalah baru dan saat masalahnya selesai: perangkat yang mati di dalam jadwalnya, satu cabang yang putus, disk yang perlu dicek, komponen yang hilang dari PC, laporan orang cabang lewat link, dan backup yang gagal.
+
+1. Di Telegram, buka [@BotFather](https://t.me/BotFather), kirim `/newbot`, lalu ikuti petunjuknya sampai mendapat token. Token itu seperti password: siapa pun yang memegangnya bisa memakai bot-nya. Kalau bocor, minta token baru dengan `/token`.
+2. Buat grup, lalu masukkan bot itu.
+3. Buka `https://api.telegram.org/botTOKEN/getUpdates` di browser, dengan `TOKEN` diganti token tadi. ID grup adalah angka di `"chat":{"id":-100…`, termasuk tanda minusnya. Kalau `result` kosong, keluarkan bot dari grup, masukkan lagi, lalu muat ulang.
+4. Isi keduanya di `.env` di folder server (tambahkan barisnya jika belum ada), lalu jalankan lagi `pasang.ps1`:
+   ```
+   TELEGRAM_TOKEN=123456789:AAxxxx
+   TELEGRAM_CHAT_ID=-1001234567890
+   ```
+
+Pesan "Notifikasi PantauIT aktif" masuk ke grup dalam satu menit. Kalau tidak, alasannya tampil di beranda Superadmin.
+
+- Isi pesannya nama klien, cabang, dan aset beserta aliasnya, dan lewat server Telegram. IP address dan pemakai tidak dikirim. Untuk laporan orang cabang, nama pelapor dan masalahnya ikut.
+- Yang mengirim adalah server ini. Kalau server atau internetnya sendiri yang mati, tidak ada kabar.
+- Windows Server 2016 tidak membawa `curl.exe`; taruh [curl](https://curl.se/windows/) di folder yang terdaftar di PATH sistem.
 
 ### Update, masalah, dan hapus
 

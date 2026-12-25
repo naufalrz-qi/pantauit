@@ -52,6 +52,16 @@
           </div>
         </div>
       </section>
+      <section class="panel" aria-labelledby="g-jadwal">
+        <div class="panel-head"><h2 id="g-jadwal">Jadwal pantau</h2></div>
+        <div class="panel-body fields" data-jadwal="" data-kosong="Tanpa jadwal: aset yang ikut jadwal cabang tidak tampil merah saat mati.">
+{% include "jadwal-isian.html" %}
+          <div>
+            <output data-jadwal-out>{% if d.hari == 0 %}Tanpa jadwal: aset yang ikut jadwal cabang tidak tampil merah saat mati.{% endif %}</output>
+            <p class="hint">Berlaku untuk semua aset di cabang ini, kecuali yang punya jadwal sendiri atau sengaja tanpa jadwal. Aset dianggap bermasalah jika tidak melapor mulai 15 menit setelah jam mulai.</p>
+          </div>
+        </div>
+      </section>
       <div class="savebar">
         <a class="btn" href="{% if let Some(id) = id %}/cabang/{{ id }}{% else %}/klien{% endif %}">Batal</a>
         <button class="btn btn-primary" data-busy="Menyimpan…">Simpan cabang</button>

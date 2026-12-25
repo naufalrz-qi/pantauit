@@ -18,6 +18,9 @@
             <a class="stat" href="/aset?{{ i.query }}status=dipakai&amp;perlu_dicek=1"><span class="stat-num{% if i.r.perlu_dicek > 0 %} warn{% endif %}">{{ i.r.perlu_dicek }}</span>Perlu dicek</a>
             <a class="stat" href="/aset?{{ i.query }}status=rusak"><span class="stat-num{% if i.r.rusak > 0 %} warn{% endif %}">{{ i.r.rusak }}</span>Rusak</a>
             <a class="stat" href="/aset?{{ i.query }}status=dipakai&amp;perlu_dilengkapi=1"><span class="stat-num">{{ i.r.belum_lengkap }}</span>Belum lengkap</a>
+            {% if i.tiket > 0 %}<a class="stat" href="/tiket?{{ i.query }}"><span class="stat-num warn">{{ i.tiket }}</span>Tiket belum selesai</a>{% endif %}
+            {% if i.r.os_habis > 0 %}<a class="stat" href="/aset?{{ i.query }}status=dipakai&amp;os_habis=1"><span class="stat-num warn">{{ i.r.os_habis }}</span>Windows tidak didukung</a>{% endif %}
+            {% if i.sparepart > 0 %}<a class="stat" href="/sparepart?{{ i.query }}nasib=belum"><span class="stat-num warn">{{ i.sparepart }}</span>Sparepart belum dicatat</a>{% endif %}
           </div>
         </div>
       </section>

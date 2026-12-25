@@ -1,7 +1,7 @@
 //! FR-05, FR-06, FR-14, FR-15, FR-19: API agent, status koneksi, kondisi dan spesifikasi PC, penjaga cabang, dan cabut token.
 //! Format JSON-nya ada di crate `shared`, dipakai bersama program agent.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -16,10 +16,11 @@ use pantauit_shared::{Disk, Drive, Galat, HasilCek, JenisDisk, Kesehatan, Lapora
 use serde_json::{Map, json};
 use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
-use crate::aset::{sekarang, tanggal_jam};
+use crate::aset::{sekarang, tanggal, tanggal_jam};
 use crate::audit::{self, Audit};
 use crate::auth::{self, FormCsrf, Sesi};
 use crate::env_angka;
+use crate::komponen;
 use crate::web::{Gagal, gagal_server, id_url, tak_ada};
 
 fn galat_api(status: StatusCode, pesan: &str) -> Response {
@@ -96,12 +97,14 @@ async fn coba_daftar(db: &SqlitePool, p: &Pendaftaran, ip: Option<&str>) -> sqlx
         Some((id, false)) => id,
         None => {
             detail.insert("aset".into(), json!("baru, perlu dilengkapi"));
-            sqlx::query("INSERT INTO aset (klien_id, cabang_id, nama, jenis, nomor_seri, perlu_dilengkapi) VALUES (?, ?, ?, ?, ?, 1)")
+            let hp = p.os.starts_with("Android"); // biasa dimatikan kapan saja, jadi tidak ikut jadwal cabang (FR-23)
+            sqlx::query("INSERT INTO aset (klien_id, cabang_id, nama, jenis, nomor_seri, ikut_cabang, perlu_dilengkapi) VALUES (?, ?, ?, ?, ?, ?, 1)")
                 .bind(klien_id)
                 .bind(cabang_id)
                 .bind(&p.hostname)
-                .bind(if p.os.starts_with("Android") { "hp" } else { "pc" })
+                .bind(if hp { "hp" } else { "pc" })
                 .bind(&seri)
+                .bind(!hp)
                 .execute(&mut *tx)
                 .await?
                 .last_insert_rowid()
@@ -207,6 +210,14 @@ fn dari_json<T: serde::de::DeserializeOwned>(s: Option<&str>) -> Vec<T> {
     s.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default()
 }
 
+/// Alasan Perlu dicek per aset, untuk notifikasi (FR-24).
+pub async fn semua_alasan(db: &SqlitePool) -> sqlx::Result<HashMap<i64, Vec<String>>> {
+    let rows: Vec<(i64, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT aset_id, drive, disk FROM agent WHERE aktif = 1 AND perlu_dicek = 1").fetch_all(db).await?;
+    let b = Batas::baca();
+    Ok(rows.into_iter().map(|(id, drive, disk)| (id, alasan(&dari_json(drive.as_deref()), &dari_json(disk.as_deref()), &b))).collect())
+}
+
 /// Simpan laporan. None = token tidak dikenal atau sudah dicabut; selain itu tugas untuk penjaga cabang (FR-19).
 /// `kini` = jam server (EC-06), dalam detik unix.
 async fn terima(db: &SqlitePool, token: &str, l: &Laporan, ip: Option<&str>, kini: i64) -> sqlx::Result<Option<Tugas>> {
@@ -246,6 +257,7 @@ async fn terima(db: &SqlitePool, token: &str, l: &Laporan, ip: Option<&str>, kin
     if let Some(s) = &l.spek {
         isi_aset(&mut tx, aset_id, s, ip).await?;
     }
+    komponen::samakan(&mut tx, aset_id, l, ip, kini).await?;
     if !online {
         sqlx::query("INSERT INTO riwayat_status (aset_id, status, waktu) VALUES (?, 'online', strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch'))")
             .bind(aset_id)
@@ -406,9 +418,15 @@ pub async fn penjaga(db: &SqlitePool, cabang_id: i64) -> sqlx::Result<Option<Pen
 
 /// Waktu server menyala atau selesai restore. 10 menit sejak itu tidak ada agent yang ditandai offline.
 static MENYALA: AtomicI64 = AtomicI64::new(0);
+const MASA_TENANG: i64 = 600;
 
 pub fn mulai_masa_tenang() {
     MENYALA.store(sekarang(), Ordering::Relaxed);
+}
+
+/// BR-14: statusnya belum bisa dipercaya selagi agent menyusul melapor.
+pub fn masa_tenang() -> bool {
+    sekarang() - MENYALA.load(Ordering::Relaxed) <= MASA_TENANG
 }
 
 /// Dipanggil setiap 60 detik.
@@ -417,7 +435,7 @@ pub async fn periksa_status(db: &SqlitePool) -> sqlx::Result<()> {
 }
 
 async fn tandai_offline(db: &SqlitePool, kini: i64, menyala: i64) -> sqlx::Result<()> {
-    if kini - menyala <= 600 {
+    if kini - menyala <= MASA_TENANG {
         return Ok(());
     }
     let batas = kini - batas_lapor();
@@ -495,6 +513,7 @@ struct Baris {
     spek: Option<String>,
     versi_agent: String,
     didaftarkan: String,
+    hari_ini: String,
 }
 
 pub struct PanelDrive {
@@ -529,13 +548,61 @@ pub struct Panel {
     pub disk: Vec<PanelDisk>,
     /// FR-15: baris (judul, isi) panel Spesifikasi; kosong = agent belum mengirimnya
     pub spek: Vec<(&'static str, String)>,
+    /// FR-22: tanggal terakhir Windows-nya didukung, dan apakah sudah lewat
+    pub dukungan: Option<(String, bool)>,
     pub versi: String,
     /// di zona cabang, tanpa nama zona
     pub didaftarkan: String,
 }
 
+/// FR-22: hari terakhir versi Windows ini dapat update keamanan (learn.microsoft.com/lifecycle, dibaca 25 Des 2026).
+/// None = bukan Windows, atau versinya belum ada di sini.
+// ponytail: tabel di kode. Versi baru Windows 11 keluar setahun sekali, jadi cukup ditambah lewat rilis; sebelum itu versinya tidak ditandai.
+pub fn dukungan_windows(os: &str) -> Option<&'static str> {
+    /// yang lebih khusus di atas. Nama dari WMI tidak menyebut tahun LTSC, jadi dibaca dari versinya; LTSC 2019 tidak punya versi.
+    const PER_NAMA: [(&[&str], &str); 17] = [
+        (&["SERVER 2025"], "2034-11-14"),
+        (&["SERVER 2022"], "2031-10-14"),
+        (&["SERVER 2019"], "2029-01-09"),
+        (&["SERVER 2016"], "2027-01-12"),
+        (&["SERVER 2012"], "2023-10-10"),
+        (&["SERVER 2008"], "2020-01-14"),
+        (&["LTSC", "24H2", "IOT"], "2034-10-10"),
+        (&["LTSC", "24H2"], "2029-10-09"),
+        (&["LTSC", "21H2", "IOT"], "2032-01-13"),
+        (&["LTSC", "21H2"], "2027-01-12"),
+        (&["LTSC"], "2029-01-09"),
+        (&["LTSB"], "2026-10-13"),
+        (&["WINDOWS 10 "], "2025-10-14"),
+        (&["WINDOWS 8.1 "], "2023-01-10"),
+        (&["WINDOWS 8 "], "2016-01-12"),
+        (&["WINDOWS 7 "], "2020-01-14"),
+        (&["WINDOWS VISTA "], "2017-04-11"),
+    ];
+    /// Windows 11: versi, Home dan Pro, Enterprise dan Education
+    const PER_VERSI: [(&str, &str, &str); 7] = [
+        ("21H2", "2023-10-10", "2024-10-08"),
+        ("22H2", "2024-10-08", "2025-10-14"),
+        ("23H2", "2025-11-11", "2026-11-10"),
+        ("24H2", "2026-10-13", "2027-10-12"),
+        ("25H2", "2027-10-12", "2028-10-10"),
+        ("26H1", "2028-03-14", "2029-03-13"),
+        ("26H2", "2028-10-10", "2029-10-09"),
+    ];
+    let os = os.to_uppercase() + " ";
+    if !os.starts_with("WINDOWS ") {
+        return None;
+    }
+    if let Some(p) = PER_NAMA.iter().find(|p| p.0.iter().all(|k| os.contains(k))) {
+        return Some(p.1);
+    }
+    let versi = PER_VERSI.iter().find(|v| os.starts_with("WINDOWS 11 ") && os.contains(v.0))?;
+    let perusahaan = os.contains("ENTERPRISE") || os.contains("EDUCATION") && !os.contains("PRO EDUCATION");
+    Some(if perusahaan { versi.2 } else { versi.1 })
+}
+
 /// 273600 → "3 hari 4 jam"
-fn lama(detik: i64) -> String {
+pub fn lama(detik: i64) -> String {
     let (hari, jam, menit) = (detik / 86_400, detik / 3600 % 24, detik / 60 % 60);
     match (hari, jam) {
         (0, 0) => format!("{menit} menit"),
@@ -559,7 +626,7 @@ fn teks_disk(d: &Disk) -> String {
     s
 }
 
-fn gb(mb: i64) -> String {
+pub fn gb(mb: i64) -> String {
     format!("{} GB", (mb + 512) / 1024)
 }
 
@@ -614,7 +681,7 @@ fn baris_spek(s: &Spek, os: &(&'static str, String), disk: &[Disk]) -> Vec<(&'st
 pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64, jaringan: bool) -> sqlx::Result<Option<Panel>> {
     let b: Option<Baris> = sqlx::query_as(
         "SELECT hostname, os, ip_lokal, ip_publik, uptime_detik, cpu_persen, ram_persen, ram_total_mb, drive, disk, spek, versi_agent,
-                strftime('%Y-%m-%dT%H:%M', didaftarkan_at, ?2 || ' minutes') AS didaftarkan
+                strftime('%Y-%m-%dT%H:%M', didaftarkan_at, ?2 || ' minutes') AS didaftarkan, date('now', ?2 || ' minutes') AS hari_ini
          FROM agent WHERE aset_id = ?1 AND aktif = 1",
     )
     .bind(aset_id)
@@ -658,6 +725,7 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64, jaringan: bool) -
         drive,
         disk,
         spek,
+        dukungan: dukungan_windows(&b.os).map(|t| (tanggal(t), *t < *b.hari_ini)),
         versi: b.versi_agent,
         didaftarkan: tanggal_jam(&b.didaftarkan),
     }))
@@ -667,6 +735,33 @@ pub async fn panel(db: &SqlitePool, aset_id: i64, offset: i64, jaringan: bool) -
 mod tes {
     use super::*;
     use crate::aset::tes::{Uji, data, pengguna_it, siapkan};
+
+    #[test]
+    fn dukungan_per_versi_windows() {
+        for (os, sampai) in [
+            ("Windows 11 Pro 24H2", "2026-10-13"),
+            ("Windows 11 Home Single Language 25H2", "2027-10-12"),
+            ("Windows 11 Pro Education 23H2", "2025-11-11"),
+            ("Windows 11 Enterprise 24H2", "2027-10-12"),
+            ("Windows 11 Education 26H2", "2029-10-09"),
+            ("Windows 11 Enterprise LTSC 2024 24H2", "2029-10-09"),
+            ("Windows 10 Pro N 22H2", "2025-10-14"),
+            ("Windows 10 Home", "2025-10-14"),
+            ("Windows 10 Enterprise LTSC 2021 21H2", "2027-01-12"),
+            ("Windows 10 IoT Enterprise LTSC 21H2", "2032-01-13"),
+            ("Windows 10 Enterprise LTSC", "2029-01-09"),
+            ("Windows 10 Enterprise 2016 LTSB", "2026-10-13"),
+            ("Windows 7 Professional SP1", "2020-01-14"),
+            ("Windows 8.1 Pro", "2023-01-10"),
+            ("Windows Server 2012 R2 Standard", "2023-10-10"),
+            ("Windows Server 2022 Datacenter 21H2", "2031-10-14"),
+        ] {
+            assert_eq!(dukungan_windows(os), Some(sampai), "{os}");
+        }
+        for os in ["Windows 11 Pro 29H2", "Windows", "Ubuntu 24.04.1 LTS", "Android 14", "macOS 15.1", "FreeBSD 13.3-RELEASE"] {
+            assert_eq!(dukungan_windows(os), None, "{os}");
+        }
+    }
 
     async fn kode(u: &Uji, cabang: i64) -> String {
         sqlx::query_scalar("SELECT kode_pendaftaran FROM cabang WHERE id = ?").bind(cabang).fetch_one(&u.db).await.unwrap()
@@ -1029,7 +1124,7 @@ mod tes {
         assert_eq!(audit().await.len(), 1);
         assert_eq!(panel(&u.db, 1, 420, true).await.unwrap().unwrap().spek[0], s("Pabrikan", "Dell Inc."));
         // RAM beda ukuran
-        let ram = |mb: &[i64]| teks_ram(&mb.iter().map(|m| pantauit_shared::Ram { kapasitas_mb: *m, kecepatan_mhz: None }).collect::<Vec<_>>());
+        let ram = |mb: &[i64]| teks_ram(&mb.iter().map(|m| pantauit_shared::Ram { kapasitas_mb: *m, ..Default::default() }).collect::<Vec<_>>());
         assert_eq!((ram(&[8192, 16384]), ram(&[4096])), ("8 GB + 16 GB".into(), "1 × 4 GB".into()));
     }
 }

@@ -17,6 +17,7 @@
         <dl class="kv">
           <dt>Klien</dt><dd>{{ c.klien_nama }}{% if !c.klien_aktif %} <span class="badge" data-status="nonaktif">Nonaktif</span>{% endif %}</dd>
           <dt>Zona waktu</dt><dd>{{ c.zona }}</dd>
+          <dt>Jadwal pantau</dt><dd>{% if let Some(j) = c.jadwal %}{{ j }}{% else %}Belum diatur{% endif %}</dd>
           {% if let Some(a) = c.alamat %}<dt>Alamat</dt><dd>{{ a }}</dd>{% endif %}
           <dt>Status</dt><dd>{% if c.aktif %}Aktif{% else %}<span class="badge" data-status="nonaktif">Nonaktif</span>{% endif %}</dd>
         </dl>
@@ -125,6 +126,39 @@
       {% endif %}
     </section>
 
+    <section class="panel" aria-labelledby="h-tiket">
+      <div class="panel-head"><h2 id="h-tiket">Tiket belum selesai</h2><a class="btn-text" href="/tiket/baru?cabang={{ c.id }}">Catat tiket</a></div>
+      {% if tiket.is_empty() %}
+      <p class="panel-body muted">Tidak ada tiket yang belum selesai. <a href="/tiket?cabang={{ c.id }}&amp;status=semua">Semua tiket cabang ini</a></p>
+      {% else %}
+      <ul class="rows">
+{% include "tiket-baris.html" %}
+      </ul>
+      <div class="group-note small"><a href="/tiket?cabang={{ c.id }}&amp;status=semua">Semua tiket cabang ini</a></div>
+      {% endif %}
+      {% if c.aktif && c.klien_aktif %}
+      {% if let Some(l) = c.link_laporan %}
+      <div class="group-note summary">
+        <p class="small muted">Orang cabang bisa melapor sendiri lewat link ini, tanpa login. Kirim ke grup WA mereka.</p>
+        <pre class="code" id="link-lapor">{{ l }}</pre>
+        <div class="toolbar">
+          <button type="button" class="btn" data-copy="#link-lapor"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#copy"/></svg><span>Salin link</span></button>
+          {% if sesi.peran == "superadmin" %}
+          <button class="btn-text" form="f-link" data-confirm="#dlg-link">Ganti link</button>
+          <button class="btn-text" form="f-link" name="matikan" value="1" data-confirm="#dlg-link-mati">Matikan</button>
+          {% endif %}
+        </div>
+      </div>
+      {% else if sesi.peran == "superadmin" %}
+      <form class="group-note summary" method="post" action="/cabang/{{ c.id }}/link-laporan" data-once>
+        <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+        <p class="small muted">Orang cabang bisa melapor sendiri tanpa login. Buat link-nya, lalu kirim ke grup WA mereka.</p>
+        <div><button class="btn" data-busy="Membuat…">Buat link laporan</button></div>
+      </form>
+      {% endif %}
+      {% endif %}
+    </section>
+
     <section class="panel" aria-labelledby="h-akt">
       <div class="panel-head"><h2 id="h-akt">Aktivitas cabang</h2><a class="btn-text" href="/aktivitas/baru?cabang={{ c.id }}">Catat aktivitas</a></div>
       {% if aktivitas.is_empty() %}
@@ -150,5 +184,24 @@
     <button type="button" class="btn btn-danger" data-confirm-ok>Buat ulang kode</button>
   </div>
 </dialog>
+{% if c.link_laporan.is_some() %}
+<form id="f-link" method="post" action="/cabang/{{ c.id }}/link-laporan"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"></form>
+<dialog id="dlg-link" aria-labelledby="dlg-link-h">
+  <h2 id="dlg-link-h">Ganti link laporan {{ c.nama }}?</h2>
+  <p>Link lama langsung tidak berlaku, jadi yang baru harus dikirim lagi ke orang cabang. Laporan yang sudah masuk tetap bisa dicek pelapornya.</p>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Ganti link</button>
+  </div>
+</dialog>
+<dialog id="dlg-link-mati" aria-labelledby="dlg-link-mati-h">
+  <h2 id="dlg-link-mati-h">Matikan link laporan {{ c.nama }}?</h2>
+  <p>Orang cabang tidak bisa melapor lewat link lagi. Laporan yang sudah masuk tetap bisa dicek pelapornya.</p>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Matikan link</button>
+  </div>
+</dialog>
+{% endif %}
 {% endif %}
 {% endblock %}

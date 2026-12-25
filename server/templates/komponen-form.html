@@ -1,0 +1,105 @@
+{% extends "dasar.html" %}
+{% block judul %}{{ judul() }}{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <a class="back" href="{{ kembali() }}" aria-label="Kembali"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
+    <h1>{{ judul() }}</h1>
+  </header>
+  <div class="content">
+    <form class="form" method="post"{% if id.is_none() %} action="/komponen/baru"{% endif %} data-once>
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      <input type="hidden" name="versi" value="{{ d.versi }}">
+      {% if id.is_none() %}<input type="hidden" name="aset" value="{{ a.id }}">{% endif %}
+      {% if err_kolom == "umum" %}
+      <div class="flash" data-status="bad" role="alert"><p>{{ err_pesan }}</p></div>
+      {% endif %}
+      <section class="panel" aria-label="Komponen">
+        <div class="panel-body fields">
+          <p class="muted">{% if terpasang() %}Di aset{% else %}Dilepas dari{% endif %} <a href="/aset/{{ a.id }}">{{ a.nama }}</a>, {{ a.cabang }}{% if let Some(k) = k %}{% if let Some(t) = k.dilepas %}, {{ tanggal(t) }}{% endif %}{% endif %}</p>
+          {% if otomatis() %}
+          <dl class="kv">
+            <dt>Jenis</dt><dd>{{ label_jenis() }}</dd>
+            {% if !d.nama.is_empty() %}<dt>Nama</dt><dd>{{ d.nama }}</dd>{% endif %}
+            {% if !d.nomor_seri.is_empty() %}<dt>Nomor seri</dt><dd class="mono">{{ d.nomor_seri }}</dd>{% endif %}
+            {% if !d.dipasang.is_empty() %}<dt>Dipasang</dt><dd>{{ tanggal(d.dipasang) }}</dd>{% endif %}
+          </dl>
+          {% else %}
+          <div class="grid-2">
+            <div class="field"><label for="k-jenis">Jenis</label>
+              <select id="k-jenis" name="jenis"{% if id.is_none() %} aria-describedby="jenis-hint"{% endif %}>
+                {% for o in jenis %}<option value="{{ o.kode }}"{% if o.on %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+              </select>
+              {% if err_kolom == "jenis" %}<p class="err">{{ err_pesan }}</p>{% endif %}
+              {% if id.is_none() && a.ada_agent %}<p class="hint" id="jenis-hint">Motherboard, prosesor, RAM, disk, dan VGA di sini sudah tercatat sendiri dari agent.</p>{% endif %}</div>
+            <div class="field"><label for="k-dipasang">Tanggal dipasang <span class="opt">(opsional)</span></label>
+              <input type="date" id="k-dipasang" name="dipasang" value="{{ d.dipasang }}" max="{{ a.hari_ini }}"{% if err_kolom == "dipasang" %} aria-invalid="true" aria-describedby="dipasang-err" autofocus{% endif %}>
+              {% if err_kolom == "dipasang" %}<p class="err" id="dipasang-err">{{ err_pesan }}</p>{% endif %}</div>
+          </div>
+          <div class="field"><label for="k-nama">Nama</label>
+            <input id="k-nama" name="nama" value="{{ d.nama }}" required maxlength="100" autocomplete="off" placeholder="Contoh: Corsair CV550 550 W"{% if err_kolom == "nama" %} aria-invalid="true" aria-describedby="nama-err" autofocus{% endif %}>
+            {% if err_kolom == "nama" %}<p class="err" id="nama-err">{{ err_pesan }}</p>{% endif %}</div>
+          <div class="field"><label for="k-seri">Nomor seri <span class="opt">(opsional)</span></label>
+            <input id="k-seri" class="mono" name="nomor_seri" value="{{ d.nomor_seri }}" maxlength="100" autocomplete="off" autocapitalize="characters" spellcheck="false"{% if err_kolom == "nomor_seri" %} aria-invalid="true" aria-describedby="seri-err" autofocus{% endif %}>
+            {% if err_kolom == "nomor_seri" %}<p class="err" id="seri-err">{{ err_pesan }}</p>{% endif %}</div>
+          {% endif %}
+        </div>
+      </section>
+
+      {% if id.is_some() %}
+      <section class="panel" aria-labelledby="g-keadaan">
+        <div class="panel-head"><h2 id="g-keadaan">{% if terpasang() %}Keadaan{% else %}Sekarang di mana{% endif %}</h2></div>
+        <div class="panel-body fields keadaan">
+          {% if keadaan.is_empty() %}
+          <p>Terpasang, dan mengikuti laporan agent. Begitu dicopot dari PC-nya, komponen ini masuk daftar Sparepart sendiri.</p>
+          {% else %}
+          <fieldset aria-labelledby="g-keadaan">
+            <div class="chips">
+              {% for o in keadaan %}<label class="chip"><input type="radio" name="keadaan" value="{{ o.kode }}" required{% if o.on %} checked{% endif %}><span>{{ o.label }}</span></label>{% endfor %}
+            </div>
+            {% if err_kolom == "keadaan" %}<p class="err">{{ err_pesan }}</p>{% endif %}
+          </fieldset>
+          <div class="field untuk-pindah"><label for="k-pindah">Dipasang di</label>
+            <select id="k-pindah" name="pindah_ke" aria-describedby="pindah-hint{% if err_kolom == "pindah_ke" %} pindah-err{% endif %}"{% if err_kolom == "pindah_ke" %} aria-invalid="true"{% endif %}><option value="">Pilih aset</option>
+              {% for t in tujuan %}<optgroup label="{{ t.0 }}">{% for x in t.1 %}<option value="{{ x.0 }}"{% if x.2 %} selected{% endif %}>{{ x.1 }}</option>{% endfor %}</optgroup>{% endfor %}
+            </select>
+            {% if err_kolom == "pindah_ke" %}<p class="err" id="pindah-err">{{ err_pesan }}</p>{% endif %}
+            <p class="hint" id="pindah-hint">Kalau nomor serinya terbaca agent di PC tujuan, pindahnya tercatat sendiri.</p></div>
+          {% endif %}
+        </div>
+      </section>
+      {% endif %}
+
+      <section class="panel" aria-label="Catatan">
+        <div class="panel-body field"><label for="k-catatan">Catatan <span class="opt">(opsional)</span></label>
+          <textarea id="k-catatan" name="catatan" maxlength="500" rows="3" placeholder="Contoh: di lemari server lantai 2, garansi sampai 2028"{% if err_kolom == "catatan" %} aria-invalid="true" aria-describedby="catatan-err" autofocus{% endif %}>{{ d.catatan }}</textarea>
+          {% if err_kolom == "catatan" %}<p class="err" id="catatan-err">{{ err_pesan }}</p>{% endif %}</div>
+      </section>
+      <div class="savebar">
+        <a class="btn" href="{{ kembali() }}">Batal</a>
+        <button class="btn btn-primary" data-busy="Menyimpan…">Simpan komponen</button>
+      </div>
+    </form>
+
+    {% if bisa_dihapus() %}{% if let Some(id) = id %}
+    <section class="panel form" aria-labelledby="g-hapus">
+      <div class="panel-body">
+        <h2 id="g-hapus">Hapus catatan</h2>
+        <p class="small muted">Untuk komponen yang salah catat. Barang yang dibuang atau hilang cukup diubah keadaannya, supaya riwayatnya tetap ada.</p>
+        <form method="post" action="/komponen/{{ id }}/hapus" id="f-hapus"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"></form>
+        <button class="btn btn-danger" form="f-hapus" data-confirm="#dlg-hapus">Hapus catatan</button>
+      </div>
+    </section>
+    {% endif %}{% endif %}
+  </div>
+
+{% if bisa_dihapus() %}
+<dialog id="dlg-hapus" aria-labelledby="dlg-hapus-h">
+  <h2 id="dlg-hapus-h">Hapus catatan komponen ini?</h2>
+  <p>{{ judul() }} hilang dari riwayat {{ a.nama }}, dan tidak bisa dikembalikan.</p>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Hapus catatan</button>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

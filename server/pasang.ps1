@@ -71,6 +71,8 @@ foreach ($d in "$Folder\data", $backup) {
     }
     Jalan icacls.exe $d /grant "${akun}:(OI)(CI)M"
 }
+# isinya bisa berupa token Telegram, jadi pengguna biasa tidak boleh membacanya
+Jalan icacls.exe "$Folder\.env" /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' "${akun}:R"
 
 if ($pindah) { Copy-Item "$lama\data\*" "$Folder\data" -Recurse -Force }
 

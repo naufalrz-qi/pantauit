@@ -1,0 +1,11 @@
+          <fieldset>
+            <legend class="label">Hari</legend>
+            <div class="chips chips-days">
+              {% for o in hari %}<label class="chip"><input type="checkbox" name="hari" value="{{ o.kode }}"{% if o.on %} checked{% endif %}><span>{{ o.label }}</span></label>{% endfor %}
+            </div>
+          </fieldset>
+          <div class="grid-2">
+            <div class="field"><label for="mulai">Jam mulai</label><input type="time" id="mulai" name="jadwal_mulai" value="{{ d.mulai }}"{% if err_kolom == "jadwal" %} aria-invalid="true" aria-describedby="jadwal-err"{% endif %}></div>
+            <div class="field"><label for="selesai">Jam selesai</label><input type="time" id="selesai" name="jadwal_selesai" value="{{ d.selesai }}"{% if err_kolom == "jadwal" %} aria-invalid="true" aria-describedby="jadwal-err"{% endif %}></div>
+          </div>
+          {% if err_kolom == "jadwal" %}<p class="err" id="jadwal-err">{{ err_pesan }}</p>{% endif %}

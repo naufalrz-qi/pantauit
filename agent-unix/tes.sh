@@ -38,7 +38,9 @@ blok() { # nama model rotational removable
 }
 blok nvme0n1 'Samsung SSD 980' 0 0
 echo 41850 | isi sys/block/nvme0n1/device/hwmon1/temp1_input
+echo 'S649NF0R123456  ' | isi sys/block/nvme0n1/device/serial
 blok sda 'WDC WD5000AAKX' 1 0
+printf '\0\200\0\024     WD-WCAYUJ123456' | isi sys/block/sda/device/vpd_pg80
 blok sdb 'Flash Disk' 1 1
 blok vda '' 1 0
 
@@ -67,7 +69,8 @@ case $* in
 esac
 X
 tiru dmidecode <<'X'
-printf 'Memory Device\n\tSize: 8 GB\n\tSpeed: 3200 MT/s\n\tConfigured Memory Speed: 2666 MT/s\n\nMemory Device\n\tSize: No Module Installed\n\nMemory Device\n\tSize: 8192 MB\n\tSpeed: Unknown\n'
+printf 'Memory Device\n\tSize: 8 GB\n\tSpeed: 3200 MT/s\n\tManufacturer: Kingston\n\tSerial Number: BB86"B7A5\n\tPart Number: KF3200C16D4/8GX   \n\tConfigured Memory Speed: 2666 MT/s\n\n'
+printf 'Memory Device\n\tSize: No Module Installed\n\tManufacturer: NO DIMM\n\tSerial Number: 99\n\nMemory Device\n\tSize: 8192 MB\n\tSpeed: Unknown\n\tManufacturer: 04CD\n\tSerial Number: Not Specified\n\tPart Number: Unknown\n'
 X
 tiru lspci <<'X'
 echo '00:02.0 VGA compatible controller: Intel Corporation UHD Graphics 630 (rev 02)'
@@ -81,9 +84,11 @@ PATH=$t/bin:$PATH PANTAUIT_AKAR=$t ${TES_SH:-sh} "$sini/pantauit-agent.sh" cek >
 if [ "${1:-}" = --tulis ]; then cp "$t/hasil.json" "$sini/contoh.json"; fi
 diff "$sini/contoh.json" "$t/hasil.json"
 
-# container: nomor seri mesin induk tidak ikut
+# container: nomor seri mesin induk dan disk-nya tidak ikut
 printf 'PATH=/bin\0container=lxc\0' | isi proc/1/environ
-PATH=$t/bin:$PATH PANTAUIT_AKAR=$t ${TES_SH:-sh} "$sini/pantauit-agent.sh" cek | grep -q '"nomor_seri":null'
+PATH=$t/bin:$PATH PANTAUIT_AKAR=$t ${TES_SH:-sh} "$sini/pantauit-agent.sh" cek >"$t/hasil.json"
+grep -q '"hostname":"srv-web","nomor_seri":null' "$t/hasil.json"
+! grep -q 'S649NF0R123456\|WCAYUJ123456' "$t/hasil.json"
 
 # penjaga cabang: alamat dari balasan pertama di-ping, hasilnya ikut laporan kedua
 echo 'url = "http://localhost/api/agent/lapor"' | isi etc/pantauit/agent.conf
@@ -192,9 +197,9 @@ X
 tiru smartctl <<'X'
 case $* in
     --scan) printf '/dev/ada0 -d atacam # /dev/ada0, ATA device\n/dev/da0 -d scsi # /dev/da0, SCSI device\n/dev/nvme0 -d nvme # /dev/nvme0, NVMe device\n' ;;
-    *-i*ada0) printf 'Device Model:     WDC WD40EFRX\nUser Capacity:    4,000,787,030,016 bytes [4.00 TB]\nRotation Rate:    5400 rpm\n' ;;
+    *-i*ada0) printf 'Device Model:     WDC WD40EFRX\nSerial Number:    WD-WCC7K1234567\nUser Capacity:    4,000,787,030,016 bytes [4.00 TB]\nRotation Rate:    5400 rpm\n' ;;
     *-i*da0) printf 'Vendor:               SanDisk\nProduct:              Cruzer\nUser Capacity:        8,004,304,896 bytes [8.00 GB]\n' ;;
-    *-i*nvme0) printf 'Model Number:                       Samsung SSD 970\nTotal NVM Capacity:                 500,107,862,016 [500 GB]\n' ;;
+    *-i*nvme0) printf 'Model Number:                       Samsung SSD 970\nSerial Number:                      S466NX0K765432\nTotal NVM Capacity:                 500,107,862,016 [500 GB]\n' ;;
     *ada0) printf 'SMART overall-health self-assessment test result: PASSED\n194 Temperature_Celsius 0x0022 120 107 000 Old_age Always - 30\n' ;;
     *nvme0) printf 'SMART overall-health self-assessment test result: PASSED\nTemperature:                        41 Celsius\nPercentage Used:                    7%%\n' ;;
 esac

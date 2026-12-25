@@ -23,7 +23,7 @@ fn http() -> ureq::Agent {
         .new_agent()
 }
 
-/// `send_json` bawaan ureq memakai JSON berspasi; ini yang padat, supaya jauh dari batas 8 KB.
+/// `send_json` bawaan ureq memakai JSON berspasi; ini yang padat, supaya jauh dari `BATAS_BODY`.
 fn post(http: &ureq::Agent, url: &str, token: Option<&str>, isi: &impl Serialize) -> Result<Response<Body>, ureq::Error> {
     let mut r = http.post(url).header("Content-Type", "application/json");
     if let Some(t) = token {

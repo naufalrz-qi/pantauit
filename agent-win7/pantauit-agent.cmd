@@ -7,7 +7,7 @@
 // agent/src/kondisi.rs; yang tidak terbaca dikirim kosong. JScript ini ES3: tanpa JSON, trim, dan indexOf di array.
 // File ini harus ASCII dengan akhiran baris CRLF.
 
-var VERSI = '1.0.0';
+var VERSI = '1.1.0';
 var TUGAS = 'PantauIT Agent';
 var CARA_PAKAI = 'Pakai (di Command Prompt sebagai Administrator):\r\n' +
     '  pantauit-agent.cmd install --server https://it.domainmu.com --kode KODECABANG\r\n' +
@@ -191,6 +191,23 @@ function suhu(b) {
     return h;
 }
 
+// Hanya disk di dalam PC (FR-21). Windows 7 kadang memberi hurufnya sebagai kode hex dengan tiap pasangan huruf tertukar:
+// "2020...57202d44..." = "WD-...".
+function seri_disk(d, f, pnp) {
+    if (/^(USBSTOR|SBP2|SD)\\/.test(pnp) || /^(4|7|12)$/.test(isi(f, 'BusType'))) return null;
+    var s = teks(isi(d, 'SerialNumber'));
+    if (/^([2-7][0-9A-F]){20}$/i.test(s))
+        s = teks(s.replace(/(..)(..)/g, function (x, a, b) { return String.fromCharCode(parseInt(b, 16), parseInt(a, 16)); }));
+    return teks(String(isi(f, 'AdapterSerialNumber') || '').replace(/_\d{4}$/, '')) || s; // NVMe: yang tercetak di labelnya
+}
+
+// Pabrikan yang tidak dikenal BIOS ("Unknown", atau kode seperti "04CD") tidak ditulis.
+function nama_ram(r) {
+    var p = teks(isi(r, 'Manufacturer')), b = teks(isi(r, 'PartNumber'));
+    if (/^unknown$/i.test(p) || /\d/.test(p) && /^[\dA-Fx]+$/i.test(p)) p = null;
+    return rapi(gabung([p, /^unknown$/i.test(b) ? null : b], ' '));
+}
+
 function disk() {
     var h = [], i, lulus = {}, data = {}, fisik = {};
     function kunci(o) { return String(isi(o, 'InstanceName')).toUpperCase().replace(/_\d+$/, ''); } // = PNPDeviceID
@@ -210,7 +227,7 @@ function disk() {
         var jenis = { 3: 'hdd', 4: 'ssd' }[isi(f, 'MediaType')] || (/SSD|NVME/i.test(model) ? 'ssd' : 'lain');
         var sehat = { 1: 'peringatan', 2: 'rusak' }[isi(f, 'HealthStatus')] || lulus[pnp] || 'tidak_diketahui';
         h.push('{"model":' + js(model) + ',"jenis":"' + jenis + '","kesehatan":"' + sehat + '","suhu_c":' + angka(suhu(data[pnp] || []), 1, 200) +
-            ',"aus_persen":null,"total_gb":' + Math.floor(byte_ / 1e9) + '}');
+            ',"aus_persen":null,"total_gb":' + Math.floor(byte_ / 1e9) + ',"nomor_seri":' + js(seri_disk(d[i], f, pnp)) + '}');
     }
     return '[' + h.join(',') + ']';
 }
@@ -248,7 +265,8 @@ function spek(os) {
     v = wmi('cimv2', 'SELECT * FROM Win32_PhysicalMemory');
     for (i = 0; i < v.length && ram.length < 16; i++) {
         var mb = angka(isi(v[i], 'Capacity') / 1048576, 1, 4194304);
-        if (mb != 'null') ram.push('{"kapasitas_mb":' + mb + ',"kecepatan_mhz":' + angka(isi(v[i], 'ConfiguredClockSpeed') || isi(v[i], 'Speed'), 1, 100000) + '}');
+        if (mb != 'null') ram.push('{"kapasitas_mb":' + mb + ',"kecepatan_mhz":' + angka(isi(v[i], 'ConfiguredClockSpeed') || isi(v[i], 'Speed'), 1, 100000) +
+            ',"nama":' + js(nama_ram(v[i])) + ',"nomor_seri":' + js(teks(isi(v[i], 'SerialNumber'))) + '}');
     }
     v = wmi('cimv2', 'SELECT * FROM Win32_VideoController');
     for (i = 0; i < v.length && gpu.length < 4; i++) {

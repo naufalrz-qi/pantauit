@@ -177,7 +177,7 @@ on('input', '[data-jadwal]', box => {
   const aktif = [...$$('input[name="hari"]', box)].map(c => c.checked);
   const [mulai, selesai] = [...$$('input[type="time"]', box)].map(i => i.value);
   let teks;
-  if (!aktif.includes(true)) teks = 'Tanpa jadwal: aset ini tidak akan tampil merah saat mati.';
+  if (!aktif.includes(true)) teks = box.dataset.kosong;
   else if (!mulai || !selesai) teks = 'Isi jam mulai dan jam selesai.';
   else if (mulai === selesai) teks = 'Jam mulai dan jam selesai tidak boleh sama.';
   else {
@@ -190,7 +190,7 @@ on('input', '[data-jadwal]', box => {
       i = j;
     }
     const hari = bagian[0] === 'Sen–Min' ? 'setiap hari' : bagian.join(', ');
-    teks = `Dipantau ${hari}, ${mulai}–${selesai} ${box.dataset.jadwal}${selesai < mulai ? ', selesai keesokan harinya' : ''}.`;
+    teks = `Dipantau ${hari}, ${mulai}–${selesai}${box.dataset.jadwal && ` ${box.dataset.jadwal}`}${selesai < mulai ? ', selesai keesokan harinya' : ''}.`;
   }
   box.querySelector('[data-jadwal-out]').textContent = teks;
 });

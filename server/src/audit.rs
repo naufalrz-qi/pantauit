@@ -54,7 +54,7 @@ pub async fn catat<'e>(db: impl SqliteExecutor<'e>, a: Audit<'_>) -> sqlx::Resul
 // ---------- Halaman log audit (FR-09), hanya Superadmin ----------
 
 /// Semua aksi yang dicatat (NFR-06) dan namanya di layar.
-const AKSI: [(&str, &str); 24] = [
+const AKSI: [(&str, &str); 35] = [
     ("login.sukses", "Login"),
     ("login.gagal", "Login gagal"),
     ("logout", "Keluar"),
@@ -66,16 +66,27 @@ const AKSI: [(&str, &str); 24] = [
     ("cabang.buat", "Tambah cabang"),
     ("cabang.ubah", "Ubah cabang"),
     ("cabang.buat_ulang_kode", "Buat ulang kode"),
+    ("cabang.link_laporan", "Buat link laporan"),
+    ("cabang.matikan_link", "Matikan link laporan"),
+    ("libur.buat", "Tambah hari libur"),
+    ("libur.hapus", "Hapus hari libur"),
     ("aset.buat", "Tambah aset"),
     ("aset.ubah", "Ubah aset"),
     ("aset.hapus", "Hapus aset"),
     ("aset.import", "Impor aset"),
+    ("tiket.buat", "Catat tiket"),
+    ("tiket.ubah", "Ubah tiket"),
+    ("tiket.hapus", "Hapus tiket"),
     ("aktivitas.buat", "Catat aktivitas"),
     ("aktivitas.ubah", "Ubah aktivitas"),
     ("aktivitas.hapus", "Hapus aktivitas"),
     ("agent.daftar", "Daftar agent"),
     ("agent.cabut", "Cabut token"),
     ("agent.isi_aset", "Agent mengisi aset"),
+    ("agent.komponen", "Komponen berubah"),
+    ("komponen.buat", "Tambah komponen"),
+    ("komponen.ubah", "Ubah komponen"),
+    ("komponen.hapus", "Hapus komponen"),
     ("backup.unduh", "Unduh backup"),
     ("backup.gagal", "Backup otomatis gagal"),
     ("restore", "Restore"),
@@ -122,6 +133,42 @@ fn ringkas(detail: &str) -> Option<String> {
     (!bagian.is_empty()).then(|| bagian.join("; "))
 }
 
+/// Satu baris "Riwayat perubahan" di detail aset.
+pub struct Perubahan {
+    pub siapa: String,
+    pub isi: String,
+    /// di zona cabang, tanpa nama zona
+    pub waktu: String,
+}
+
+/// Perubahan data satu aset (FR-21), 20 terakhir. Hanya kolom yang boleh dilihat semua orang yang bisa membuka asetnya:
+/// harga beli, catatan, alamat IP, dan ID RustDesk tidak ikut (BR-22).
+pub async fn riwayat_aset(db: &SqlitePool, aset_id: i64, offset: i64) -> sqlx::Result<Vec<Perubahan>> {
+    const TAMPIL: [&str; 9] = ["nama", "alias", "jenis", "status", "cabang_id", "pemakai", "merek", "model", "nomor_seri"];
+    let rows: Vec<(Option<String>, String, String)> = sqlx::query_as(
+        "SELECT p.username, l.detail, strftime('%Y-%m-%dT%H:%M', l.waktu, ?2 || ' minutes')
+         FROM audit_log l LEFT JOIN pengguna p ON p.id = l.pengguna_id
+         WHERE l.objek_tipe = 'aset' AND l.objek_id = ?1 AND l.aksi IN ('aset.ubah', 'agent.isi_aset') AND l.detail IS NOT NULL
+         ORDER BY l.id DESC LIMIT 100",
+    )
+    .bind(aset_id)
+    .bind(offset)
+    .fetch_all(db)
+    .await?;
+    let cabang: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, nama FROM cabang WHERE klien_id = (SELECT klien_id FROM aset WHERE id = ?)").bind(aset_id).fetch_all(db).await?;
+    let nama_cabang = |v: &Value| cabang.iter().find(|c| Some(c.0) == v.as_i64()).map_or(Value::Null, |c| json!(c.1));
+    let hasil = rows.into_iter().filter_map(|(siapa, detail, waktu)| {
+        let Ok(Value::Object(mut m)) = serde_json::from_str(&detail) else { return None };
+        m.retain(|k, _| TAMPIL.contains(&k.as_str()));
+        if let Some(Value::Array(a)) = m.remove("cabang_id") {
+            m.insert("cabang".into(), a.iter().map(nama_cabang).collect());
+        }
+        Some(Perubahan { siapa: siapa.unwrap_or("Agent".into()), isi: ringkas(&Value::Object(m).to_string())?, waktu: tanggal_jam(&waktu) })
+    });
+    Ok(hasil.take(20).collect())
+}
+
 impl Baris {
     fn aksi(&self) -> String {
         let label = label(&AKSI, &self.aksi);
@@ -132,6 +179,7 @@ impl Baris {
         match &self.pengguna {
             Some(p) => p,
             None if self.aksi.starts_with("agent.") => "Agent",
+            None if self.aksi == "tiket.buat" => "Link laporan",
             None if self.aksi.starts_with("login.") => "–",
             None => "Sistem",
         }
@@ -163,6 +211,7 @@ async fn cari(db: &SqlitePool, f: &Filter, lewati: i64) -> sqlx::Result<Vec<Bari
                   WHEN 'klien' THEN (SELECT nama FROM klien WHERE id = l.objek_id)
                   WHEN 'cabang' THEN (SELECT nama FROM cabang WHERE id = l.objek_id)
                   WHEN 'pengguna' THEN (SELECT username FROM pengguna WHERE id = l.objek_id)
+                  WHEN 'tiket' THEN '#' || l.objek_id
                 END AS objek,
                 count(*) OVER () AS total
          FROM audit_log l LEFT JOIN pengguna p ON p.id = l.pengguna_id

@@ -1,0 +1,3 @@
+        {% for b in tiket %}
+        <li class="row"><span class="row-name"><a class="row-link" href="/tiket/{{ b.id }}">{{ b.judul() }}</a></span><time class="row-end" data-time="{{ b.created_at }}">{{ b.created_at }}</time><span class="row-meta"><span class="badge" data-status="{{ b.status }}">{{ b.label_status() }}</span>{% if let Some(p) = b.teknisi %}<span>{{ p }}</span>{% endif %}{% if menu != "aset" %}{% if let Some(p) = b.perangkat %}<span class="mono">{{ p }}</span>{% endif %}{% endif %}<span>dari {{ b.pelapor }}</span></span></li>
+        {% endfor %}

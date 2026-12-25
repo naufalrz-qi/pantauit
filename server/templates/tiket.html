@@ -1,0 +1,69 @@
+{% extends "dasar.html" %}
+{% block judul %}Tiket{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <h1>Tiket</h1>
+    <div class="pagehead-act"><a class="btn btn-primary" href="/tiket/baru"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#plus"/></svg>Catat tiket</a></div>
+  </header>
+  <div class="content">
+    {% if let Some(p) = pesan %}
+    <div class="flash" data-status="ok" role="status"><p>{{ p }}</p></div>
+    {% endif %}
+    <section class="panel" aria-label="Daftar tiket">
+      <form class="panel-body toolbar" action="/tiket">
+        {% if let Some(a) = aset %}<input type="hidden" name="aset" value="{{ a.0 }}">{% endif %}
+        <details class="filters">
+          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#filter"/></svg>Filter{% if jumlah_filter > 0 %} ({{ jumlah_filter }}){% endif %}</summary>
+          <div class="filters-body">
+            <div class="grid-2">
+              <div class="field"><label for="f-status">Status</label>
+                <select id="f-status" name="status"><option value="">Belum selesai</option>
+                  {% for o in status %}<option value="{{ o.kode }}"{% if o.on %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+                </select></div>
+              <div class="field"><label for="f-klien">Klien</label>
+                <select id="f-klien" name="klien"><option value="">Semua klien</option>
+                  {% for g in grup %}<option value="{{ g.klien_id }}"{% if g.klien_id == klien_dipilih %} selected{% endif %}>{{ g.klien }}</option>{% endfor %}
+                </select></div>
+              <div class="field"><label for="f-cabang">Cabang</label>
+                <select id="f-cabang" name="cabang"><option value="">Semua cabang</option>
+                  {% for g in grup %}<optgroup label="{{ g.klien }}">{% for c in g.cabang %}<option value="{{ c.0 }}"{% if c.0 == cabang_dipilih %} selected{% endif %}>{{ c.1 }}</option>{% endfor %}</optgroup>{% endfor %}
+                </select></div>
+            </div>
+            <div class="filters-act"><button class="btn">Terapkan filter</button><a class="btn-text" href="/tiket">Hapus filter</a></div>
+          </div>
+        </details>
+        <a class="btn" href="/tiket/ekspor.xlsx?{{ query }}">Ekspor Excel</a>
+        {% if let Some(a) = aset %}<p class="small muted">Hanya aset <a href="/aset/{{ a.0 }}">{{ a.1 }}</a></p>{% endif %}
+      </form>
+      {% if !sering.is_empty() %}
+      <details class="rekap">
+        <summary><strong>Paling sering dilaporkan</strong><span class="muted">90 hari terakhir</span></summary>
+        <div class="rekap-isi">
+          <dl>{% for s in sering %}<div><dt><a href="/tiket?aset={{ s.0 }}&amp;status=semua">{{ s.1 }}</a> <span class="muted">{{ s.2 }}</span></dt><dd class="num">{{ s.3 }} tiket</dd></div>{% endfor %}</dl>
+        </div>
+      </details>
+      {% endif %}
+      {% if baris.is_empty() %}
+      <div class="panel-body">
+        {% if jumlah_filter == 0 %}
+        <p>Tidak ada tiket yang belum selesai. <a href="/tiket?status=semua">Lihat semua tiket</a></p>
+        {% else %}
+        <p>Tidak ada tiket yang cocok. <a href="/tiket">Hapus filter</a></p>
+        {% endif %}
+      </div>
+      {% else %}
+      <ul class="rows rows-cols rows-tiket">
+        <li class="row row-head" aria-hidden="true"><span class="row-name">Masalah</span><span class="row-meta"><span>Status</span><span>Perangkat</span><span>Cabang</span><span>Pelapor</span></span><span class="row-end">Dilaporkan</span></li>
+        {% for b in baris %}
+        <li class="row"><span class="row-name"><a class="row-link" href="/tiket/{{ b.id }}">{{ b.judul() }}</a></span><span class="row-meta"><span><span class="badge" data-status="{{ b.status }}">{{ b.label_status() }}</span>{% if b.ditutup.is_some() %} dalam {{ b.lama() }}{% else if let Some(p) = b.teknisi %} {{ p }}{% endif %}</span>{% if let Some(p) = b.perangkat %}<span class="mono">{{ p }}</span>{% else %}<span class="muted">Tidak disebut</span>{% endif %}<span>{{ b.cabang }}</span><span>{{ b.pelapor }}</span></span><time class="row-end" data-time="{{ b.created_at }}">{{ b.created_at }}</time></li>
+        {% endfor %}
+      </ul>
+      <nav class="pager" aria-label="Halaman">
+        <span class="small muted">{{ dari + 1 }}–{{ sampai }} dari {{ total }}</span>
+        {% if hal > 1 %}<a class="btn" href="/tiket?{{ query }}hal={{ hal - 1 }}">Sebelumnya</a>{% else %}<a class="btn" aria-disabled="true">Sebelumnya</a>{% endif %}
+        {% if sampai < total %}<a class="btn" href="/tiket?{{ query }}hal={{ hal + 1 }}">Berikutnya</a>{% else %}<a class="btn" aria-disabled="true">Berikutnya</a>{% endif %}
+      </nav>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

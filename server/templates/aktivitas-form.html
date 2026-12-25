@@ -75,20 +75,7 @@
     {% endif %}{% endif %}
     {% endif %}
   {% else %}
-    <form class="form" action="/aktivitas/baru">
-      <section class="panel" aria-label="Pilih cabang">
-        <div class="panel-body fields">
-          <div class="field"><label for="cabang">Cabang tempat kerja</label>
-            <select id="cabang" name="cabang" required><option value="">Pilih cabang</option>
-              {% for g in grup %}<optgroup label="{{ g.klien }}">{% for c in g.cabang %}<option value="{{ c.0 }}">{{ c.1 }}</option>{% endfor %}</optgroup>{% endfor %}
-            </select></div>
-        </div>
-      </section>
-      <div class="savebar">
-        <a class="btn" href="/aktivitas">Batal</a>
-        <button class="btn btn-primary">Lanjut</button>
-      </div>
-    </form>
+{% include "pilih-cabang.html" %}
   {% endif %}
   </div>
 

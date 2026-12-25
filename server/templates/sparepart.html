@@ -1,0 +1,60 @@
+{% extends "dasar.html" %}
+{% block judul %}Sparepart{% endblock %}
+{% block isi %}
+  <header class="pagehead"><h1>Sparepart</h1></header>
+  <div class="content">
+    {% if let Some(p) = pesan %}
+    <div class="flash" data-status="ok" role="status"><p>{{ p }}</p></div>
+    {% endif %}
+    <section class="panel" aria-label="Daftar sparepart">
+      <form class="panel-body toolbar" action="/sparepart" role="search">
+        <div class="search"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#search"/></svg><input type="search" name="q" value="{{ q }}" placeholder="Cari nama, nomor seri, atau aset asal" aria-label="Cari sparepart" data-autosubmit="400"></div>
+        <details class="filters">
+          <summary class="btn"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#filter"/></svg>Filter{% if jumlah_filter > 0 %} ({{ jumlah_filter }}){% endif %}</summary>
+          <div class="filters-body">
+            <div class="grid-2">
+              <div class="field"><label for="f-nasib">Keadaan</label>
+                <select id="f-nasib" name="nasib"><option value="">Belum dicatat dan disimpan</option>
+                  {% for o in nasib %}<option value="{{ o.kode }}"{% if o.on %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+                </select></div>
+              <div class="field"><label for="f-jenis">Jenis</label>
+                <select id="f-jenis" name="jenis"><option value="">Semua jenis</option>
+                  {% for o in jenis %}<option value="{{ o.kode }}"{% if o.on %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+                </select></div>
+              <div class="field"><label for="f-klien">Klien</label>
+                <select id="f-klien" name="klien"><option value="">Semua klien</option>
+                  {% for g in grup %}<option value="{{ g.klien_id }}"{% if g.klien_id == klien_dipilih %} selected{% endif %}>{{ g.klien }}</option>{% endfor %}
+                </select></div>
+              <div class="field"><label for="f-cabang">Cabang</label>
+                <select id="f-cabang" name="cabang"><option value="">Semua cabang</option>
+                  {% for g in grup %}<optgroup label="{{ g.klien }}">{% for c in g.cabang %}<option value="{{ c.0 }}"{% if c.0 == cabang_dipilih %} selected{% endif %}>{{ c.1 }}</option>{% endfor %}</optgroup>{% endfor %}
+                </select></div>
+            </div>
+            <div class="filters-act"><button class="btn">Terapkan filter</button><a class="btn-text" href="/sparepart">Hapus filter</a></div>
+          </div>
+        </details>
+      </form>
+      {% if baris.is_empty() %}
+      <div class="panel-body">
+        {% if jumlah_filter == 0 && q.is_empty() %}
+        <p>Belum ada sparepart. RAM, disk, atau VGA yang dicopot dari PC ber-agent masuk ke sini sendiri. Komponen lain dilepas dari halaman asetnya.</p>
+        {% else %}
+        <p>Tidak ada yang cocok. <a href="/sparepart">Hapus filter</a></p>
+        {% endif %}
+      </div>
+      {% else %}
+      <ul class="rows rows-cols rows-sparepart nama-utuh">
+        <li class="row row-head" aria-hidden="true"><span class="row-name">Komponen</span><span class="row-meta"><span>Jenis</span><span>Nomor seri</span><span>Asal</span><span>Keadaan</span></span><span class="row-end">Dilepas</span></li>
+        {% for b in baris %}
+        <li class="row"><span class="row-name"><a class="row-link" href="/komponen/{{ b.id }}">{{ b.judul() }}</a></span><span class="row-meta"><span>{{ b.jenis() }}</span>{% if let Some(s) = b.nomor_seri %}<span class="mono">{{ s }}</span>{% else %}<span class="muted">–</span>{% endif %}<span>{{ b.aset }}, {{ b.cabang }}</span><span>{% if b.belum_dicatat() %}<span class="badge" data-status="perlu-dicek">{{ b.keadaan() }}</span>{% else %}{{ b.keadaan() }}{% endif %}</span></span><span class="row-end">{{ b.tgl() }}</span></li>
+        {% endfor %}
+      </ul>
+      <nav class="pager" aria-label="Halaman">
+        <span class="small muted">{{ dari + 1 }}–{{ sampai }} dari {{ total }}</span>
+        {% if hal > 1 %}<a class="btn" href="/sparepart?{{ query }}hal={{ hal - 1 }}">Sebelumnya</a>{% else %}<a class="btn" aria-disabled="true">Sebelumnya</a>{% endif %}
+        {% if sampai < total %}<a class="btn" href="/sparepart?{{ query }}hal={{ hal + 1 }}">Berikutnya</a>{% else %}<a class="btn" aria-disabled="true">Berikutnya</a>{% endif %}
+      </nav>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

@@ -15,15 +15,18 @@
   <ul>
     <li><a href="/"{% if menu == "beranda" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#home"/></svg>Beranda</a></li>
     <li><a href="/aset"{% if menu == "aset" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#monitor"/></svg>Aset</a></li>
+    {% if !sesi.viewer() %}<li><a href="/tiket"{% if menu == "tiket" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#ticket"/></svg>Tiket</a></li>{% endif %}
     <li><a href="/aktivitas"{% if menu == "aktivitas" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#wrench"/></svg>Aktivitas</a></li>
-    {% if !sesi.viewer() %}<li class="nav-extra"><a href="/klien"{% if menu == "klien" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#building"/></svg>Klien</a></li>{% endif %}
+    {% if !sesi.viewer() %}<li class="nav-extra"><a href="/sparepart"{% if menu == "sparepart" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#package"/></svg>Sparepart</a></li>
+    <li class="nav-extra"><a href="/klien"{% if menu == "klien" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#building"/></svg>Klien</a></li>
+    <li class="nav-extra"><a href="/libur"{% if menu == "libur" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#calendar"/></svg>Hari libur</a></li>{% endif %}
     {% if sesi.peran == "superadmin" %}
     <li class="nav-extra"><a href="/pengguna"{% if menu == "pengguna" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#users"/></svg>Pengguna</a></li>
     <li class="nav-extra"><a href="/audit"{% if menu == "audit" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#file"/></svg>Log audit</a></li>
     <li class="nav-extra"><a href="/backup"{% if menu == "backup" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#database"/></svg>Backup</a></li>
     {% endif %}
     {# Di HP, halaman yang dibuka lewat Lainnya menandai tombol Lainnya #}
-    <li class="nav-more"><a href="/lainnya"{% if menu == "lainnya" %} aria-current="page"{% else if menu != "beranda" && menu != "aset" && menu != "aktivitas" %} class="is-current"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#more"/></svg>Lainnya</a></li>
+    <li class="nav-more"><a href="/lainnya"{% if menu == "lainnya" %} aria-current="page"{% else if menu != "beranda" && menu != "aset" && menu != "tiket" && menu != "aktivitas" %} class="is-current"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#more"/></svg>Lainnya</a></li>
     <li class="nav-extra nav-end"><a href="/akun"{% if menu == "akun" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#user"/></svg>Akun</a></li>
     <li class="nav-extra"><form method="post" action="/keluar"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"><button><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#logout"/></svg>Keluar</button></form></li>
   </ul>

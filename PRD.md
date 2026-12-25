@@ -1,10 +1,10 @@
 # PRD: PantauIT (nama kerja)
 
 ## 0. Info Dokumen
-- Versi: 1.19
+- Versi: 1.22
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
-- Terakhir diubah: 2026-12-24
+- Terakhir diubah: 2026-12-25
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
@@ -27,9 +27,11 @@
 | 1.16 | 2026-12-24 | FR-17 Agent untuk Linux, macOS, dan BSD (skrip `sh`), Windows 7, 8, dan 32-bit (file `cmd`), dan Android 6+ (APK). FR-18 Remote desktop lewat RustDesk: tautan di detail aset, tanpa jalur kendali lewat server PantauIT. Keduanya tadinya "Nanti" atau "Tidak dikerjakan". `drive[].huruf` boleh berisi tempat pasang seperti "/home". Migration `0005`, tanpa library baru. |
 | 1.17 | 2026-12-24 | FR-19 Penjaga cabang: satu komputer ber-agent per cabang mengecek printer, CCTV, dan router lewat ping, tadinya "Nanti". Agent Windows 1.3.0 dan Linux/macOS 1.1.0. BR-02 diperluas, BR-23, EC-31 sampai EC-33. Migration `0006`, tanpa library baru. |
 | 1.19 | 2026-12-24 | FR-20 Remote desktop lewat PantauIT (PRD 1.18, server 1.10.0, agent 1.4.0) dikeluarkan dari `master` dan dikembangkan di branch `remote-desktop`. Agent 1.4.0 yang sudah terpasang tetap melapor seperti biasa. Nomor FR-20, BR-24, EC-34, dan EC-35 tidak dipakai ulang. |
+| 1.21 | 2026-12-25 | FR-21 Komponen, sparepart, dan riwayat perubahan aset. FR-22 Windows yang tidak didukung lagi. FR-23 Jadwal cabang dan hari libur. FR-24 Notifikasi Telegram, tadinya "Nanti". BR-25 sampai BR-27, EC-36 sampai EC-39. Agent Windows 1.4.2, Linux/macOS/BSD 1.2.0, dan Windows 7 1.1.0 mengirim nomor seri RAM dan disk; agent lama tetap diterima. Batas laporan 16 KB. Server 1.12.0, migration `0007` sampai `0009`, tanpa library baru. PRD 1.20 dan agent 1.5.0 dipakai branch `remote-desktop`. |
+| 1.22 | 2026-12-25 | FR-25 Tiket: masalah yang belum beres dicatat IT, atau dilaporkan orang cabang lewat link tanpa login. "Bukan helpdesk/tiket" jadi "Bukan helpdesk penuh". UF-08, BR-28, BR-29, EC-40. Laporan baru dikabarkan ke Telegram (AC-24.6). Aset yang ada di tiket tidak bisa dihapus permanen (BR-05). Masih di server 1.12.0, migration `0010`, tanpa library baru. |
 
 ## 1. Ringkasan
-PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
+PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), menampung laporan masalah dari cabang, dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
 
 ## 2. Masalah & Tujuan
 ### 2.1 Masalah saat ini
@@ -49,7 +51,7 @@ PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan b
 ### 2.3 Bukan tujuan
 - Bukan RMM penuh: tidak ada perintah jarak jauh atau patch. Remote desktop diserahkan ke RustDesk (FR-18).
 - Bukan MDM: HP hanya dicatat sebagai aset.
-- Bukan helpdesk/tiket.
+- Bukan helpdesk penuh: tiket (FR-25) hanya menjaga supaya laporan masalah tidak terlewat, tanpa SLA, prioritas, percakapan, atau email.
 - Tidak memantau aktivitas karyawan.
 
 ## 3. Pengguna & Peran
@@ -58,12 +60,13 @@ PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan b
 | Superadmin | Pemilik / kepala IT | Kelola pengguna, klien, cabang; backup dan restore; lihat log audit |
 | IT | Teknisi IT | Kelola aset, pasang agent, pantau perangkat, catat aktivitas, untuk semua klien |
 | Viewer | Owner, GM, atau orang cabang | Melihat kondisi perangkat, daftar aset, dan laporan kerja IT; tidak bisa mengubah apa pun (FR-16) |
+| Pelapor | Orang cabang, tanpa akun | Melaporkan masalah lewat link cabangnya dan mengecek statusnya (FR-25) |
 
 Orang dari pihak klien bisa diberi akun Viewer yang dibatasi ke klien atau cabangnya.
 
 ## 4. Alur Utama
 ### UF-01: Menyiapkan klien baru
-1. Superadmin membuat klien dan cabang-cabangnya, termasuk zona waktu tiap cabang.
+1. Superadmin membuat klien dan cabang-cabangnya, termasuk zona waktu dan jadwal pantau tiap cabang (FR-23).
 2. Sistem membuat kode pendaftaran untuk setiap cabang.
 3. Superadmin membuat akun IT dan, jika perlu, akun Viewer beserta klien atau cabang yang boleh dilihat (BR-04).
 - Hasil akhir: klien siap diisi aset dan dipasangi agent.
@@ -76,7 +79,7 @@ Orang dari pihak klien bisa diberi akun Viewer yang dibatasi ke klien atau caban
 - Hasil akhir: aset tampil "Online" ≤ 2 menit setelah pemasangan.
 
 ### UF-03: Memantau dan menangani gangguan
-1. IT membuka dashboard di HP; halaman memuat ulang otomatis setiap 60 detik.
+1. IT mendapat kabar di Telegram (FR-24), atau membuka dashboard di HP; halaman memuat ulang otomatis setiap 60 detik.
 2. Aset yang tidak melapor di dalam jadwalnya tampil merah, dikelompokkan per klien dan cabang (BR-02). Aset dengan disk tidak sehat, hampir penuh, atau terlalu panas tampil kuning di "Perlu dicek" (BR-21).
 3. IT membuka detail aset: info terakhir dari agent, kondisi PC (CPU, RAM, drive, disk), dan riwayat status.
 4. Setelah menangani, IT mencatat aktivitas (UF-04).
@@ -101,6 +104,19 @@ Orang dari pihak klien bisa diberi akun Viewer yang dibatasi ke klien atau caban
 5. Setelah semua baris benar, pengguna menekan "Impor".
 - Hasil akhir: semua aset dari file tersimpan sekaligus, atau tidak ada sama sekali jika ada error (BR-19).
 
+### UF-07: Mengganti atau memindah komponen
+1. IT mengganti RAM di PC-01. Setelah PC menyala lagi, paling lama satu jam, agent membaca isinya: yang baru tercatat dipasang, yang lama tercatat dilepas dan masuk daftar Sparepart.
+2. IT membuka Sparepart dan mencatat ke mana RAM lama itu: disimpan, dipasang di aset lain, rusak, dibuang atau dijual, atau hilang.
+3. Jika RAM itu dipasang di PC lain milik klien yang sama dan nomor serinya terbaca, pindahnya tercatat sendiri; langkah 2 tidak perlu.
+- Hasil akhir: tiap barang yang pernah terpasang diketahui asalnya, kapan dilepas, dan keberadaannya sekarang.
+
+### UF-08: Menangani laporan masalah
+1. Orang cabang mengirim WA, lalu IT menekan "Catat tiket" dan mengisi pelapor serta masalahnya. Atau orang cabang membuka link laporan cabangnya dan mengisinya sendiri; IT mendapat kabar di Telegram.
+2. IT membuka tiketnya, memilih asetnya, lalu menyimpannya sebagai Dikerjakan. Keterangan seperti "Menunggu toner" terbaca pelapor di halaman statusnya.
+3. Setelah beres, IT memilih Selesai dan menulis apa yang dikerjakan.
+- Hasil akhir: tiket ditutup, pekerjaannya tercatat di Aktivitas (BR-28), dan lama penanganannya diketahui.
+- Kalau gagal: laporan iseng atau dobel ditutup sebagai Batal dengan alasan, tanpa aktivitas.
+
 ## 5. Scope
 ### Wajib (versi 1)
 - FR-01 Login, sesi, dan ganti password sendiri
@@ -122,13 +138,18 @@ Orang dari pihak klien bisa diberi akun Viewer yang dibatasi ke klien atau caban
 - FR-17 Agent untuk Linux, macOS, BSD, Windows lama, dan Android
 - FR-18 Remote desktop lewat RustDesk
 - FR-19 Penjaga cabang (printer, CCTV, router)
+- FR-21 Komponen, sparepart, dan riwayat perubahan aset
+- FR-22 Windows yang tidak didukung lagi
+- FR-23 Jadwal cabang dan hari libur
+- FR-24 Notifikasi Telegram
+- FR-25 Tiket
 - Tampilan responsive untuk HP dan desktop
 
 ### Nanti
-- Notifikasi Telegram/email saat ada perangkat bermasalah
+- Notifikasi lewat email
 - Riwayat dan grafik CPU/RAM/disk (versi 1 hanya nilai terakhir)
 - Salinan backup otomatis ke NAS/cloud; kompresi file backup
-- Ekspor laporan selain daftar aset dan aktivitas (keduanya sudah bisa diekspor ke Excel, FR-04 dan FR-08)
+- Ekspor laporan selain daftar aset, aktivitas, dan tiket (ketiganya sudah bisa diekspor ke Excel: FR-04, FR-08, FR-25)
 - Label QR aset, pengingat garansi habis
 - Update agent otomatis; pemasangan agent massal (GPO)
 - Code signing untuk file agent
@@ -139,7 +160,7 @@ Orang dari pihak klien bisa diberi akun Viewer yang dibatasi ke klien atau caban
 - Perintah jarak jauh, instal software jarak jauh, patch management (alasan: rumit dan berisiko tinggi jika aplikasi dibobol)
 - Mengatur HP (kunci, hapus data, pasang aplikasi) dan memantau iPhone (alasan: butuh MDM, produk yang berbeda)
 - Pemantauan aktivitas karyawan (alasan: privasi)
-- Helpdesk/tiket (alasan: di luar kebutuhan)
+- Helpdesk penuh: SLA, prioritas, percakapan, lampiran, dan email masuk (alasan: di luar kebutuhan; tiket ringannya di FR-25)
 - Suhu CPU (alasan: Windows tidak menyediakannya secara andal; butuh driver kernel yang sering ditandai antivirus dan punya celah keamanan)
 
 ## 6. Kebutuhan Fungsional
@@ -174,8 +195,8 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 ### FR-03: Kelola klien dan cabang
 - Peran: Superadmin (ubah), IT (lihat)
 - Prioritas: Wajib
-- Terkait: BR-07, BR-16
-- Deskripsi: Superadmin mengelola klien dan cabang. Setiap cabang punya zona waktu dan kode pendaftaran agent. IT bisa melihat halaman cabang beserta perintah pemasangan agent: satu baris PowerShell yang mengunduh `pantauit-agent.exe` dari server ini lalu menjalankan `install`, plus tautan unduh exe untuk pasang manual. Exe disajikan dari folder `static` tanpa login, karena PC yang dipasang belum punya akun; isinya tidak rahasia (kode cabang ada di perintah, bukan di exe).
+- Terkait: FR-25, BR-07, BR-16, BR-29
+- Deskripsi: Superadmin mengelola klien dan cabang. Setiap cabang punya zona waktu, kode pendaftaran agent, jadwal pantau bawaan yang boleh kosong (FR-23), dan link laporan yang boleh mati (BR-29). IT bisa melihat halaman cabang beserta perintah pemasangan agent: satu baris PowerShell yang mengunduh `pantauit-agent.exe` dari server ini lalu menjalankan `install`, plus tautan unduh exe untuk pasang manual. Exe disajikan dari folder `static` tanpa login, karena PC yang dipasang belum punya akun; isinya tidak rahasia (kode cabang ada di perintah, bukan di exe).
 - Kriteria penerimaan:
   - AC-03.1 Given Klien A punya cabang "Medan", When Superadmin menambah cabang " medan" di Klien A, Then ditolak dengan pesan "Nama cabang sudah ada di klien ini"; di Klien B nama itu boleh.
   - AC-03.2 Given cabang baru dibuat tanpa memilih zona waktu, When disimpan, Then zona waktu = WIB (offset 420) dan kode pendaftaran 12 karakter dibuat otomatis.
@@ -186,8 +207,8 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 ### FR-04: Kelola aset
 - Peran: Superadmin, IT; Viewer (lihat)
 - Prioritas: Wajib
-- Terkait: BR-03, BR-05, BR-10, BR-15, BR-16, BR-18, EC-12, EC-15, EC-18, NFR-03, NFR-13
-- Deskripsi: Tambah, ubah, cari, filter, pensiunkan, dan hapus aset, termasuk harga beli (opsional). Pemakai = orang atau bagian yang memakai perangkat; alias = nama panggilan perangkat (keduanya opsional). Filter: klien, cabang, jenis, status, status pantau, perlu dilengkapi, perlu dicek. Pencarian: nama, alias, kode aset, nomor seri, pemakai. 50 baris per halaman. Detail aset menampilkan info agent, kondisi PC (FR-14), spesifikasi PC (FR-15), 30 riwayat status terakhir, dan aktivitas. Tombol "Duplikat" di detail aset membuka form tambah yang sudah terisi data aset itu, untuk mencatat banyak aset sejenis yang merek, model, atau statusnya berbeda (contoh: banyak UPS, sebagian rusak). Form tambah punya "Jumlah unit" (1–100): lebih dari 1 berarti disimpan sebagai beberapa aset dengan data sama dan nama bernomor urut (UPS-01 jadi UPS-01 sampai UPS-04; nama tanpa angka di akhir diberi -01, -02, dan seterusnya), nomor seri harus kosong. Di daftar aset, aset bisa dicentang lalu diubah statusnya sekaligus (misalnya 2 dari 4 UPS jadi Rusak), maksimal 500 per kali. Unit sejenis (nama dasar tanpa nomor urut, cabang, dan jenis sama) tampil sebagai satu baris, misalnya "UPS APC · 4 unit · 2 Rusak", yang dibuka untuk melihat dan mencentang unitnya; 50 baris per halaman dihitung dari baris ini. Tombol "Ekspor Excel" di daftar aset mengunduh semua aset yang cocok dengan pencarian dan filter saat itu (tanpa batas halaman) sebagai .xlsx berkolom `kode_aset` + kolom template FR-13.
+- Terkait: FR-21, FR-22, FR-23, BR-03, BR-05, BR-10, BR-15, BR-16, BR-18, EC-12, EC-15, EC-18, NFR-03, NFR-13
+- Deskripsi: Tambah, ubah, cari, filter, pensiunkan, dan hapus aset, termasuk harga beli (opsional). Pemakai = orang atau bagian yang memakai perangkat; alias = nama panggilan perangkat (keduanya opsional). Jadwal pantau aset mengikuti jadwal cabangnya, diisi sendiri, atau tanpa jadwal (FR-23). Filter: klien, cabang, jenis, status, status pantau, perlu dilengkapi, perlu dicek, Windows tidak didukung. Pencarian: nama, alias, kode aset, nomor seri, pemakai. 50 baris per halaman. Detail aset menampilkan info agent, kondisi PC (FR-14), spesifikasi PC (FR-15), komponen dan riwayat perubahan (FR-21), 30 riwayat status terakhir, dan aktivitas. Tombol "Duplikat" di detail aset membuka form tambah yang sudah terisi data aset itu, untuk mencatat banyak aset sejenis yang merek, model, atau statusnya berbeda (contoh: banyak UPS, sebagian rusak). Form tambah punya "Jumlah unit" (1–100): lebih dari 1 berarti disimpan sebagai beberapa aset dengan data sama dan nama bernomor urut (UPS-01 jadi UPS-01 sampai UPS-04; nama tanpa angka di akhir diberi -01, -02, dan seterusnya), nomor seri harus kosong. Di daftar aset, aset bisa dicentang lalu diubah statusnya sekaligus (misalnya 2 dari 4 UPS jadi Rusak), maksimal 500 per kali. Unit sejenis (nama dasar tanpa nomor urut, cabang, dan jenis sama) tampil sebagai satu baris, misalnya "UPS APC · 4 unit · 2 Rusak", yang dibuka untuk melihat dan mencentang unitnya; 50 baris per halaman dihitung dari baris ini. Tombol "Ekspor Excel" di daftar aset mengunduh semua aset yang cocok dengan pencarian dan filter saat itu (tanpa batas halaman) sebagai .xlsx berkolom `kode_aset`, kolom template FR-13, dan `sistem_operasi` dari agent (diabaikan saat diimpor).
 - Kriteria penerimaan:
   - AC-04.1 Given Klien A punya aset dengan nomor seri "5CG1234XYZ", When IT menambah aset lain di Klien A dengan nomor seri "5cg1234xyz ", Then ditolak dengan pesan "Nomor seri sudah dipakai aset LAPTOP-FIN-03"; di Klien B nomor seri itu boleh.
   - AC-04.2 Given jadwal Sen–Sab 08:00–16:00, When disimpan, Then tersimpan; jadwal 08:00–08:00 ditolak dengan pesan "Jam mulai dan jam selesai tidak boleh sama".
@@ -220,7 +241,7 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 - Peran: sistem
 - Prioritas: Wajib
 - Terkait: BR-01, BR-14, BR-20, NFR-08, EC-01, EC-05, EC-06
-- Deskripsi: `POST /api/agent/lapor` dengan header `Authorization: Bearer <token>` dan body `{hostname, nomor_seri, os, ip_lokal[], uptime_detik, versi_agent, cpu_persen, ram_persen, ram_total_mb, drive[], disk[], cek}`, maksimal 8 KB. Balasannya 204, atau 200 berisi `{cek[]}` untuk penjaga cabang (FR-19). Isi `drive[]` dan `disk[]` mengikuti BR-20. Laporan tidak disimpan satu per satu; server hanya memperbarui data agent dan menghitung ulang `perlu_dicek` (BR-21). Tugas latar belakang memeriksa setiap 60 detik dan mencatat perubahan status.
+- Deskripsi: `POST /api/agent/lapor` dengan header `Authorization: Bearer <token>` dan body `{hostname, nomor_seri, os, ip_lokal[], uptime_detik, versi_agent, cpu_persen, ram_persen, ram_total_mb, drive[], disk[], cek}`, maksimal 16 KB. Balasannya 204, atau 200 berisi `{cek[]}` untuk penjaga cabang (FR-19). Isi `drive[]` dan `disk[]` mengikuti BR-20. Laporan tidak disimpan satu per satu; server hanya memperbarui data agent dan menghitung ulang `perlu_dicek` (BR-21). Tugas latar belakang memeriksa setiap 60 detik dan mencatat perubahan status.
 - Kriteria penerimaan:
   - AC-06.1 Given status agent "offline", When laporan valid diterima jam 10:00:00 (jam server), Then status menjadi "online", `terakhir_melapor` = 10:00:00, dan riwayat "online 10:00:00" tercatat.
   - AC-06.2 Given laporan terakhir jam 10:00:00 dan status "online", When pemeriksaan berjalan jam 10:05:30, Then status menjadi "offline" dan riwayat "offline" dicatat dengan waktu 10:00:00.
@@ -231,8 +252,8 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 ### FR-07: Dashboard monitoring
 - Peran: Superadmin, IT; Viewer (lihat)
 - Prioritas: Wajib
-- Terkait: BR-02, BR-03, BR-21, EC-02, EC-07, NFR-05, NFR-07, NFR-12
-- Deskripsi: Ringkasan saja, tanpa daftar per perangkat; setiap angka bertautan ke daftar yang sudah difilter. Aset dipensiunkan tidak dihitung. Isinya: (1) jumlah aset Bermasalah dan di berapa cabang, persentase online, strip dan jumlah per status pantau (Online, Bermasalah, Tidak melapor, Tidak dipantau), lalu total aset, Perlu dicek (BR-21), Rusak, dan Belum lengkap; (2) kesehatan per cabang, yang paling bermasalah di atas, paling banyak 6 baris; (3) jumlah aset per jenis beserta yang rusak; (4) aktivitas IT bulan ini, bulan lalu, dan per hari selama 14 hari terakhir (WIB). Bisa difilter per klien. Memuat ulang otomatis setiap 60 detik. Superadmin melihat banner jika backup otomatis terakhir gagal.
+- Terkait: FR-21, FR-22, FR-24, FR-25, BR-02, BR-03, BR-21, EC-02, EC-07, NFR-05, NFR-07, NFR-12
+- Deskripsi: Ringkasan saja, tanpa daftar per perangkat; setiap angka bertautan ke daftar yang sudah difilter. Aset dipensiunkan tidak dihitung. Isinya: (1) jumlah aset Bermasalah dan di berapa cabang, persentase online, strip dan jumlah per status pantau (Online, Bermasalah, Tidak melapor, Tidak dipantau), lalu total aset, Perlu dicek (BR-21), Rusak, Belum lengkap, serta Tiket belum selesai (FR-25), Windows tidak didukung (FR-22), dan Sparepart belum dicatat (FR-21) jika ada; (2) kesehatan per cabang, yang paling bermasalah di atas, paling banyak 6 baris; (3) jumlah aset per jenis beserta yang rusak; (4) aktivitas IT bulan ini, bulan lalu, dan per hari selama 14 hari terakhir (WIB). Bisa difilter per klien. Memuat ulang otomatis setiap 60 detik. Superadmin melihat banner jika backup otomatis terakhir gagal atau kabar Telegram tidak terkirim.
 - Kriteria penerimaan (semua contoh: cabang WIB kecuali disebut lain, status agent "offline"):
   - AC-07.1 Given aset dengan jadwal Sen–Sab 08:00–16:00, terakhir melapor Senin 09:00, When dashboard dibuka Senin 09:30, Then aset dihitung Bermasalah (merah) dan di daftar aset tampil "Bermasalah, terakhir melapor 30 menit lalu".
   - AC-07.2 Given aset yang sama, When dibuka Senin 17:00, Then tampil abu-abu "Tidak melapor".
@@ -248,8 +269,8 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 ### FR-08: Catatan aktivitas
 - Peran: Superadmin, IT; Viewer (lihat)
 - Prioritas: Wajib
-- Terkait: BR-06, BR-11
-- Deskripsi: Mencatat pekerjaan IT. Cabang wajib diisi, aset boleh kosong (A-07). Jenis: perbaikan, instalasi, maintenance, lainnya. Teknisi = pengguna yang mencatat. Tombol "Ekspor Excel" di daftar aktivitas mengunduh semua aktivitas yang cocok dengan filter saat itu (tanpa batas halaman) sebagai .xlsx untuk laporan, berkolom Tanggal kerja, Jenis, Klien, Cabang, Aset, Kode aset, Teknisi, dan Keterangan lengkap. Tanggal kerja berupa tanggal Excel dan baris judul punya filter, jadi bisa dipilah per bulan di Excel. Daftar dan ekspor bisa dibatasi per periode: per tahun, per bulan, atau per tanggal (dari–sampai), dengan tautan cepat Hari ini, Bulan ini, dan Tahun ini (WIB). Panel ringkasan di atas daftar menghitung aktivitas pada periode dan filter itu per jenis, cabang, dan teknisi, ditambah per bulan untuk periode tahun.
+- Terkait: FR-25, BR-06, BR-11, BR-28
+- Deskripsi: Mencatat pekerjaan IT. Pekerjaan dari tiket tercatat sendiri saat tiketnya selesai (BR-28). Cabang wajib diisi, aset boleh kosong (A-07). Jenis: perbaikan, instalasi, maintenance, lainnya. Teknisi = pengguna yang mencatat. Tombol "Ekspor Excel" di daftar aktivitas mengunduh semua aktivitas yang cocok dengan filter saat itu (tanpa batas halaman) sebagai .xlsx untuk laporan, berkolom Tanggal kerja, Jenis, Klien, Cabang, Aset, Kode aset, Teknisi, dan Keterangan lengkap. Tanggal kerja berupa tanggal Excel dan baris judul punya filter, jadi bisa dipilah per bulan di Excel. Daftar dan ekspor bisa dibatasi per periode: per tahun, per bulan, atau per tanggal (dari–sampai), dengan tautan cepat Hari ini, Bulan ini, dan Tahun ini (WIB). Panel ringkasan di atas daftar menghitung aktivitas pada periode dan filter itu per jenis, cabang, dan teknisi, ditambah per bulan untuk periode tahun.
 - Kriteria penerimaan:
   - AC-08.1 Given IT "sari" mencatat "Ganti toner" berjenis perbaikan untuk aset Printer Lt.2, When disimpan, Then aktivitas muncul di riwayat aset dan daftar aktivitas cabang dengan teknisi "sari".
   - AC-08.2 Given keterangan kosong, When disimpan, Then ditolak dengan pesan "Keterangan wajib diisi"; Given tanggal kerja besok (zona cabang), Then ditolak dengan pesan "Tanggal kerja tidak boleh di masa depan".
@@ -405,17 +426,82 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
   - AC-19.6 Given server mengirim alamat internet, loopback, atau 169.254.x.x, Then agent tidak mengeceknya.
   - AC-19.7 Given IT yang tidak boleh melihat data jaringan, When membuka dan menyimpan form printer, Then alamat IP tidak ada di HTML dan tidak terhapus.
 
+### FR-21: Komponen, sparepart, dan riwayat perubahan aset
+- Peran: sistem (dari laporan agent); Superadmin, IT (catat); Viewer (lihat di detail aset)
+- Prioritas: Wajib
+- Terkait: FR-04, FR-06, FR-09, FR-15, BR-05, BR-11, BR-20, BR-22, BR-25, BR-26, EC-12, EC-25, EC-36
+- Deskripsi: RAM, disk, VGA, prosesor, motherboard, dan power supply dicatat sebagai barang, jadi yang sudah bukan bagian dari sebuah PC tetap diketahui asalnya, kapan dilepas, dan ke mana perginya. Yang terbaca agent tercatat sendiri. Power supply, casing, dan komponen perangkat tanpa agent ditambah manual di detail aset. Panel "Komponen" di detail aset berisi yang terpasang dan yang pernah terpasang. Menu Sparepart berisi semua yang sudah dilepas, dengan pencarian (nama, nomor seri, aset asal) dan filter (klien, cabang, jenis, keadaan); tanpa filter keadaan, yang tampil hanya yang belum dicatat dan yang disimpan. Panel "Riwayat perubahan" di detail aset berisi 20 perubahan terakhir pada nama, alias, jenis, status, cabang, pemakai, merek, model, dan nomor seri: siapa, kapan, isi lama, dan isi baru. Sumbernya log audit, jadi paling lama 365 hari.
+- Kriteria penerimaan:
+  - AC-21.1 Given PC yang komponennya belum tercatat, When laporan pertama tiba, Then semua isinya tercatat tanpa tanggal pasang, dan tidak ada yang dianggap baru dipasang.
+  - AC-21.2 Given PC berisi satu keping RAM 8 GB, When keping kedua dipasang, Then keping itu tercatat "Dipasang 25 Des 2026" dan audit `agent.komponen` mencatatnya.
+  - AC-21.3 Given RAM 8 GB diganti 16 GB, When agent melapor, Then yang 16 GB tercatat dipasang, dan yang 8 GB masuk Sparepart sebagai "Belum dicatat" serta dihitung di beranda.
+  - AC-21.4 Given komponen yang dilepas dan belum dicatat, When terbaca lagi di PC yang sama dalam 24 jam, Then dianggap tidak pernah dilepas; When lebih dari 24 jam, Then pelepasannya tetap jadi riwayat.
+  - AC-21.5 Given disk dilepas dari PC-01, When nomor serinya terbaca di PC-02 milik klien yang sama, Then catatannya di PC-01 menjadi "Dipasang di PC-02" tanpa diisi siapa pun. PC milik klien lain tidak dihubungkan, supaya namanya tidak bocor.
+  - AC-21.6 Given laporan yang daftar RAM atau disknya kosong, atau tanpa `spek`, Then tidak ada yang dianggap dilepas.
+  - AC-21.7 Given disk USB dicolok lalu dicabut, Then tidak pernah tercatat sebagai komponen.
+  - AC-21.8 Given power supply yang dicatat manual di PC-01, When IT memilih "Dipasang di aset lain" PC-02, Then power supply itu tercatat terpasang di PC-02; aset klien lain ditolak.
+  - AC-21.9 Given RAM yang terpasang dan terbaca agent, When IT mengubahnya, Then hanya catatannya yang berubah.
+  - AC-21.10 Given Viewer, When membuka detail aset, Then komponen tampil tanpa catatannya; When membuka `/sparepart` atau form komponen, Then ditolak 403.
+  - AC-21.11 Given IT "sari" mengganti pemakai dari Budi ke Rina dan mengubah harga beli, When detail aset dibuka, Then Riwayat perubahan menyebut sari, waktunya, Budi, dan Rina. Harga beli, catatan, alamat IP, dan ID RustDesk tidak tampil di sana untuk siapa pun (BR-22).
+
+### FR-22: Windows yang tidak didukung lagi
+- Peran: sistem; Superadmin, IT, Viewer (lihat)
+- Prioritas: Wajib
+- Terkait: FR-04, FR-07, FR-15
+- Deskripsi: Dari nama dan versi Windows di laporan agent, PantauIT menunjukkan sampai kapan Microsoft memberi update keamanan. Tanggalnya tampil di detail aset, yang sudah lewat dihitung di beranda dan bisa difilter di daftar aset, dan ekspor Excel berisi kolom `sistem_operasi`. Tabel tanggalnya ada di kode, diambil dari halaman Microsoft Lifecycle, dan ditambah lewat rilis saat Microsoft mengeluarkan versi baru; versi yang belum ada di tabel tidak ditandai. Perpanjangan berbayar (ESU) tidak bisa dibaca agent, jadi PC yang ikut ESU tetap ditandai.
+- Kriteria penerimaan:
+  - AC-22.1 Given PC Windows 10 Pro 22H2 (habis 14 Okt 2025), PC Windows 11 Pro 25H2 (sampai 12 Okt 2027), dan server Ubuntu, When beranda dibuka 25 Des 2026, Then "Windows tidak didukung" berisi 1, dan menekannya membuka daftar berisi PC Windows 10 itu saja.
+
+### FR-23: Jadwal cabang dan hari libur
+- Peran: Superadmin (jadwal cabang); Superadmin, IT (hari libur)
+- Prioritas: Wajib
+- Terkait: FR-03, FR-04, FR-05, FR-13, FR-24, BR-02, BR-03, BR-19, BR-27, EC-38
+- Deskripsi: Jadwal pantau cukup diisi sekali di form cabang. Tiap aset memilih "Ikuti jadwal cabang", "Jadwal sendiri", atau "Tanpa jadwal". Aset baru, termasuk dari agent dan impor, mengikuti jadwal cabang, kecuali HP dan perangkat Android karena biasa dimatikan kapan saja. Saat update dari versi sebelum 1.12.0, aset tanpa jadwal selain HP juga jadi mengikuti jadwal cabang; tidak ada yang berubah sampai jadwal cabang diisi. Menu Hari libur berisi nama, tanggal mulai, tanggal selesai, dan cakupan: semua klien, satu klien, atau satu cabang. Selama libur, perangkat yang mati tampil "Tidak melapor", bukan "Bermasalah", dan tidak dikabarkan ke Telegram. Libur tidak diubah, tapi dihapus lalu ditambah lagi; yang sudah lewat hanya ada di log audit.
+- Kriteria penerimaan:
+  - AC-23.1 Given jadwal cabang Medan sedang berlaku dan tiga PC di sana mati: satu mengikuti jadwal cabang, satu berjadwal sendiri yang sedang tidak berlaku, satu tanpa jadwal, When daftar aset dibuka, Then hanya PC pertama yang Bermasalah.
+  - AC-23.2 Given 40 aset mengikuti jadwal cabang, When jadwal cabang diubah, Then semuanya langsung memakai jadwal baru tanpa diubah satu per satu.
+  - AC-23.3 Given hari ini libur untuk cabang Medan, When daftar aset dibuka, Then tidak ada aset Medan yang Bermasalah dan detail asetnya menyebut nama liburnya; cabang lain tidak berubah.
+
+### FR-24: Notifikasi Telegram
+- Peran: sistem (mengirim); pengelola server (menyalakan lewat `.env`)
+- Prioritas: Wajib
+- Terkait: FR-07, FR-10, FR-21, FR-23, FR-25, BR-02, BR-14, BR-21, EC-01, EC-02, EC-37, EC-39
+- Deskripsi: Jika `TELEGRAM_TOKEN` dan `TELEGRAM_CHAT_ID` diisi, server mengirim kabar ke satu grup atau chat saat ada masalah baru dan saat masalahnya selesai: perangkat Bermasalah, satu cabang mati bersamaan, alasan Perlu dicek yang baru, komponen yang tidak terbaca lagi, laporan orang cabang lewat link, dan backup otomatis yang gagal. Diperiksa setiap 60 detik, dan satu pesan berisi semua kabar baru, dikelompokkan per cabang. Yang sudah dikabarkan disimpan di database, jadi tidak terkirim dua kali walau server dinyalakan ulang. Aset berstatus rusak, di luar jadwal, atau sedang libur tidak dikabarkan mati. Isi pesan: nama klien, cabang, dan aset beserta aliasnya, tanpa IP address dan pemakai; untuk laporan orang cabang juga nama pelapor, perangkat, masalahnya, dan alamat tiketnya. Dikirim lewat `curl.exe` bawaan Windows; tokennya lewat stdin, jadi tidak tampil di daftar proses.
+- Kriteria penerimaan:
+  - AC-24.1 Given KASIR-2 terakhir melapor 10:05 di dalam jadwalnya, When 7 menit berlalu, Then terkirim satu kabar "KASIR-2 tidak melapor sejak 10:05"; When online lagi, Then satu kabar lagi.
+  - AC-24.2 Given semua perangkat cabang Medan berhenti melapor bersamaan, Then terkirim satu kabar untuk cabang itu, dan satu lagi saat pulih; perangkat yang 15 menit kemudian masih mati dikabarkan sendiri.
+  - AC-24.3 Given pengiriman gagal, When menit berikutnya, Then dicoba lagi dan kabarnya tidak hilang.
+  - AC-24.4 Given "Drive C: sisa 9%" sudah dikabarkan, When turun ke 8%, Then tidak dikabarkan lagi; begitu juga jika hilang lalu muncul lagi dalam 24 jam.
+  - AC-24.5 Given komponen tidak terbaca lagi selama 90 menit dan belum dicatat ke mana, Then dikabarkan sekali.
+  - AC-24.6 Given orang cabang melapor lewat link, Then dikabarkan sekali beserta alamat tiketnya; tiket yang dicatat IT sendiri tidak dikabarkan.
+
+### FR-25: Tiket
+- Peran: Superadmin, IT; pelapor (tanpa login)
+- Prioritas: Wajib
+- Terkait: FR-03, FR-07, FR-08, FR-24, BR-04, BR-05, BR-28, BR-29, EC-12, EC-13, EC-40
+- Deskripsi: Tiket = masalah yang belum beres. IT mencatatnya dari WA atau telepon (cabang, aset jika tahu, pelapor, masalah), atau orang cabang mengirimnya sendiri lewat link laporan cabangnya: nama, perangkat jika tahu, dan masalahnya. Status: Baru, Dikerjakan, Selesai, Batal. Daftar menampilkan yang belum selesai, dengan yang baru dan paling lama menunggu di atas; bisa difilter per status, klien, cabang, dan aset, dan diekspor ke Excel beserta lama penanganannya. Panel "Paling sering dilaporkan" menghitung aset yang dilaporkan lebih dari sekali dalam 90 hari terakhir, tanpa yang batal. Tiket yang belum selesai juga tampil di detail aset dan halaman cabang, dan jumlahnya di dashboard. Setiap tiket punya halaman status sendiri untuk pelapor, tanpa login. Isi laporan tidak bisa diubah; yang salah dibatalkan atau dihapus Superadmin.
+- Kriteria penerimaan:
+  - AC-25.1 Given aset PRN-KASIR di cabang Medan, When IT mencatat tiket dari detail asetnya, Then tiket berstatus Baru di cabang Medan; pelapor kosong atau masalah kurang dari 5 karakter ditolak.
+  - AC-25.2 Given kode yang salah, kode pendaftaran agent, link yang sudah diganti atau dimatikan, atau cabang nonaktif, When `/lapor/KODE` dibuka, Then 404 "Link tidak berlaku" tanpa nama klien atau cabang.
+  - AC-25.3 Given link laporan cabang Medan, When Rina mengirim "Kertas nyangkut", Then tiket Baru tercatat dan Rina dialihkan ke halaman statusnya; isian yang ditolak tidak hilang dari form.
+  - AC-25.4 Given IT menyimpan tiket sebagai Dikerjakan dengan keterangan "Menunggu roller", Then halaman pelapor menampilkan status dan keterangan itu, tanpa nama teknisi dan nama aset.
+  - AC-25.5 Given tiket untuk PRN-KASIR, When ditutup sebagai Selesai dengan keterangan "Ganti roller", Then tepat satu aktivitas tercatat di aset itu atas nama yang menutup; tanpa keterangan ditolak, dan tiketnya tidak berubah.
+  - AC-25.6 Given tiket Selesai, When dibuka lagi, Then statusnya Dikerjakan, aktivitas lamanya tetap, dan menutupnya lagi mencatat aktivitas baru. Batal wajib beralasan dan tidak mencatat aktivitas.
+  - AC-25.7 Given tiket Baru umur 1 dan 2 hari serta satu Dikerjakan, When daftar dibuka, Then urutannya Baru 2 hari, Baru 1 hari, lalu Dikerjakan.
+  - AC-25.8 Given tiket dilaporkan 09:00 dan ditutup 12:30, When diekspor, Then kolom Lama berisi angka 3,5 jam dan waktunya dalam zona cabang.
+  - AC-25.9 Given tiket dicatat, diubah, atau dihapus, Then audit mencatatnya; laporan dari link tampil sebagai "Link laporan", dan kode link tidak pernah tercatat.
+
 ## 7. Aturan Bisnis
 | ID | Aturan | Contoh |
 |---|---|---|
 | BR-01 | Agent "online" jika laporan terakhir ≤ 5 menit lalu (`BATAS_TIDAK_MELAPOR_MENIT=5`). Android ditambah 15 menit karena hanya melapor tiap 5 menit dan bisa ditunda mode hemat baterai (FR-17). Pemeriksaan berjalan setiap 60 detik. | Lapor 10:00, cek 10:05:30 → offline |
 | BR-02 | Status pantau yang tampil: **Online** (hijau) = agent aktif dan status "online". **Bermasalah** (merah) = agent aktif, status "offline", dan sekarang di dalam jadwal efektif. **Tidak melapor** (abu-abu) = agent aktif, status "offline", dan di luar jadwal efektif atau tanpa jadwal. **Tidak dipantau** = tidak ada agent aktif. Untuk aset yang dicek penjaga cabang (FR-19), hasil cek menggantikan status agent: menjawab = "online", tidak menjawab = "offline", tidak ada hasil cek yang masih baru = Tidak dipantau (BR-23). | Lihat AC-07.1–07.5 |
-| BR-03 | Jadwal pantau per aset: hari (Sen–Min) + jam mulai + jam selesai, dalam zona waktu cabang. Jadwal dimulai pada hari yang dicentang. Jam selesai < jam mulai berarti lewat tengah malam. Jam mulai = jam selesai ditolak. Jadwal efektif = [jam mulai + 15 menit, jam selesai). | Senin 06:00–02:00 berlaku sampai Selasa 02:00 |
+| BR-03 | Jadwal pantau: hari (Sen–Min) + jam mulai + jam selesai, dalam zona waktu cabang. Aset memakai jadwalnya sendiri, atau jadwal cabangnya jika mengikuti cabang (FR-23). Jadwal dimulai pada hari yang dicentang. Jam selesai < jam mulai berarti lewat tengah malam. Jam mulai = jam selesai ditolak. Jadwal efektif = [jam mulai + 15 menit, jam selesai), dan tidak berlaku selama hari libur (BR-27). | Senin 06:00–02:00 berlaku sampai Selasa 02:00 |
 | BR-04 | Superadmin dan IT mengakses semua klien. Viewer mengakses semua klien, atau hanya klien dan cabang yang dipilih. Data di luar itu → 404. | Viewer dibatasi Klien A → aset Klien B = 404 |
-| BR-05 | Hapus aset permanen hanya oleh Superadmin dan hanya untuk aset tanpa aktivitas. Selain itu, aset dipensiunkan. | Aset dengan 2 aktivitas → ditolak |
+| BR-05 | Hapus aset permanen hanya oleh Superadmin dan hanya untuk aset tanpa aktivitas dan tanpa tiket (FR-25) yang tidak menjadi asal sparepart (FR-21). Selain itu, aset dipensiunkan. | Aset dengan 2 aktivitas → ditolak |
 | BR-06 | Aktivitas bisa diubah oleh pembuatnya atau Superadmin; hanya Superadmin yang bisa menghapus. Viewer tidak bisa mengubah, walau dulu ia IT yang mencatatnya. | Doni ubah aktivitas Sari → 403 |
 | BR-07 | Pengguna, klien, dan cabang tidak bisa dihapus, hanya dinonaktifkan. Minimal 1 Superadmin aktif. | |
-| BR-08 | Saat agent mendaftar: jika nomor seri tidak termasuk "nomor seri sampah" (EC-03) dan cocok dengan aset di klien yang sama → tautkan ke aset itu. Jika nomor seri kosong atau sampah dan `token_lama` milik aset di klien yang sama → tautkan ke aset itu. Selain itu → buat aset baru (nama = hostname, jenis "pc" atau "hp" untuk Android, cabang dari kode, `perlu_dilengkapi` = 1). | Lihat AC-05.1, AC-05.2, AC-05.5 |
+| BR-08 | Saat agent mendaftar: jika nomor seri tidak termasuk "nomor seri sampah" (EC-03) dan cocok dengan aset di klien yang sama → tautkan ke aset itu. Jika nomor seri kosong atau sampah dan `token_lama` milik aset di klien yang sama → tautkan ke aset itu. Selain itu → buat aset baru (nama = hostname, jenis "pc" atau "hp" untuk Android, cabang dari kode, mengikuti jadwal cabang kecuali Android, `perlu_dilengkapi` = 1). | Lihat AC-05.1, AC-05.2, AC-05.5 |
 | BR-09 | Satu aset maksimal punya 1 agent aktif. Pendaftaran ulang mencabut token lama. | |
 | BR-10 | Nomor seri unik per klien jika diisi; disimpan huruf besar tanpa spasi di awal/akhir. | "5cg1234xyz " = "5CG1234XYZ" |
 | BR-11 | Retensi: riwayat status 90 hari, log audit 365 hari, percobaan login/daftar 1 hari, backup otomatis 14 terbaru, backup sebelum-restore 5 terbaru. Pembersihan berjalan setiap hari setelah backup otomatis. | |
@@ -426,11 +512,16 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 | BR-16 | Aset hanya bisa dipindah ke cabang lain di klien yang sama. | |
 | BR-17 | Pendaftaran agent dibatasi 10 percobaan gagal per IP per jam. | |
 | BR-18 | Harga beli: bilangan bulat Rupiah 0–10.000.000.000, boleh kosong. Input boleh memakai "Rp", spasi, titik pemisah ribuan, dan akhiran ",00" atau ",0"; selain itu ditolak. | "Rp 7.250.000,00" → 7250000; "1.250,50" → ditolak |
-| BR-19 | Import CSV: semua baris tersimpan atau tidak sama sekali. Maksimal 2.000 baris dan 2 MB per file. Hanya menambah aset baru, tidak mengubah aset yang sudah ada. Klien dan cabang dicocokkan berdasarkan nama (huruf besar/kecil dan spasi di ujung diabaikan) dan harus aktif. Jadwal pantau tidak ikut diimpor. Error ditampilkan per baris, maksimal 100 error pertama. | Lihat AC-13.1–13.8 |
-| BR-20 | Isi kondisi PC: `cpu_persen` = rata-rata sejak laporan sebelumnya (0–100). `ram_persen` = terpakai ÷ total (0–100). `drive[]` = drive lokal tetap saja (bukan USB, jaringan, atau CD), maks 26 item `{huruf, total_gb, sisa_persen}`; `huruf` = "C" di Windows, tempat pasang seperti "/home" di OS lain (1–100 karakter). `disk[]` = disk fisik, maks 16 item `{model, jenis: ssd/hdd/lain, kesehatan: sehat/peringatan/rusak/tidak_diketahui, suhu_c, aus_persen}`; `suhu_c` dan `aus_persen` boleh kosong. Kesehatan disk dari penilaian Windows sendiri, dibaca agent maks 1 kali per 60 menit. `disk[].total_gb` = kapasitas disk dalam GB desimal (seperti di label disk), boleh kosong. `spek` (boleh tidak ada) = `{pabrikan, model, motherboard, bios, cpu, cpu_core, cpu_thread, ram[] maks 16 {kapasitas_mb, kecepatan_mhz}, gpu[] maks 4, os_build, nic[] maks 8 {nama, mac}, rustdesk}`; `rustdesk` = 6–32 huruf, angka, strip, atau garis bawah; setiap teks 1–100 karakter dan setiap isi boleh kosong. Hanya nilai terakhir yang disimpan. | Lihat AC-14.1–14.3, AC-15.1 |
+| BR-19 | Import CSV: semua baris tersimpan atau tidak sama sekali. Maksimal 2.000 baris dan 2 MB per file. Hanya menambah aset baru, tidak mengubah aset yang sudah ada. Klien dan cabang dicocokkan berdasarkan nama (huruf besar/kecil dan spasi di ujung diabaikan) dan harus aktif. Jadwal pantau tidak ikut diimpor: aset impor mengikuti jadwal cabangnya, kecuali HP. Error ditampilkan per baris, maksimal 100 error pertama. | Lihat AC-13.1–13.8 |
+| BR-20 | Isi kondisi PC: `cpu_persen` = rata-rata sejak laporan sebelumnya (0–100). `ram_persen` = terpakai ÷ total (0–100). `drive[]` = drive lokal tetap saja (bukan USB, jaringan, atau CD), maks 26 item `{huruf, total_gb, sisa_persen}`; `huruf` = "C" di Windows, tempat pasang seperti "/home" di OS lain (1–100 karakter). `disk[]` = disk fisik, maks 16 item `{model, jenis: ssd/hdd/lain, kesehatan: sehat/peringatan/rusak/tidak_diketahui, suhu_c, aus_persen}`; `suhu_c` dan `aus_persen` boleh kosong. Kesehatan disk dari penilaian Windows sendiri, dibaca agent maks 1 kali per 60 menit. `disk[].total_gb` = kapasitas disk dalam GB desimal (seperti di label disk), boleh kosong. `disk[].nomor_seri` boleh kosong, dan selalu kosong untuk disk USB (FR-21). `spek` (boleh tidak ada) = `{pabrikan, model, motherboard, bios, cpu, cpu_core, cpu_thread, ram[] maks 16 {kapasitas_mb, kecepatan_mhz, nama, nomor_seri}, gpu[] maks 4, os_build, nic[] maks 8 {nama, mac}, rustdesk}`; `rustdesk` = 6–32 huruf, angka, strip, atau garis bawah; setiap teks 1–100 karakter dan setiap isi boleh kosong. Hanya nilai terakhir yang disimpan. | Lihat AC-14.1–14.3, AC-15.1 |
 | BR-21 | Aset "Perlu dicek" (kuning) jika punya agent aktif dan laporan terakhirnya memenuhi salah satu: kesehatan disk peringatan atau rusak; sisa drive < `BATAS_DISK_SISA_PERSEN` (10); suhu disk ≥ `BATAS_SUHU_DISK_C` (60); keausan SSD ≥ `BATAS_AUS_SSD_PERSEN` (90). CPU dan RAM tidak memicu. Tidak bergantung pada status pantau: aset bisa Bermasalah dan Perlu dicek sekaligus. | Drive D: sisa 9% → Perlu dicek |
 | BR-22 | Data sensitif disaring di server, bukan hanya disembunyikan di tampilan. IP lokal, IP publik, alamat IP aset (FR-19), MAC, dan hostname: Superadmin selalu melihat; IT melihat kecuali disembunyikan; Viewer tidak melihat kecuali diizinkan. Harga beli: Viewer tidak melihat kecuali diizinkan. Catatan aset: Viewer tidak pernah melihat, karena teks bebas bisa berisi password. Kolom yang tidak boleh dilihat tidak ada di Excel. | Nama aset yang sama dengan hostname tetap tampil |
 | BR-23 | Penjaga cabang: maksimal 1 per cabang, dan hanya mengecek alamat aset di cabangnya sendiri, maksimal 100 alamat. Alamatnya harus IPv4 jaringan lokal (10.x.x.x, 172.16–31.x.x, 192.168.x.x); diperiksa server saat disimpan dan diperiksa lagi oleh agent, jadi server yang dibobol tidak bisa menyuruh agent menghubungi internet. Selain ping, agent tidak menerima perintah apa pun. Mati = 3 cek berturut-turut tidak dijawab; jeda lebih dari 5 menit (`BATAS_TIDAK_MELAPOR_MENIT`) mengulang hitungan. Hasil cek berlaku 5 menit, setelah itu dianggap tidak diketahui. | Penjaga mati → printernya Tidak dipantau, bukan merah |
+| BR-25 | Komponen dari agent (motherboard, prosesor, RAM, disk, VGA) mengikuti laporan: yang baru terbaca = dipasang, yang tidak terbaca lagi = dilepas, asalkan komponen sejenis masih terbaca di laporan itu. Dicocokkan lewat nomor seri; jika salah satunya tidak punya, lewat kapasitas dan nama. Nomor seri bawaan pabrik ("00000000") dan yang kembar di satu PC dianggap kosong. Tidak dicatat: grafis bawaan prosesor, disk tanpa nomor seri, mesin virtual, dan Android. | Lihat AC-21.1–21.7 |
+| BR-26 | Keadaan komponen yang dilepas: belum dicatat, disimpan, dipasang di aset lain (klien yang sama), rusak, dibuang atau dijual, atau hilang. Jika dipasang di aset lain, komponennya langsung tercatat di aset itu, kecuali yang terbaca agent (RAM, disk, dan seterusnya) di PC ber-agent: itu menunggu laporan agent-nya. Hanya Superadmin yang bisa menghapus catatan komponen. | Lihat AC-21.8 |
+| BR-27 | Selama hari libur, jadwal pantau aset di cabang itu tidak berlaku. Yang dihitung adalah hari jadwalnya dimulai, dalam zona waktu cabang. | Libur 25 Des, jadwal 18:00–02:00: yang mulai 24 Des tetap dipantau sampai 25 Des 02:00, yang mulai 25 Des tidak |
+| BR-28 | Menutup tiket sebagai Selesai mencatat satu aktivitas di transaction yang sama: aset atau cabang tiketnya, jenis dan tanggal yang dipilih, dan keterangannya, atas nama yang menutup. Batal tidak mencatat apa pun. Tiket yang sudah ditutup hanya bisa dibuka lagi. Dikerjakan tanpa memilih teknisi = atas nama yang menyimpan. | Lihat AC-25.5, AC-25.6 |
+| BR-29 | Link laporan cabang memakai kode acak 12 karakter yang terpisah dari kode pendaftaran agent. Hanya Superadmin yang membuat, mengganti, atau mematikannya; kode lama langsung tidak berlaku. Link tidak berlaku selama cabang atau kliennya nonaktif. Maksimal 10 laporan per cabang per jam lewat link. Halaman tanpa login tidak menampilkan daftar aset, nama teknisi, atau tiket lain, dan tidak diindeks mesin pencari. | Laporan ke-11 dalam sejam → ditolak, isiannya tetap ada |
 
 ## 8. Struktur Data
 Konvensi SQLite:
@@ -508,6 +599,8 @@ Sisa baris milik akun IT dari versi server sebelum 1.6.0 diabaikan.
 | alamat | TEXT | Tidak | maks 500 karakter |
 | utc_offset_menit | INTEGER | Ya | 420 (WIB) / 480 (WITA) / 540 (WIT); default 420 |
 | kode_pendaftaran | TEXT | Ya | unik, 12 karakter dari A–Z dan 2–9 tanpa O, I, 0, 1 (supaya tidak salah baca) |
+| jadwal_hari, jadwal_mulai, jadwal_selesai | sama dengan di aset | | jadwal bawaan untuk aset yang mengikuti cabang (FR-23, migration `0008`); jadwal_hari 0 = belum diatur |
+| kode_laporan | TEXT | Tidak | unik, 12 karakter seperti kode_pendaftaran; kosong = link laporan mati (BR-29, migration `0010`) |
 | aktif | INTEGER | Ya | 0/1, default 1 |
 | created_at, updated_at | TEXT (UTC) | Ya | otomatis |
 
@@ -539,9 +632,10 @@ Alasan memakai offset menit, bukan nama zona waktu: Indonesia tidak memakai dayl
 | harga_beli | INTEGER | Tidak | Rupiah, 0–10.000.000.000 (BR-18) |
 | status | TEXT | Ya | `aktif` / `rusak` / `dipensiunkan`; default `aktif` |
 | perlu_dilengkapi | INTEGER | Ya | 0/1, default 0; 1 jika dibuat otomatis oleh agent; kembali 0 saat aset disimpan lewat form |
-| jadwal_hari | INTEGER | Ya | bitmask 0–127 (Sen=1, Sel=2, Rab=4, Kam=8, Jum=16, Sab=32, Min=64); 0 = tanpa jadwal |
+| jadwal_hari | INTEGER | Ya | bitmask 0–127 (Sen=1, Sel=2, Rab=4, Kam=8, Jum=16, Sab=32, Min=64); 0 = tanpa jadwal sendiri |
 | jadwal_mulai | TEXT `HH:MM` | Bersyarat | wajib jika jadwal_hari > 0 |
 | jadwal_selesai | TEXT `HH:MM` | Bersyarat | wajib jika jadwal_hari > 0; ≠ jadwal_mulai |
+| ikut_cabang | INTEGER | Ya | 0/1, default 1; hanya berarti selama jadwal_hari = 0: 1 = mengikuti jadwal cabang, 0 = tanpa jadwal (migration `0008`) |
 | catatan | TEXT | Tidak | maks 1.000 karakter |
 | versi | INTEGER | Ya | naik 1 setiap disimpan (EC-12) |
 | created_at, updated_at | TEXT (UTC) | Ya | otomatis |
@@ -572,6 +666,36 @@ Alasan memakai offset menit, bukan nama zona waktu: Indonesia tidak memakai dayl
 | didaftarkan_at | TEXT (UTC) | Ya | |
 | dicabut_at | TEXT (UTC) | Tidak | |
 
+### Tabel: komponen
+Satu baris = satu barang selama terpasang di satu aset. Pindah aset = baris lama ditutup, lalu baris baru di aset tujuan (FR-21, migration `0007`).
+
+| Kolom | Tipe | Wajib | Aturan |
+|---|---|---|---|
+| id | INTEGER PK | Ya | otomatis; tidak dipakai ulang |
+| aset_id | INTEGER FK aset | Ya | `ON DELETE CASCADE`; index (aset_id) |
+| jenis | TEXT | Ya | `motherboard` / `cpu` / `ram` / `disk` / `gpu` / `psu` / `lainnya` |
+| nama | TEXT | Ya | maks 100 karakter; "" = RAM dari agent lama, yang diketahui hanya kapasitasnya |
+| kapasitas | INTEGER | Tidak | > 0; RAM dalam MB, disk dalam GB |
+| nomor_seri | TEXT | Tidak | 1–100 karakter; index parsial. Tidak unik (EC-36) |
+| otomatis | INTEGER | Ya | 1 = dari laporan agent, 0 = dicatat manual |
+| dipasang | TEXT (tanggal) | Tidak | tanggal di zona cabang; kosong = sudah ada saat komponen aset itu pertama dicatat |
+| dilepas_at | TEXT (UTC) | Tidak | kosong = masih terpasang; index parsial |
+| nasib | TEXT | Tidak | `disimpan` / `dipindah` / `rusak` / `dibuang` / `hilang` (BR-26); kosong = belum dicatat |
+| pindah_ke | INTEGER FK aset | Tidak | `ON DELETE SET NULL` |
+| asal_id | INTEGER FK komponen | Tidak | terisi jika baris ini dibuat dari form saat komponen itu dipindah ke sini; `ON DELETE SET NULL` |
+| catatan | TEXT | Tidak | maks 500 karakter |
+| versi | INTEGER | Ya | naik 1 setiap berubah (EC-12) |
+
+### Tabel: libur
+| Kolom | Tipe | Wajib | Aturan |
+|---|---|---|---|
+| id | INTEGER PK | Ya | otomatis (migration `0008`) |
+| nama | TEXT | Ya | 1–100 karakter |
+| mulai, selesai | TEXT (tanggal) | Ya | selesai ≥ mulai; keduanya ikut libur |
+| klien_id | INTEGER FK klien | Tidak | kosong = semua klien |
+| cabang_id | INTEGER FK cabang | Tidak | kosong = semua cabang klien itu; harus cabang milik klien_id |
+| created_at | TEXT (UTC) | Ya | otomatis |
+
 ### Tabel: riwayat_status
 | Kolom | Tipe | Wajib | Aturan |
 |---|---|---|---|
@@ -593,6 +717,25 @@ Alasan memakai offset menit, bukan nama zona waktu: Indonesia tidak memakai dayl
 | versi | INTEGER | Ya | naik 1 setiap disimpan |
 | created_at, updated_at | TEXT (UTC) | Ya | otomatis |
 
+### Tabel: tiket
+| Kolom | Tipe | Wajib | Aturan |
+|---|---|---|---|
+| id | INTEGER PK | Ya | otomatis, tidak dipakai ulang; jadi nomor tiket (migration `0010`) |
+| cabang_id | INTEGER FK cabang | Ya | cabang aset saat dicatat, atau cabang pemilik link |
+| aset_id | INTEGER FK aset | Tidak | `ON DELETE RESTRICT` (BR-05) |
+| kode | TEXT | Ya | unik, 12 karakter; alamat halaman status `/lapor/tiket/KODE` |
+| pelapor | TEXT | Ya | 1–100 karakter, satu baris |
+| perangkat | TEXT | Tidak | ditulis pelapor di form laporan, 1–100 karakter, satu baris |
+| masalah | TEXT | Ya | 5–2.000 karakter |
+| status | TEXT | Ya | `baru` / `dikerjakan` / `selesai` / `batal` |
+| teknisi_id | INTEGER FK pengguna | Tidak | kosong selama baru |
+| keterangan | TEXT | Tidak | kabar terakhir dari teknisi, dibaca pelapor; 1–2.000 karakter |
+| dibuat_oleh | INTEGER FK pengguna | Tidak | kosong = dikirim lewat link laporan |
+| aktivitas_id | INTEGER FK aktivitas | Tidak | pekerjaan terakhirnya (BR-28); `ON DELETE SET NULL` |
+| versi | INTEGER | Ya | naik 1 setiap disimpan |
+| created_at | TEXT (UTC) | Ya | waktu dilaporkan |
+| ditutup_at | TEXT (UTC) | Tidak | terisi jika dan hanya jika selesai atau batal |
+
 ### Tabel: audit_log
 | Kolom | Tipe | Wajib | Aturan |
 |---|---|---|---|
@@ -601,7 +744,7 @@ Alasan memakai offset menit, bukan nama zona waktu: Indonesia tidak memakai dayl
 | pengguna_id | INTEGER FK pengguna | Tidak | kosong = sistem atau agent; index (pengguna_id, waktu) |
 | aksi | TEXT | Ya | contoh `aset.ubah`, `agent.daftar`, `restore` |
 | objek_tipe | TEXT | Tidak | contoh `aset` |
-| objek_id | INTEGER | Tidak | |
+| objek_id | INTEGER | Tidak | index parsial `WHERE objek_tipe = 'aset'`, untuk riwayat perubahan aset (FR-21) |
 | klien_id | INTEGER | Tidak | untuk filter |
 | detail | TEXT (JSON) | Tidak | hanya kolom yang berubah: `{"status":["aktif","rusak"]}`; tidak pernah berisi password, hash, atau token |
 | ip | TEXT | Tidak | |
@@ -612,6 +755,12 @@ Alasan memakai offset menit, bukan nama zona waktu: Indonesia tidak memakai dayl
 | kunci | TEXT PK | Ya | contoh `backup_terakhir_at`, `backup_terakhir_status` |
 | nilai | TEXT | Ya | |
 
+### Tabel: notifikasi
+| Kolom | Tipe | Wajib | Aturan |
+|---|---|---|---|
+| kunci | TEXT PK | Ya | masalah yang sudah dikabarkan ke Telegram dan belum selesai, contoh `aset:12`, `cabang:3`, `backup` (FR-24, migration `0009`) |
+| sejak | TEXT (UTC) | Ya | waktu dikabarkan |
+
 Versi skema dibaca dari tabel `_sqlx_migrations` milik SQLx.
 
 ### Relasi
@@ -619,7 +768,10 @@ Versi skema dibaca dari tabel `_sqlx_migrations` milik SQLx.
 - klien 1—N aset; cabang 1—N aset
 - aset 1—N agent (maksimal 1 aktif)
 - aset 1—N riwayat_status
+- aset 1—N komponen (tempatnya terpasang, dan tujuan pindahnya jika ada)
+- klien 1—N libur; cabang 1—N libur (keduanya opsional)
 - cabang 1—N aktivitas; aset 1—N aktivitas (opsional)
+- cabang 1—N tiket; aset 1—N tiket (opsional); tiket 1—1 aktivitas (opsional)
 - pengguna 1—N aktivitas (dibuat_oleh)
 - pengguna N—N klien lewat pengguna_klien; pengguna N—N cabang lewat pengguna_cabang
 - pengguna 1—N sesi; pengguna 1—N audit_log
@@ -632,14 +784,20 @@ Versi skema dibaca dari tabel `_sqlx_migrations` milik SQLx.
 | Login, ganti password sendiri | Ya | Ya | Ya |
 | Kelola pengguna dan aksesnya | Ya | Tidak | Tidak |
 | Tambah, ubah, nonaktifkan klien dan cabang | Ya | Tidak | Tidak |
-| Lihat klien, cabang, dan kode pendaftaran | Ya | Ya | Tidak |
-| Buat ulang kode pendaftaran | Ya | Tidak | Tidak |
+| Lihat klien, cabang, kode pendaftaran, dan link laporan | Ya | Ya | Tidak |
+| Buat ulang kode pendaftaran; buat, ganti, dan matikan link laporan | Ya | Tidak | Tidak |
 | Lihat dashboard dan aset | Ya | Ya | Ya |
 | Tambah, ubah, pensiunkan aset | Ya | Ya | Tidak |
 | Unduh template dan import aset dari CSV | Ya | Ya | Tidak |
 | Ekspor daftar aset ke Excel | Ya | Ya | Ya |
 | Hapus aset permanen | Ya (BR-05) | Tidak | Tidak |
+| Lihat komponen dan riwayat perubahan aset | Ya | Ya | Ya |
+| Catat komponen, lihat dan isi daftar Sparepart | Ya | Ya | Tidak |
+| Hapus catatan komponen | Ya | Tidak | Tidak |
+| Kelola hari libur | Ya | Ya | Tidak |
 | Cabut token agent | Ya | Ya | Tidak |
+| Lihat, catat, dan tangani tiket; ekspor tiket ke Excel | Ya | Ya | Tidak |
+| Hapus tiket | Ya | Tidak | Tidak |
 | Catat aktivitas | Ya | Ya | Tidak |
 | Ekspor aktivitas ke Excel | Ya | Ya | Ya |
 | Ubah aktivitas | Ya | Hanya buatan sendiri | Tidak |
@@ -647,17 +805,19 @@ Versi skema dibaca dari tabel `_sqlx_migrations` milik SQLx.
 | Lihat log audit | Ya | Tidak | Tidak |
 | Unduh backup, restore | Ya | Tidak | Tidak |
 
+Tanpa login: halaman login, file `static`, API agent, form laporan cabang, dan halaman status tiket (BR-29).
+
 Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan hash password semua pengguna.
 
 ## 10. Kebutuhan Non-Fungsional
 | ID | Kategori | Kebutuhan |
 |---|---|---|
-| NFR-01 | Keamanan | Password di-hash dengan argon2id, minimal 10 karakter. Token sesi dan token agent ≥ 256-bit acak, disimpan sebagai hash SHA-256. Cookie `HttpOnly`, `Secure`, `SameSite=Lax`. Token CSRF di semua form POST, ditambah penolakan POST dari situs lain lewat header `Sec-Fetch-Site`. Halaman dikirim dengan `Cache-Control: no-store` dan `X-Frame-Options: DENY`. Semua input divalidasi di server. |
+| NFR-01 | Keamanan | Password di-hash dengan argon2id, minimal 10 karakter. Token sesi dan token agent ≥ 256-bit acak, disimpan sebagai hash SHA-256. Cookie `HttpOnly`, `Secure`, `SameSite=Lax`. Token CSRF di semua form POST yang butuh login, ditambah penolakan POST dari situs lain lewat header `Sec-Fetch-Site`. Halaman dikirim dengan `Cache-Control: no-store` dan `X-Frame-Options: DENY`. Semua input divalidasi di server. |
 | NFR-02 | Jaringan | Aplikasi hanya mendengarkan di `127.0.0.1`; `BIND_ADDR` lain ditolak saat start, karena `CF-Connecting-IP` bisa dipalsukan dari luar tunnel. Akses dari luar hanya lewat Cloudflare Tunnel (HTTPS). IP pengguna diambil dari header `CF-Connecting-IP`. |
 | NFR-03 | Akses | Hak akses dan filter klien dicek di server pada setiap request; data klien lain dibalas 404. |
 | NFR-04 | Konsistensi | Perubahan ke beberapa tabel dibungkus 1 database transaction: pendaftaran agent (aset + agent + audit), perubahan status (agent + riwayat_status), simpan aset/aktivitas/pengguna (+ audit). Error tidak boleh meninggalkan data setengah tersimpan. |
 | NFR-05 | Waktu | Simpan dalam UTC. Daftar memakai waktu relatif ("12 menit lalu"). Detail aset memakai zona cabang (WIB/WITA/WIT). Log audit dan nama file backup memakai WIB. Jam dari agent tidak dipakai. |
-| NFR-06 | Audit | Dicatat: login sukses/gagal, logout, perubahan pengguna/klien/cabang/aset/aktivitas, buat ulang kode, daftar dan cabut agent, unduh backup, backup otomatis gagal, restore. Laporan rutin agent tidak dicatat. |
+| NFR-06 | Audit | Dicatat: login sukses/gagal, logout, perubahan pengguna/klien/cabang/aset/aktivitas/tiket/komponen/hari libur, komponen yang dipasang dan dilepas menurut agent, buat ulang kode, buat dan matikan link laporan, daftar dan cabut agent, unduh backup, backup otomatis gagal, restore. Laporan rutin agent tidak dicatat. |
 | NFR-07 | Performa | Dengan 1.000 aset yang melapor: endpoint laporan p95 < 200 ms di sisi server; dashboard dan daftar aset < 2 detik; pencarian aset < 1 detik; import 2.000 baris < 10 detik. |
 | NFR-08 | Ukuran data | Laporan agent tidak disimpan satu per satu; kondisi PC hanya nilai terakhir. Target ukuran database < 100 MB untuk 1.000 aset selama 1 tahun (batas upload Cloudflare Free). |
 | NFR-09 | Ketersediaan | Server dan agent berjalan sebagai Windows service yang menyala otomatis saat boot. Server yang crash atau gagal start dicoba lagi setelah 5 detik (dua kali pertama), lalu tiap 60 detik. Stop paling lama 10 detik walau ada koneksi menggantung. |
@@ -702,6 +862,11 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | EC-31 | Penjaga cabang dibawa keluar atau pindah jaringan, tapi masih tersambung internet | Semua perangkat cabangnya tampak mati, karena memang tidak menjawab dari sana. Form menyarankan komputer yang menetap; ganti penjaganya |
 | EC-32 | Alamat IP printer berubah karena DHCP | Tampak mati, atau perangkat lain yang memakai IP itu dikira printer. Pakai IP statis atau reservasi DHCP di router |
 | EC-33 | Penjaga memakai agent lama, atau `ping` di Linux tidak terpasang atau tidak diizinkan | Tidak ada hasil cek, jadi perangkatnya tetap Tidak dipantau, bukan mati. Detail aset menyebut versi agent yang dibutuhkan |
+| EC-36 | Dua PC yang sama-sama online melaporkan komponen bernomor seri sama, karena nomor dari pabriknya tidak unik | Keduanya tetap tercatat terpasang; catatannya tidak bolak-balik antar PC |
+| EC-37 | Telegram tidak bisa dihubungi, token salah, atau bot dikeluarkan dari grup | Dicoba lagi setiap menit dan kabarnya tidak hilang (AC-24.3). Alasannya tampil di beranda Superadmin dan dicatat sekali di log |
+| EC-38 | Shift malam di sekitar hari libur | Dihitung dari hari shift itu dimulai (BR-27) |
+| EC-39 | Grup Telegram berubah jadi supergroup | ID chat-nya ikut berubah dan pengiriman gagal (EC-37). Ambil ID yang baru, lalu isi ulang `TELEGRAM_CHAT_ID` |
+| EC-40 | Link laporan bocor dan dipakai iseng | Paling banyak 10 laporan per jam di cabang itu (BR-29). Superadmin mengganti link-nya; laporan isengnya ditutup sebagai Batal, atau dihapus Superadmin. Halaman status laporan yang asli tetap bisa dibuka |
 
 ## 12. Teknologi & Batasan
 - Bahasa: Rust (stable), satu workspace berisi 3 bagian: `server`, `agent`, dan `shared` (format JSON yang dipakai keduanya)
@@ -709,7 +874,8 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 - Database: SQLite lewat SQLx (sudah termasuk migration)
 - Tampilan: HTML dari server dengan template Askama (mirip Django template) + CSS sendiri, JavaScript seminimal mungkin
 - Deploy: server Windows milik sendiri, dipasang dan di-update lewat `pasang.ps1` ke `C:\Program Files\PantauIT Server` atau folder lain yang ditentukan dengan `-Folder`. `pantauit-server.exe` berjalan sebagai Windows service `PantauIT` di `127.0.0.1:8080` dengan akun `NT SERVICE\PantauIT`, yang hanya boleh menulis ke folder `data` dan `BACKUP_DIR`. `cloudflared` berjalan sebagai service dan meneruskan `https://it.<domain>` ke alamat itu
-- Konfigurasi lewat file `.env`: `DATABASE_URL`, `BIND_ADDR`, `URL_PUBLIK` (alamat server di perintah pasang agent), `BACKUP_DIR`, `LOG_DIR`, `BATAS_TIDAK_MELAPOR_MENIT=5`, `JAM_BACKUP=02:00`, `BATAS_DISK_SISA_PERSEN=10`, `BATAS_SUHU_DISK_C=60`, `BATAS_AUS_SSD_PERSEN=90`
+- Konfigurasi lewat file `.env`: `DATABASE_URL`, `BIND_ADDR`, `URL_PUBLIK` (alamat server di perintah pasang agent), `BACKUP_DIR`, `LOG_DIR`, `BATAS_TIDAK_MELAPOR_MENIT=5`, `JAM_BACKUP=02:00`, `BATAS_DISK_SISA_PERSEN=10`, `BATAS_SUHU_DISK_C=60`, `BATAS_AUS_SSD_PERSEN=90`, `TELEGRAM_TOKEN` dan `TELEGRAM_CHAT_ID` (kosong = notifikasi mati)
+- Notifikasi Telegram memakai `curl.exe` bawaan Windows 10 1803+ dan Windows Server 2019+, jadi tidak ada library HTTP di server
 
 ### Library yang dipakai (disetujui 2026-12-18)
 Library di luar daftar ini harus disetujui dulu.
@@ -739,7 +905,7 @@ Library di luar daftar ini harus disetujui dulu.
 
 ### Batasan
 - Upload lewat Cloudflare Free maksimal 100 MB (EC-16).
-- Server pusat adalah satu-satunya titik: jika mati, pemantauan berhenti sampai server menyala lagi.
+- Server pusat adalah satu-satunya titik: jika server atau internetnya mati, pemantauan dan kabar Telegram berhenti sampai menyala lagi.
 - File agent tanpa code signing bisa memunculkan peringatan Windows SmartScreen atau antivirus; di versi 1 dikecualikan manual.
 - Rust sulit dipelajari: kode dijaga sesederhana mungkin dan dikerjakan per fitur.
 
@@ -787,9 +953,14 @@ Sudah terjawab di v1.1: Q-01 (data saat ini di Excel), Q-02 (harga beli perlu), 
 | Kode pendaftaran | Kode per cabang yang dipakai agent saat pertama kali mendaftar |
 | Penjaga cabang | Komputer ber-agent yang ikut mengecek printer, CCTV, dan router di cabangnya lewat ping |
 | Jadwal pantau | Hari dan jam sebuah aset seharusnya menyala |
+| Tiket | Laporan masalah yang belum beres; begitu selesai, pekerjaannya jadi aktivitas |
+| Link laporan | Alamat per cabang untuk melapor tanpa login |
 | Jadwal efektif | Jadwal pantau dikurangi 15 menit pertama (masa tenggang saat perangkat baru dinyalakan) |
+| Hari libur | Tanggal saat jadwal pantau tidak berlaku, untuk semua klien, satu klien, atau satu cabang |
 | Bermasalah | Aset tidak melapor padahal sedang di dalam jadwal efektif |
 | Perlu dicek | Aset yang disknya tidak sehat, hampir penuh, terlalu panas, atau hampir aus menurut laporan terakhir (BR-21) |
+| Komponen | Barang di dalam sebuah aset: RAM, disk, VGA, prosesor, motherboard, power supply, dan lainnya |
+| Sparepart | Komponen yang sudah dilepas dari asetnya |
 | Keausan SSD | Persentase umur tulis SSD yang sudah terpakai menurut disk itu sendiri; 100% = sudah melewati umur rancangannya |
 | Cloudflare Tunnel | Layanan yang membuka akses HTTPS ke server tanpa membuka port di router |
 | WAL | Mode SQLite yang membuat pembacaan dan penulisan bisa berjalan bersamaan dengan lebih lancar |

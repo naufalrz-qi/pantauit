@@ -211,6 +211,17 @@ struct DiskFisik {
     health_status: Option<i64>,
     bus_type: Option<i64>,
     size: Option<i64>,
+    device_id: Option<String>,
+    serial_number: Option<String>,
+}
+
+/// Nomor seri NVMe yang tercetak di labelnya; `SerialNumber` berisi kode lain (EUI). Kolomnya belum ada di Windows 10
+/// yang sangat lama, jadi dibaca terpisah.
+#[derive(Deserialize)]
+#[serde(rename = "MSFT_PhysicalDisk", rename_all = "PascalCase")]
+struct SeriNvme {
+    device_id: Option<String>,
+    adapter_serial_number: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -241,12 +252,14 @@ struct DiskLogis {
 fn baca_disk() -> WMIResult<Vec<Disk>> {
     let wmi = WMIConnection::with_namespace_path(STORAGE)?;
     let fisik: Vec<DiskFisik> = wmi.query()?;
+    let nvme: Vec<SeriNvme> = wmi.query().unwrap_or_default();
     let mut disk: Vec<Disk> = fisik
         .into_iter()
         .map(|d| {
             // banyak disk (RAID, USB, VM) memang tidak punya penghitung ini (EC-24)
             let p: Option<Penghitung> = ambil(wmi.associators::<Penghitung, DiskKePenghitung>(&d.path), d.friendly_name.as_deref());
-            nilai_disk(&d, p)
+            let nvme = nvme.iter().find(|n| n.device_id == d.device_id).and_then(|n| n.adapter_serial_number.as_deref());
+            Disk { nomor_seri: seri_disk(&d, nvme), ..nilai_disk(&d, p) }
         })
         .collect();
     disk.sort_by(|a, b| a.model.cmp(&b.model));
@@ -262,6 +275,21 @@ fn ambil<T: DeserializeOwned>(hasil: WMIResult<Vec<T>>, disk: Option<&str>) -> O
             None
         }
     }
+}
+
+/// Bus disk eksternal: FireWire 4, USB 7, kartu SD 12.
+fn eksternal(bus: i64) -> bool {
+    matches!(bus, 4 | 7 | 12)
+}
+
+/// Kosong untuk disk eksternal (EC-25), supaya server tidak mencatatnya sebagai komponen PC (FR-21).
+/// NVMe: "202974805077        _0001" → "202974805077".
+fn seri_disk(d: &DiskFisik, nvme: Option<&str>) -> Option<String> {
+    if d.bus_type.is_some_and(eksternal) {
+        return None;
+    }
+    let nvme = nvme.map(|s| s.rsplit_once('_').filter(|(_, n)| n.len() == 4 && n.bytes().all(|c| c.is_ascii_digit())).map_or(s, |(s, _)| s));
+    teks(nvme).or_else(|| teks(d.serial_number.as_deref()))
 }
 
 /// Terjemahkan nilai Windows ke BR-20.
@@ -291,17 +319,18 @@ fn nilai_disk(d: &DiskFisik, p: Option<Penghitung>) -> Disk {
         aus_persen: p.and_then(|p| p.wear).filter(|w| jenis == JenisDisk::Ssd && (0..=100).contains(w)),
         // GB desimal seperti di label disk: SSD "512 GB" = 512.110.190.592 byte
         total_gb: d.size.filter(|s| *s > 0).map(|s| s / 1_000_000_000),
+        nomor_seri: None, // diisi `baca_disk`
     }
 }
 
-/// Huruf drive yang ada di disk eksternal: FireWire 4, USB 7, kartu SD 12.
+/// Huruf drive yang ada di disk eksternal.
 fn baca_eksternal() -> WMIResult<BTreeSet<char>> {
     let wmi = WMIConnection::with_namespace_path(STORAGE)?;
     let bus: HashMap<i64, i64> = wmi.query::<DiskLogis>()?.into_iter().filter_map(|d| Some((d.number?, d.bus_type?))).collect();
     let partisi: Vec<Partisi> = wmi.query()?;
     Ok(partisi
         .into_iter()
-        .filter(|p| p.disk_number.and_then(|n| bus.get(&n)).is_some_and(|b| matches!(b, 4 | 7 | 12)))
+        .filter(|p| p.disk_number.and_then(|n| bus.get(&n)).is_some_and(|b| eksternal(*b)))
         .filter_map(|p| p.drive_letter?.chars().next())
         .filter(char::is_ascii_alphabetic)
         .map(|c| c.to_ascii_uppercase())
@@ -349,6 +378,9 @@ struct KepingRam {
     capacity: Option<i64>,
     speed: Option<i64>,
     configured_clock_speed: Option<i64>,
+    manufacturer: Option<String>,
+    part_number: Option<String>,
+    serial_number: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -411,6 +443,15 @@ fn teks(s: Option<&str>) -> Option<String> {
     (!s.is_empty() && !SAMPAH.contains(&s.to_uppercase().as_str())).then_some(s)
 }
 
+/// "Kingston KF3200C16D4/8GX". Pabrikan yang tidak dikenal BIOS ("Unknown", atau kode seperti "04CD") tidak ditulis.
+fn nama_ram(r: &KepingRam) -> Option<String> {
+    let kenal = |s: &String| !s.eq_ignore_ascii_case("unknown");
+    let kode = |s: &String| s.contains(|c: char| c.is_ascii_digit()) && s.chars().all(|c| c.is_ascii_hexdigit() || c == 'x');
+    let pabrikan = teks(r.manufacturer.as_deref()).filter(|s| kenal(s) && !kode(s));
+    let bagian: Vec<String> = pabrikan.into_iter().chain(teks(r.part_number.as_deref()).filter(kenal)).collect();
+    teks(Some(&bagian.join(" ")))
+}
+
 /// "9C6B00DA5179" → "9C-6B-00-DA-51-79"
 fn mac(s: &str) -> Option<String> {
     let s = s.trim();
@@ -441,7 +482,7 @@ fn susun_spek(m: Mentah) -> Spek {
         .filter_map(|r| {
             let mb = r.capacity? / 1_048_576;
             let mhz = r.configured_clock_speed.or(r.speed).filter(|s| (1..=100_000).contains(s));
-            (1..=4_194_304).contains(&mb).then_some(Ram { kapasitas_mb: mb, kecepatan_mhz: mhz })
+            (1..=4_194_304).contains(&mb).then(|| Ram { kapasitas_mb: mb, kecepatan_mhz: mhz, nama: nama_ram(r), nomor_seri: teks(r.serial_number.as_deref()) })
         })
         .take(MAKS_RAM)
         .collect();
@@ -487,6 +528,8 @@ mod tes {
             health_status: Some(sehat),
             bus_type: Some(bus),
             size: Some(512_110_190_592),
+            device_id: None,
+            serial_number: Some("            W9AJNJFP".into()),
         }
     }
     fn hitung(t: i64, w: i64) -> Option<Penghitung> {
@@ -512,6 +555,16 @@ mod tes {
     }
 
     #[test]
+    fn nomor_seri_disk() {
+        let s = |bus, nvme| seri_disk(&fisik(4, 0, bus), nvme);
+        assert_eq!((s(11, None).as_deref(), s(11, Some("")).as_deref()), (Some("W9AJNJFP"), Some("W9AJNJFP")));
+        assert_eq!(s(17, Some("202974805077        _0001")).as_deref(), Some("202974805077"));
+        assert_eq!(s(17, Some("S4EV_NF0M")).as_deref(), Some("S4EV_NF0M"));
+        // USB, FireWire, dan kartu SD
+        assert_eq!((s(7, None), s(4, None), s(12, None)), (None, None, None));
+    }
+
+    #[test]
     fn spesifikasi() {
         let s = |v: &str| Some(v.to_owned());
         let rakitan = susun_spek(Mentah {
@@ -519,7 +572,24 @@ mod tes {
             papan: vec![Papan { manufacturer: s("ASRock"), product: s("B450M Pro4") }],
             bios: vec![Bios { versi: s("P4.30"), release_date: s("20230515000000.000000+000") }],
             cpu: vec![Prosesor { name: s("AMD Ryzen 5 3600 6-Core Processor   "), number_of_cores: Some(6), number_of_logical_processors: Some(12) }],
-            ram: vec![KepingRam { capacity: Some(17_179_869_184), speed: Some(3200), configured_clock_speed: Some(2666) }; 2],
+            ram: vec![
+                KepingRam {
+                    capacity: Some(17_179_869_184),
+                    speed: Some(3200),
+                    configured_clock_speed: Some(2666),
+                    manufacturer: s("Kingston"),
+                    part_number: s("KF3200C16D4/16GX   "),
+                    serial_number: s("BB86B7A5"),
+                },
+                KepingRam {
+                    capacity: Some(17_179_869_184),
+                    speed: Some(3200),
+                    configured_clock_speed: Some(2666),
+                    manufacturer: s("04CD"),
+                    part_number: s("Unknown"),
+                    serial_number: s(" "),
+                },
+            ],
             vga: vec![Vga { name: s("NVIDIA GeForce GTX 1650") }, Vga { name: s("Microsoft Remote Display Adapter") }],
             os: vec![SistemOperasi { arsitektur: s("64-bit"), build_number: s("19045") }],
             nic: vec![
@@ -531,7 +601,8 @@ mod tes {
         assert_eq!((rakitan.pabrikan, rakitan.model), (None, None));
         assert_eq!((rakitan.motherboard.as_deref(), rakitan.bios.as_deref()), (Some("ASRock B450M Pro4"), Some("P4.30, 2023-05-15")));
         assert_eq!((rakitan.cpu.as_deref(), rakitan.cpu_core, rakitan.cpu_thread), (Some("AMD Ryzen 5 3600 6-Core Processor"), Some(6), Some(12)));
-        assert_eq!(rakitan.ram, vec![Ram { kapasitas_mb: 16384, kecepatan_mhz: Some(2666) }; 2]);
+        let keping = Ram { kapasitas_mb: 16384, kecepatan_mhz: Some(2666), nama: None, nomor_seri: None };
+        assert_eq!(rakitan.ram, [Ram { nama: s("Kingston KF3200C16D4/16GX"), nomor_seri: s("BB86B7A5"), ..keping.clone() }, keping]);
         assert_eq!((rakitan.gpu, rakitan.os_build.as_deref()), (vec!["NVIDIA GeForce GTX 1650".to_owned()], Some("64-bit, build 19045")));
         assert_eq!(rakitan.nic, [Nic { nama: "Realtek PCIe GbE Family Controller".into(), mac: "AA-BB-CC-DD-EE-FF".into() }]);
         // Lenovo: nama jual dari Version
@@ -559,6 +630,7 @@ mod tes {
         assert!(l.drive.iter().any(|d| d.huruf == "C"));
         let spek = l.spek.expect("spesifikasi terbaca di PC developer");
         assert!(spek.cpu.is_some() && spek.cpu_thread.is_some() && !spek.ram.is_empty(), "{spek:?}");
+        assert!(spek.ram.iter().any(|r| r.nomor_seri.is_some()) && l.disk.iter().any(|d| d.nomor_seri.is_some()), "{:?}", l.disk);
         // AC-12.7: bacaan disk kedua memakai hasil yang sama
         let t = k.disk_dibaca;
         k.laporan();

@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use crate::audit::{self, Audit};
-use crate::{agent, aktivitas};
+use crate::{agent, aktivitas, komponen, libur, tiket};
 use crate::auth::{FormCsrf, Sesi};
 use crate::klien::zona;
 use crate::web::{Gagal, Isian, QueryTersimpan, angka, galat, gagal_server, halaman, id_url, isi, isian, query, tak_ada};
@@ -40,6 +40,8 @@ pub const STATUS: [(&str, &str); 3] = [("aktif", "Aktif"), ("rusak", "Rusak"), (
 const STATUS_FILTER: [(&str, &str); 4] = [("dipakai", "Selain dipensiunkan"), STATUS[0], STATUS[1], STATUS[2]];
 pub const PANTAU: [(&str, &str); 4] =
     [("bermasalah", "Bermasalah"), ("tidak-melapor", "Tidak melapor"), ("online", "Online"), ("tidak-dipantau", "Tidak dipantau")];
+/// FR-23
+const JADWAL: [(&str, &str); 3] = [("cabang", "Ikuti jadwal cabang"), ("sendiri", "Jadwal sendiri"), ("tanpa", "Tanpa jadwal")];
 const HARI: [&str; 7] = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 pub const PER_HALAMAN: usize = 50;
 const SERI_KEMBAR: &str = "Nomor seri sudah dipakai aset lain";
@@ -56,7 +58,7 @@ pub fn opsi(daftar: &[(&'static str, &'static str)], dipilih: &str) -> Vec<Opsi>
     daftar.iter().map(|&(kode, label)| Opsi { kode, label, on: kode == dipilih }).collect()
 }
 
-fn opsi_hari(hari: i64) -> Vec<Opsi> {
+pub fn opsi_hari(hari: i64) -> Vec<Opsi> {
     const NILAI: [&str; 7] = ["1", "2", "4", "8", "16", "32", "64"];
     (0..7).map(|i| Opsi { kode: NILAI[i], label: HARI[i], on: hari & (1 << i) != 0 }).collect()
 }
@@ -109,6 +111,27 @@ pub fn status_pantau(koneksi: Option<&str>, hari: i64, mulai: Option<&str>, sele
         (Some("online"), ..) => "online",
         (_, Some(m), Some(s)) if dalam_jadwal(hari, m, s, lokal) => "bermasalah",
         _ => "tidak-melapor",
+    }
+}
+
+/// Centang hari di formulir → bitmask
+pub fn hari_isian(f: &Isian) -> i64 {
+    f.iter()
+        .filter(|(k, _)| k == "hari")
+        .filter_map(|(_, v)| v.parse::<i64>().ok())
+        .filter(|v| (0..7).any(|i| 1 << i == *v))
+        .fold(0, |a, b| a | b)
+}
+
+/// Jam mulai dan selesai yang sah untuk disimpan; kosong jika tidak ada hari yang dicentang.
+pub fn jam_jadwal(hari: i64, mulai: &str, selesai: &str) -> Result<(Option<String>, Option<String>), Gagal> {
+    if hari == 0 {
+        return Ok((None, None));
+    }
+    match (menit(mulai), menit(selesai)) {
+        (Some(m), Some(s)) if m == s => Err(Gagal::Isian("jadwal", "Jam mulai dan jam selesai tidak boleh sama")),
+        (Some(_), Some(_)) => Ok((opsional(mulai), opsional(selesai))),
+        _ => Err(Gagal::Isian("jadwal", "Isi jam mulai dan jam selesai")),
     }
 }
 
@@ -311,6 +334,7 @@ pub struct Filter {
     pub pantau: Option<String>,
     pub perlu_dilengkapi: Option<String>,
     pub perlu_dicek: Option<String>,
+    pub os_habis: Option<String>,
     pub hal: Option<String>,
     pub tersimpan: Option<String>,
 }
@@ -327,11 +351,12 @@ impl Filter {
             ("pantau", &self.pantau),
             ("perlu_dilengkapi", &self.perlu_dilengkapi),
             ("perlu_dicek", &self.perlu_dicek),
+            ("os_habis", &self.os_habis),
         ])
     }
 
     fn jumlah(&self) -> usize {
-        [&self.klien, &self.cabang, &self.jenis, &self.status, &self.pantau, &self.perlu_dilengkapi, &self.perlu_dicek]
+        [&self.klien, &self.cabang, &self.jenis, &self.status, &self.pantau, &self.perlu_dilengkapi, &self.perlu_dicek, &self.os_habis]
             .iter()
             .filter(|v| isi(v).is_some())
             .count()
@@ -366,6 +391,11 @@ pub struct Baris {
     pub terakhir: Option<String>,
     pub terakhir_unix: Option<i64>,
     pub perlu_dicek: bool,
+    pub os: Option<String>,
+    pub hari_ini: String,
+    /// FR-22: tanggal terakhir Windows-nya didukung, jika sudah lewat
+    #[sqlx(skip)]
+    pub os_habis: Option<&'static str>,
     #[sqlx(skip)]
     pub pantau: &'static str,
     #[sqlx(skip)]
@@ -374,6 +404,13 @@ pub struct Baris {
     pub jenis_label: &'static str,
     #[sqlx(skip)]
     pub status_label: &'static str,
+}
+
+impl Baris {
+    /// "Windows 10 Pro 22H2, habis 14 Okt 2025"
+    fn teks_os(&self) -> Option<String> {
+        Some(format!("{}, habis {}", self.os.as_ref()?, tanggal(self.os_habis?)))
+    }
 }
 
 #[derive(Template)]
@@ -389,6 +426,7 @@ struct HalamanDaftar {
     pantau: Vec<Opsi>,
     dilengkapi: bool,
     dicek: bool,
+    os_habis: bool,
     jumlah_filter: usize,
     grup: Vec<Grup>,
     kelompok: Vec<Kelompok>,
@@ -449,20 +487,27 @@ fn kelompokkan(baris: Vec<Baris>) -> Vec<Kelompok> {
 }
 
 pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter) -> sqlx::Result<Vec<Baris>> {
+    cari_di(db, sesi.filter_cabang(), f).await
+}
+
+/// `cabang_boleh`: hasil `Sesi::filter_cabang`
+pub async fn cari_di(db: &SqlitePool, cabang_boleh: Option<String>, f: &Filter) -> sqlx::Result<Vec<Baris>> {
     let kini = sekarang();
     let q = isi(&f.q).map(|q| format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")));
     let mut baris: Vec<Baris> = sqlx::query_as(
         "SELECT a.id, a.nama, a.jenis, a.status, a.perlu_dilengkapi = 1 AS perlu_dilengkapi, a.pemakai, a.alias,
                 a.kode_aset, a.merek, a.model, a.nomor_seri, a.tgl_beli, a.garansi_sampai, a.harga_beli, a.catatan,
-                a.jadwal_hari, a.jadwal_mulai, a.jadwal_selesai,
+                coalesce(j.jadwal_hari, a.jadwal_hari) AS jadwal_hari, coalesce(j.jadwal_mulai, a.jadwal_mulai) AS jadwal_mulai,
+                coalesce(j.jadwal_selesai, a.jadwal_selesai) AS jadwal_selesai,
                 c.id AS cabang_id, c.nama AS cabang, c.utc_offset_menit AS offset, k.nama AS klien,
                 coalesce(g.status_koneksi, iif(unixepoch(a.dicek_at) >= ?9, a.cek_status, NULL)) AS koneksi,
                 coalesce(g.terakhir_melapor, a.menjawab_at) AS terakhir, unixepoch(coalesce(g.terakhir_melapor, a.menjawab_at)) AS terakhir_unix,
-                coalesce(g.perlu_dicek, 0) = 1 AS perlu_dicek
+                coalesce(g.perlu_dicek, 0) = 1 AS perlu_dicek, g.os, date('now', c.utc_offset_menit || ' minutes') AS hari_ini
          FROM aset a
          JOIN cabang c ON c.id = a.cabang_id
          JOIN klien k ON k.id = a.klien_id
          LEFT JOIN agent g ON g.aset_id = a.id AND g.aktif = 1
+         LEFT JOIN cabang j ON j.id = a.cabang_id AND a.jadwal_hari = 0 AND a.ikut_cabang = 1 -- FR-23
          WHERE (?1 IS NULL OR a.cabang_id IN (SELECT value FROM json_each(?1)))
            AND (?2 IS NULL OR a.klien_id = ?2)
            AND (?3 IS NULL OR a.cabang_id = ?3)
@@ -474,7 +519,7 @@ pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter) -> sqlx::Result<Vec<
                 OR a.nomor_seri LIKE ?8 ESCAPE '\\' OR a.pemakai LIKE ?8 ESCAPE '\\' OR a.alias LIKE ?8 ESCAPE '\\')
          ORDER BY a.nama COLLATE NOCASE, a.id",
     )
-    .bind(sesi.filter_cabang())
+    .bind(cabang_boleh)
     .bind(angka(&f.klien))
     .bind(angka(&f.cabang))
     .bind(isi(&f.jenis))
@@ -487,10 +532,16 @@ pub async fn cari(db: &SqlitePool, sesi: &Sesi, f: &Filter) -> sqlx::Result<Vec<
     .await?;
     // ponytail: status pantau dihitung di Rust untuk semua baris yang cocok, lalu dipotong per halaman.
     // Cukup untuk ribuan aset (NFR-07); pindah ke SQL jika aset puluhan ribu.
+    let libur = libur::berlaku(db, kini).await?;
     for b in &mut baris {
         let lokal = waktu_lokal(kini, b.offset);
-        b.pantau = status_pantau(b.koneksi.as_deref(), b.jadwal_hari, b.jadwal_mulai.as_deref(), b.jadwal_selesai.as_deref(), lokal);
+        let hari = b.jadwal_hari & !libur.get(&b.cabang_id).map_or(0, |l| l.dicoret);
+        b.pantau = status_pantau(b.koneksi.as_deref(), hari, b.jadwal_mulai.as_deref(), b.jadwal_selesai.as_deref(), lokal);
         (b.pantau_label, b.jenis_label, b.status_label) = (label(&PANTAU, b.pantau), label(&JENIS, &b.jenis), label(&STATUS, &b.status));
+        b.os_habis = b.os.as_deref().and_then(agent::dukungan_windows).filter(|t| **t < *b.hari_ini);
+    }
+    if isi(&f.os_habis).is_some() {
+        baris.retain(|b| b.os_habis.is_some());
     }
     if let Some(p) = isi(&f.pantau) {
         // aset yang dipensiunkan hanya ikut jika status asetnya memang difilter, supaya sama dengan angka di beranda
@@ -529,6 +580,7 @@ pub async fn daftar(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<Fi
         pantau: opsi(&PANTAU, isi(&f.pantau).unwrap_or_default()),
         dilengkapi: isi(&f.perlu_dilengkapi).is_some(),
         dicek: isi(&f.perlu_dicek).is_some(),
+        os_habis: isi(&f.os_habis).is_some(),
         jumlah_filter: f.jumlah(),
         grup,
         kelompok,
@@ -562,6 +614,8 @@ pub struct Data {
     pub tgl_beli: String,
     pub garansi_sampai: String,
     pub harga: String,
+    /// kode di JADWAL; `hari` dan jamnya hanya dipakai untuk "sendiri"
+    pub jadwal: String,
     pub hari: i64,
     pub mulai: String,
     pub selesai: String,
@@ -589,6 +643,7 @@ impl Data {
             tgl_beli: n.tgl_beli.unwrap_or_default(),
             garansi_sampai: n.garansi_sampai.unwrap_or_default(),
             harga: n.harga_beli.map(ribuan).unwrap_or_default(),
+            jadwal: JADWAL[if n.jadwal_hari != 0 { 1 } else if n.ikut_cabang { 0 } else { 2 }].0.into(),
             hari: n.jadwal_hari,
             mulai: n.jadwal_mulai.unwrap_or_default(),
             selesai: n.jadwal_selesai.unwrap_or_default(),
@@ -616,12 +671,8 @@ impl Data {
             tgl_beli: t("tgl_beli"),
             garansi_sampai: t("garansi_sampai"),
             harga: t("harga_beli"),
-            hari: f
-                .iter()
-                .filter(|(k, _)| k == "hari")
-                .filter_map(|(_, v)| v.parse::<i64>().ok())
-                .filter(|v| (0..7).any(|i| 1 << i == *v))
-                .fold(0, |a, b| a | b),
+            jadwal: t("jadwal"),
+            hari: hari_isian(f),
             mulai: t("jadwal_mulai"),
             selesai: t("jadwal_selesai"),
             catatan: t("catatan"),
@@ -653,11 +704,13 @@ pub struct Nilai {
     pub rustdesk_id: Option<String>,
     pub alamat_ip: Option<String>,
     pub penjaga: bool,
+    /// hanya berarti tanpa jadwal sendiri
+    pub ikut_cabang: bool,
 }
 
 type Q<'q> = sqlx::query::Query<'q, sqlx::Sqlite, <sqlx::Sqlite as sqlx::Database>::Arguments>;
 
-/// Bind 19 kolom Nilai sesuai urutan kolom di INSERT/UPDATE.
+/// Bind 20 kolom Nilai sesuai urutan kolom di INSERT/UPDATE.
 fn ikat<'q>(q: Q<'q>, n: &Nilai) -> Q<'q> {
     q.bind(n.cabang_id)
         .bind(&n.nama)
@@ -678,12 +731,14 @@ fn ikat<'q>(q: Q<'q>, n: &Nilai) -> Q<'q> {
         .bind(&n.rustdesk_id)
         .bind(&n.alamat_ip)
         .bind(n.penjaga)
+        .bind(n.ikut_cabang)
 }
 
 async fn nilai<'e>(db: impl SqliteExecutor<'e>, id: i64) -> sqlx::Result<Nilai> {
     sqlx::query_as(
         "SELECT cabang_id, nama, jenis, status, merek, model, nomor_seri, pemakai, tgl_beli, garansi_sampai,
-                harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan, alias, rustdesk_id, alamat_ip, penjaga = 1 AS penjaga
+                harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan, alias, rustdesk_id, alamat_ip, penjaga = 1 AS penjaga,
+                ikut_cabang = 1 AS ikut_cabang
          FROM aset WHERE id = ?",
     )
     .bind(id)
@@ -736,15 +791,11 @@ pub fn periksa(d: &Data) -> Result<Nilai, Gagal> {
         Some(ip.to_string())
     };
     let harga_beli = baca_rupiah(&d.harga).map_err(|p| Gagal::Isian("harga_beli", p))?;
-    let (jadwal_mulai, jadwal_selesai) = if d.hari == 0 {
-        (None, None)
-    } else {
-        match (menit(&d.mulai), menit(&d.selesai)) {
-            (Some(m), Some(s)) if m == s => return Err(Gagal::Isian("jadwal", "Jam mulai dan jam selesai tidak boleh sama")),
-            (Some(_), Some(_)) => (opsional(&d.mulai), opsional(&d.selesai)),
-            _ => return Err(Gagal::Isian("jadwal", "Isi jam mulai dan jam selesai")),
-        }
-    };
+    if d.jadwal == "sendiri" && d.hari == 0 {
+        return Err(Gagal::Isian("jadwal", "Pilih minimal satu hari"));
+    }
+    let jadwal_hari = if matches!(d.jadwal.as_str(), "cabang" | "tanpa") { 0 } else { d.hari };
+    let (jadwal_mulai, jadwal_selesai) = jam_jadwal(jadwal_hari, &d.mulai, &d.selesai)?;
     Ok(Nilai {
         cabang_id: d.cabang_id,
         nama: d.nama.clone(),
@@ -757,7 +808,7 @@ pub fn periksa(d: &Data) -> Result<Nilai, Gagal> {
         tgl_beli: opsional(&d.tgl_beli),
         garansi_sampai: opsional(&d.garansi_sampai),
         harga_beli,
-        jadwal_hari: d.hari,
+        jadwal_hari,
         jadwal_mulai,
         jadwal_selesai,
         catatan: opsional(&d.catatan),
@@ -765,6 +816,8 @@ pub fn periksa(d: &Data) -> Result<Nilai, Gagal> {
         rustdesk_id: opsional(&d.rustdesk_id),
         alamat_ip,
         penjaga: d.penjaga && KOMPUTER.contains(&d.jenis.as_str()) && d.status != "dipensiunkan",
+        // impor tidak punya isian jadwal: HP biasa dimatikan kapan saja, sisanya ikut cabang
+        ikut_cabang: d.jadwal != "tanpa" && !(d.jadwal.is_empty() && d.jenis == "hp"),
     })
 }
 
@@ -772,8 +825,9 @@ pub fn periksa(d: &Data) -> Result<Nilai, Gagal> {
 pub async fn sisipkan<'e>(db: impl SqliteExecutor<'e>, klien_id: i64, n: &Nilai) -> sqlx::Result<i64> {
     let q = sqlx::query(
         "INSERT INTO aset (klien_id, cabang_id, nama, jenis, status, merek, model, nomor_seri, pemakai, tgl_beli,
-                           garansi_sampai, harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan, alias, rustdesk_id, alamat_ip, penjaga)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           garansi_sampai, harga_beli, jadwal_hari, jadwal_mulai, jadwal_selesai, catatan, alias, rustdesk_id, alamat_ip,
+                           penjaga, ikut_cabang)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     Ok(ikat(q.bind(klien_id), n).execute(db).await?.last_insert_rowid())
 }
@@ -921,7 +975,8 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
                 sqlx::query(
                     "UPDATE aset SET cabang_id = ?, nama = ?, jenis = ?, status = ?, merek = ?, model = ?, nomor_seri = ?,
                             pemakai = ?, tgl_beli = ?, garansi_sampai = ?, harga_beli = ?, jadwal_hari = ?, jadwal_mulai = ?,
-                            jadwal_selesai = ?, catatan = ?, alias = ?, rustdesk_id = ?, alamat_ip = ?, penjaga = ?, perlu_dilengkapi = 0, versi = versi + 1,
+                            jadwal_selesai = ?, catatan = ?, alias = ?, rustdesk_id = ?, alamat_ip = ?, penjaga = ?, ikut_cabang = ?,
+                            perlu_dilengkapi = 0, versi = versi + 1,
                             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                      WHERE id = ? AND versi = ?",
                 ),
@@ -1029,15 +1084,23 @@ pub async fn ubah_status_banyak(db: &SqlitePool, pelaku: &Sesi, ids: &[i64], sta
 /// BR-05: hanya aset tanpa aktivitas. Pengecekan Superadmin di handler.
 pub async fn hapus_aset(db: &SqlitePool, pelaku: &Sesi, id: i64) -> Result<(), Gagal> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let aset: Option<(i64, String, String, i64)> = sqlx::query_as(
-        "SELECT klien_id, nama, kode_aset, (SELECT count(*) FROM aktivitas WHERE aset_id = aset.id) FROM aset WHERE id = ?",
+    let aset: Option<(i64, String, String, i64, i64, i64)> = sqlx::query_as(
+        "SELECT klien_id, nama, kode_aset, (SELECT count(*) FROM aktivitas WHERE aset_id = aset.id), (SELECT count(*) FROM tiket WHERE aset_id = aset.id),
+                (SELECT count(*) FROM komponen WHERE aset_id = aset.id AND dilepas_at IS NOT NULL AND nasib IS NOT 'dipindah')
+         FROM aset WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (klien_id, nama, kode, aktivitas) = aset.ok_or(Gagal::TidakAda)?;
+    let (klien_id, nama, kode, aktivitas, tiket, sparepart) = aset.ok_or(Gagal::TidakAda)?;
     if aktivitas > 0 {
         return Err(Gagal::Isian("umum", "Aset punya riwayat aktivitas. Pensiunkan saja."));
+    }
+    if tiket > 0 {
+        return Err(Gagal::Isian("umum", "Aset ini pernah dilaporkan di tiket. Pensiunkan saja."));
+    }
+    if sparepart > 0 {
+        return Err(Gagal::Isian("umum", "Ada sparepart yang berasal dari aset ini. Pensiunkan saja, supaya catatannya tidak ikut hilang."));
     }
     sqlx::query("DELETE FROM aset WHERE id = ?").bind(id).execute(&mut *tx).await?;
     audit::catat(
@@ -1069,6 +1132,7 @@ struct HalamanForm {
     grup: Vec<Grup>,
     jenis: Vec<Opsi>,
     status: Vec<Opsi>,
+    jadwal: Vec<Opsi>,
     hari: Vec<Opsi>,
     zona: &'static str,
     /// jumlah aktivitas, untuk panel hapus (form ubah)
@@ -1101,7 +1165,8 @@ async fn tampil_form(db: &SqlitePool, sesi: Sesi, id: Option<i64>, d: Data, err:
         Ok((grup, offset, aktivitas, kembar)) => {
             let status = if err.0.is_empty() { StatusCode::OK } else { StatusCode::UNPROCESSABLE_ENTITY };
             let zona = offset.map_or("waktu cabang", zona);
-            let (jenis, status_aset, hari) = (opsi(&JENIS, &d.jenis), opsi(&STATUS, &d.status), opsi_hari(d.hari));
+            let (jenis, status_aset) = (opsi(&JENIS, &d.jenis), opsi(&STATUS, &d.status));
+            let (jadwal, hari) = (opsi(&JADWAL, &d.jadwal), opsi_hari(d.hari));
             let h = HalamanForm {
                 menu: "aset",
                 sesi,
@@ -1110,6 +1175,7 @@ async fn tampil_form(db: &SqlitePool, sesi: Sesi, id: Option<i64>, d: Data, err:
                 grup,
                 jenis,
                 status: status_aset,
+                jadwal,
                 hari,
                 zona,
                 aktivitas,
@@ -1133,7 +1199,14 @@ pub struct QueryBaru {
 
 pub async fn form_baru(State(db): State<SqlitePool>, sesi: Sesi, Query(q): Query<QueryBaru>) -> Response {
     let Some(dari) = q.dari else {
-        let d = Data { jenis: "pc".into(), status: "aktif".into(), cabang_id: q.cabang.unwrap_or(0), jumlah: 1, ..Default::default() };
+        let d = Data {
+            jenis: "pc".into(),
+            status: "aktif".into(),
+            cabang_id: q.cabang.unwrap_or(0),
+            jadwal: JADWAL[0].0.into(),
+            jumlah: 1,
+            ..Default::default()
+        };
         return tampil_form(&db, sesi, None, d, ("", ""), None).await;
     };
     let Ok(id) = id_url(&dari) else { return tak_ada() };
@@ -1260,6 +1333,8 @@ struct Detail {
     jadwal_hari: i64,
     jadwal_mulai: Option<String>,
     jadwal_selesai: Option<String>,
+    /// jadwalnya dari cabang (FR-23)
+    ikut_cabang: bool,
     catatan: Option<String>,
     rustdesk_id: Option<String>,
     alamat_ip: Option<String>,
@@ -1289,10 +1364,21 @@ struct HalamanDetail {
     /// (online?, waktu di zona cabang), 30 terakhir
     riwayat: Vec<(bool, String)>,
     aktivitas: Vec<aktivitas::Baris>,
+    /// FR-21: yang terpasang dulu, lalu yang pernah terpasang
+    komponen: Vec<komponen::Baris>,
+    perubahan: Vec<audit::Perubahan>,
+    /// yang belum ditutup; Viewer selalu kosong
+    tiket: Vec<tiket::Baris>,
+    /// nama hari liburnya, jika cabangnya libur hari ini
+    libur: Option<String>,
     pesan: Option<&'static str>,
 }
 
 impl HalamanDetail {
+    /// Printer dan CCTV tidak punya komponen yang dicatat, kecuali sudah ada isinya.
+    fn punya_komponen(&self) -> bool {
+        !self.komponen.is_empty() || !self.sesi.viewer() && KOMPUTER.contains(&self.a.jenis.as_str())
+    }
     fn jenis(&self) -> &'static str {
         label(&JENIS, &self.a.jenis)
     }
@@ -1330,7 +1416,15 @@ impl HalamanDetail {
     }
 }
 
-type IsiDetail = (Option<agent::Panel>, Option<agent::Penjaga>, Vec<(bool, String)>, Vec<aktivitas::Baris>);
+type IsiDetail = (
+    Option<agent::Panel>,
+    Option<agent::Penjaga>,
+    Vec<(bool, String)>,
+    Vec<aktivitas::Baris>,
+    Vec<komponen::Baris>,
+    Vec<audit::Perubahan>,
+    Vec<tiket::Baris>,
+);
 
 async fn muat_detail(db: &SqlitePool, sesi: &Sesi, id: i64, a: &Detail) -> sqlx::Result<IsiDetail> {
     let agent = agent::panel(db, id, a.offset, sesi.lihat_jaringan).await?;
@@ -1344,7 +1438,10 @@ async fn muat_detail(db: &SqlitePool, sesi: &Sesi, id: i64, a: &Detail) -> sqlx:
     .fetch_all(db)
     .await?;
     let f = aktivitas::Filter { aset: Some(id.to_string()), ..Default::default() };
-    Ok((agent, penjaga, riwayat, aktivitas::cari(db, sesi, &f, 10, 0).await?))
+    let aktivitas = aktivitas::cari(db, sesi, &f, 10, 0).await?;
+    let f = tiket::Filter { aset: Some(id.to_string()), ..Default::default() };
+    let tiket = if sesi.viewer() { Vec::new() } else { tiket::cari(db, sesi, &f, 10, 0).await? };
+    Ok((agent, penjaga, riwayat, aktivitas, komponen::di_aset(db, sesi, id).await?, audit::riwayat_aset(db, id, a.offset).await?, tiket))
 }
 
 pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: Sesi, Query(q): Query<QueryTersimpan>) -> Response {
@@ -1352,7 +1449,8 @@ pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: 
     let hasil: sqlx::Result<Option<Detail>> = sqlx::query_as(
         "SELECT a.id, a.kode_aset, a.nama, a.jenis, a.status, a.merek, a.model, a.nomor_seri, a.pemakai, a.alias,
                 a.tgl_beli, a.garansi_sampai, a.harga_beli, a.perlu_dilengkapi = 1 AS perlu_dilengkapi,
-                a.jadwal_hari, a.jadwal_mulai, a.jadwal_selesai, a.catatan, a.rustdesk_id,
+                coalesce(j.jadwal_hari, a.jadwal_hari) AS jadwal_hari, coalesce(j.jadwal_mulai, a.jadwal_mulai) AS jadwal_mulai,
+                coalesce(j.jadwal_selesai, a.jadwal_selesai) AS jadwal_selesai, j.id IS NOT NULL AS ikut_cabang, a.catatan, a.rustdesk_id,
                 a.alamat_ip, a.penjaga = 1 AS penjaga, a.alamat_ip IS NOT NULL AND g.id IS NULL AS lewat_penjaga, a.dicek_at,
                 c.id AS cabang_id, c.nama AS cabang, c.utc_offset_menit AS offset, k.nama AS klien,
                 coalesce(g.status_koneksi, iif(unixepoch(a.dicek_at) >= ?2, a.cek_status, NULL)) AS koneksi,
@@ -1361,6 +1459,7 @@ pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: 
          JOIN cabang c ON c.id = a.cabang_id
          JOIN klien k ON k.id = a.klien_id
          LEFT JOIN agent g ON g.aset_id = a.id AND g.aktif = 1
+         LEFT JOIN cabang j ON j.id = a.cabang_id AND a.jadwal_hari = 0 AND a.ikut_cabang = 1
          WHERE a.id = ?1",
     )
     .bind(id)
@@ -1378,18 +1477,24 @@ pub async fn detail(State(db): State<SqlitePool>, Path(id): Path<String>, sesi: 
         Ok(_) => return tak_ada(), // EC-13
         Err(e) => return gagal_server(e),
     };
+    let libur = match libur::berlaku(&db, sekarang()).await {
+        Ok(mut l) => l.remove(&a.cabang_id).unwrap_or_default(),
+        Err(e) => return gagal_server(e),
+    };
     let lokal = waktu_lokal(sekarang(), a.offset);
-    let pantau = status_pantau(a.koneksi.as_deref(), a.jadwal_hari, a.jadwal_mulai.as_deref(), a.jadwal_selesai.as_deref(), lokal);
-    let (agent, penjaga, riwayat, aktivitas) = match muat_detail(&db, &sesi, id, &a).await {
+    let pantau = status_pantau(a.koneksi.as_deref(), a.jadwal_hari & !libur.dicoret, a.jadwal_mulai.as_deref(), a.jadwal_selesai.as_deref(), lokal);
+    let (agent, penjaga, riwayat, aktivitas, komponen, perubahan, tiket) = match muat_detail(&db, &sesi, id, &a).await {
         Ok(x) => x,
         Err(e) => return gagal_server(e),
     };
     let pesan = q.tersimpan.as_deref().map(|t| match t {
         "aktivitas" => "Aktivitas dicatat",
         "cabut" => "Token agent dicabut",
+        t if t.starts_with("komponen") => komponen::pesan(t),
         _ => "Aset disimpan",
     });
-    halaman(StatusCode::OK, HalamanDetail { menu: "aset", sesi, a, pantau, agent, penjaga, riwayat, aktivitas, pesan })
+    let h = HalamanDetail { menu: "aset", sesi, a, pantau, agent, penjaga, riwayat, aktivitas, komponen, perubahan, tiket, libur: libur.hari_ini, pesan };
+    halaman(StatusCode::OK, h)
 }
 
 #[cfg(test)]
@@ -1428,7 +1533,7 @@ pub mod tes {
             lihat_harga: true,
         };
         let klien = |nama: &str| DataKlien { nama: nama.into(), catatan: String::new(), aktif: true };
-        let cabang = |nama: &str| DataCabang { nama: nama.into(), alamat: String::new(), offset: 420, aktif: true };
+        let cabang = |nama: &str| DataCabang { nama: nama.into(), offset: 420, aktif: true, ..Default::default() };
         let a = simpan_klien(&db, &admin, None, &klien("Klien A")).await.unwrap();
         let b = simpan_klien(&db, &admin, None, &klien("Klien B")).await.unwrap();
         let medan = simpan_cabang(&db, &admin, a, None, &cabang("Medan")).await.unwrap();
@@ -1795,6 +1900,41 @@ pub mod tes {
         let sisa: Vec<i64> = sqlx::query_scalar("SELECT id FROM aset").fetch_all(&u.db).await.unwrap();
         assert_eq!(sisa, vec![sibuk]);
         assert!(matches!(hapus_aset(&u.db, &u.admin, kosong).await, Err(Gagal::TidakAda)));
+    }
+
+    #[tokio::test]
+    async fn jadwal_dari_cabang() {
+        let u = siapkan().await;
+        // jadwal setiap hari dari sejam lalu sampai sejam lagi, supaya tesnya lolos jam berapa pun
+        let (_, kini) = waktu_lokal(sekarang(), 420);
+        let jam = |m: i32| format!("{:02}:{:02}", m.rem_euclid(1440) / 60, m.rem_euclid(1440) % 60);
+        let cabang = DataCabang { nama: "Medan".into(), offset: 420, aktif: true, hari: 127, mulai: jam(kini - 60), selesai: jam(kini + 60), ..Default::default() };
+        simpan_cabang(&u.db, &u.admin, 1, Some(u.medan), &cabang).await.unwrap();
+        let sendiri = Data { jadwal: "sendiri".into(), hari: 127, mulai: jam(kini + 120), selesai: jam(kini + 180), ..data("PC-MALAM", u.medan) };
+        for d in [data("PC-IKUT", u.medan), Data { jadwal: "tanpa".into(), hari: 127, ..data("PC-TANPA", u.medan) }, sendiri, data("PC-BINJAI", u.binjai)] {
+            let id = simpan(&u.db, &u.admin, None, &d).await.unwrap();
+            sqlx::query("INSERT INTO agent (aset_id, token_hash, aktif, hostname, os, versi_agent, status_koneksi) VALUES (?1, ?1, 1, 'x', 'x', '1', 'offline')")
+                .bind(id)
+                .execute(&u.db)
+                .await
+                .unwrap();
+        }
+        let merah = async || {
+            let b = cari(&u.db, &u.admin, &Filter { pantau: Some("bermasalah".into()), ..Default::default() }).await.unwrap();
+            b.into_iter().map(|b| b.nama).collect::<Vec<_>>()
+        };
+        // AC-23.1: hanya yang ikut jadwal cabangnya
+        assert_eq!(merah().await, ["PC-IKUT"]);
+        // AC-23.3: cabang libur
+        sqlx::query("INSERT INTO libur (nama, mulai, selesai, klien_id) VALUES ('Tutup', date('now', '-2 days'), date('now', '+2 days'), 1)").execute(&u.db).await.unwrap();
+        assert!(merah().await.is_empty());
+        // form dibuka lagi: pilihannya sama dengan yang disimpan
+        let isi = async |id: i64| Data::dari_nilai(nilai(&u.db, id).await.unwrap(), 1).jadwal;
+        assert_eq!([isi(1).await, isi(2).await, isi(3).await], ["cabang", "tanpa", "sendiri"]);
+        let kosong = Data { jadwal: "sendiri".into(), ..data("X", u.medan) };
+        assert_eq!(isian_gagal(simpan(&u.db, &u.admin, None, &kosong).await), ("jadwal", "Pilih minimal satu hari"));
+        // jenis HP dari impor (tanpa isian jadwal) tidak ikut jadwal cabang
+        assert!(!periksa(&Data { jenis: "hp".into(), ..data("HP", u.medan) }).unwrap().ikut_cabang);
     }
 
     #[tokio::test]

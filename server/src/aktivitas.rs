@@ -446,7 +446,7 @@ pub async fn ekspor(State(db): State<SqlitePool>, sesi: Sesi, Query(f): Query<Fi
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct Data {
-    csrf: String,
+    pub csrf: String,
     /// kosong = tanpa aset
     pub aset_id: String,
     pub cabang_id: String,
@@ -468,9 +468,16 @@ impl Data {
 /// Tambah (`id` None) atau ubah aktivitas + audit dalam satu transaction.
 /// Yang bisa diubah: jenis, tanggal kerja, keterangan. Hak ubah (BR-06) dicek di handler lewat `boleh_ubah`.
 pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -> Result<i64, Gagal> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let id = simpan_di(&mut tx, pelaku, id, d).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Isi `simpan`, di transaction pemanggilnya; dipakai juga saat tiket selesai (BR-28).
+pub async fn simpan_di(tx: &mut SqliteConnection, pelaku: &Sesi, id: Option<i64>, d: &Data) -> Result<i64, Gagal> {
     // browser mengirim baris baru textarea sebagai CRLF; dihitung 1 karakter seperti maxlength
     let keterangan = d.keterangan.replace("\r\n", "\n").trim().to_owned();
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
 
     // tempat kerja: dari aktivitas lama, dari aset, atau cabang yang dipilih → (klien, cabang, offset zona)
     let tempat: Option<(i64, i64, i64)> = sqlx::query_as(
@@ -552,9 +559,8 @@ pub async fn simpan(db: &SqlitePool, pelaku: &Sesi, id: Option<i64>, d: &Data) -
         }
     };
     if !detail.is_empty() {
-        catat(&mut tx, pelaku, aksi, id, klien_id, detail).await?;
+        catat(tx, pelaku, aksi, id, klien_id, detail).await?;
     }
-    tx.commit().await?;
     Ok(id)
 }
 
@@ -592,18 +598,18 @@ pub async fn hapus_aktivitas(db: &SqlitePool, pelaku: &Sesi, id: i64) -> Result<
 
 // ---------- Form ----------
 
-/// Tempat kerja yang tampil di atas form.
+/// Tempat kerja yang tampil di atas form; dipakai juga form tiket.
 #[derive(sqlx::FromRow)]
-struct Tempat {
-    klien: String,
-    cabang_id: i64,
-    cabang: String,
+pub struct Tempat {
+    pub klien: String,
+    pub cabang_id: i64,
+    pub cabang: String,
     /// terisi = aset sudah pasti; None = dari cabang, asetnya masih bisa dipilih
-    aset: Option<String>,
-    hari_ini: String,
+    pub aset: Option<String>,
+    pub hari_ini: String,
 }
 
-type PilihanAset = Vec<(i64, String, bool)>;
+pub type PilihanAset = Vec<(i64, String, bool)>;
 
 #[derive(Template)]
 #[template(path = "aktivitas-form.html")]
@@ -640,8 +646,15 @@ impl HalamanForm {
     }
 }
 
-async fn muat_form(db: &SqlitePool, sesi: &Sesi, id: Option<i64>, d: &Data) -> Result<(Option<Tempat>, Vec<Grup>, PilihanAset), Gagal> {
-    if d.aset().is_none() && d.cabang().is_none() {
+/// Tempat kerja, pilihan cabang (hanya jika tempatnya belum dipilih), dan pilihan aset di cabang itu (`pilih_aset`).
+pub async fn muat_tempat(
+    db: &SqlitePool,
+    sesi: &Sesi,
+    aset_id: Option<i64>,
+    cabang_id: Option<i64>,
+    pilih_aset: bool,
+) -> Result<(Option<Tempat>, Vec<Grup>, PilihanAset), Gagal> {
+    if aset_id.is_none() && cabang_id.is_none() {
         return Ok((None, pilihan_cabang(db, sesi, true, None, 0).await?, Vec::new()));
     }
     let tempat: Option<Tempat> = sqlx::query_as(
@@ -650,17 +663,18 @@ async fn muat_form(db: &SqlitePool, sesi: &Sesi, id: Option<i64>, d: &Data) -> R
          FROM cabang c JOIN klien k ON k.id = c.klien_id LEFT JOIN aset a ON a.id = ?1
          WHERE c.id = coalesce(?2, a.cabang_id)",
     )
-    .bind(d.aset())
-    .bind(d.cabang())
+    .bind(aset_id)
+    .bind(cabang_id)
     .fetch_optional(db)
     .await?;
     let tempat = tempat.filter(|t| sesi.boleh_cabang(t.cabang_id)).ok_or(Gagal::TidakAda)?;
-    let aset = if id.is_none() && tempat.aset.is_none() {
+    let aset = if pilih_aset && tempat.aset.is_none() {
+        // yang sudah dipilih tetap ada, walau sudah dipensiunkan atau pindah cabang
         sqlx::query_as(
-            "SELECT id, nama, id IS ?2 FROM aset WHERE cabang_id = ?1 AND (status <> 'dipensiunkan' OR id IS ?2) ORDER BY nama COLLATE NOCASE",
+            "SELECT id, nama, id IS ?2 FROM aset WHERE cabang_id = ?1 AND status <> 'dipensiunkan' OR id IS ?2 ORDER BY nama COLLATE NOCASE",
         )
         .bind(tempat.cabang_id)
-        .bind(d.aset())
+        .bind(aset_id)
         .fetch_all(db)
         .await?
     } else {
@@ -670,7 +684,7 @@ async fn muat_form(db: &SqlitePool, sesi: &Sesi, id: Option<i64>, d: &Data) -> R
 }
 
 async fn tampil_form(db: &SqlitePool, sesi: Sesi, id: Option<i64>, mut d: Data, baca: Option<(String, String)>, err: (&'static str, &'static str)) -> Response {
-    let (tempat, grup, aset) = match muat_form(db, &sesi, id, &d).await {
+    let (tempat, grup, aset) = match muat_tempat(db, &sesi, d.aset(), d.cabang(), id.is_none()).await {
         Ok(x) => x,
         Err(Gagal::Db(e)) => return gagal_server(e),
         Err(_) => return tak_ada(),

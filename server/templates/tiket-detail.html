@@ -1,0 +1,120 @@
+{% extends "dasar.html" %}
+{% block judul %}Tiket #{{ t.id }}{% endblock %}
+{% block isi %}
+  <header class="pagehead">
+    <a class="back" href="/tiket" aria-label="Kembali ke daftar tiket"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#back"/></svg></a>
+    <h1>Tiket #{{ t.id }}</h1>
+  </header>
+  <div class="content">
+    {% if let Some(p) = pesan %}
+    <div class="flash" data-status="ok" role="status"><p>{{ p }}</p></div>
+    {% endif %}
+    {% if err_kolom == "umum" || err_kolom == "status" %}
+    <div class="flash" data-status="bad" role="alert"><p>{{ err_pesan }}</p></div>
+    {% endif %}
+    <section class="panel form" aria-label="Laporan">
+      <dl class="panel-body kv">
+        <dt>Masalah</dt><dd class="pre">{{ t.masalah }}</dd>
+        <dt>Status</dt><dd><span class="badge" data-status="{{ t.status }}">{{ t.label_status() }}</span>{% if let Some(p) = t.teknisi %} {{ p }}{% endif %}</dd>
+        {% if let Some(k) = t.keterangan %}<dt>Keterangan</dt><dd class="pre">{{ k }}</dd>{% endif %}
+        {% if let Some(id) = t.aset_id %}{% if let Some(a) = t.aset %}<dt>Aset</dt><dd><a href="/aset/{{ id }}">{{ a }}</a></dd>{% endif %}{% endif %}
+        {% if let Some(p) = t.perangkat %}<dt>Perangkat</dt><dd>{{ p }} <span class="muted">(kata pelapor)</span></dd>{% endif %}
+        <dt>Cabang</dt><dd><a href="/cabang/{{ t.cabang_id }}">{{ t.cabang }}</a>, {{ t.klien }}</dd>
+        <dt>Pelapor</dt><dd>{{ t.pelapor }}, {% if let Some(p) = t.pencatat %}dicatat {{ p }}{% else %}lewat link laporan{% endif %}</dd>
+        <dt>Dilaporkan</dt><dd>{{ t.waktu(t.dilaporkan) }}</dd>
+        {% if let Some(w) = t.ditutup %}<dt>Ditutup</dt><dd>{{ t.waktu(w) }}, setelah {{ t.lama() }}</dd>{% endif %}
+        {% if let Some(a) = t.aktivitas_id %}<dt>Aktivitas</dt><dd><a href="/aktivitas/{{ a }}">Lihat pekerjaannya</a></dd>{% endif %}
+      </dl>
+    </section>
+
+    {% if t.ditutup.is_some() %}
+    <form class="panel form" method="post" action="/tiket/{{ t.id }}" data-once>
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      <input type="hidden" name="versi" value="{{ t.versi }}">
+      <input type="hidden" name="status" value="dikerjakan">
+      {% if let Some(a) = t.aset_id %}<input type="hidden" name="aset_id" value="{{ a }}">{% endif %}
+      <div class="panel-body summary">
+        <p>Masalahnya muncul lagi, atau salah menutup?</p>
+        <p class="small muted">Tiket kembali ke Dikerjakan atas namamu.{% if t.aktivitas_id.is_some() %} Aktivitas yang sudah tercatat tetap ada.{% endif %}</p>
+        <div><button class="btn" data-busy="Membuka…">Buka lagi</button></div>
+      </div>
+    </form>
+    {% else %}
+    <form class="form" method="post" action="/tiket/{{ t.id }}" data-once>
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      <input type="hidden" name="versi" value="{{ d.versi }}">
+      <section class="panel" aria-labelledby="h-tangani">
+        <div class="panel-head"><h2 id="h-tangani">Penanganan</h2></div>
+        <div class="panel-body fields tangani">
+          <fieldset>
+            <legend class="label">Status</legend>
+            <div class="chips">
+              {% for o in status %}<label class="chip"><input type="radio" name="status" value="{{ o.kode }}" required{% if o.on %} checked{% endif %}><span>{{ o.label }}</span></label>{% endfor %}
+            </div>
+          </fieldset>
+          <div class="grid-2">
+            <div class="field"><label for="t-aset">Aset <span class="opt">(opsional)</span></label>
+              <select id="t-aset" name="aset_id"{% if err_kolom == "aset_id" %} aria-invalid="true" aria-describedby="aset-err"{% endif %}><option value="">Tanpa aset</option>
+                {% for a in aset %}<option value="{{ a.0 }}"{% if a.2 %} selected{% endif %}>{{ a.1 }}</option>{% endfor %}
+              </select>
+              {% if err_kolom == "aset_id" %}<p class="err" id="aset-err">{{ err_pesan }}</p>{% endif %}</div>
+            {% if teknisi.len() > 1 %}
+            <div class="field untuk-dikerjakan"><label for="t-teknisi">Dikerjakan oleh</label>
+              <select id="t-teknisi" name="teknisi_id"{% if err_kolom == "teknisi_id" %} aria-invalid="true" aria-describedby="teknisi-err"{% endif %}>
+                {% for p in teknisi %}<option value="{{ p.0 }}"{% if p.2 %} selected{% endif %}>{{ p.1 }}</option>{% endfor %}
+              </select>
+              {% if err_kolom == "teknisi_id" %}<p class="err" id="teknisi-err">{{ err_pesan }}</p>{% endif %}</div>
+            {% endif %}
+            <div class="field untuk-selesai"><label for="t-tgl">Tanggal kerja</label>
+              <input type="date" id="t-tgl" name="tgl_kerja" value="{{ d.tgl_kerja }}" max="{{ hari_ini }}"{% if err_kolom == "tgl_kerja" %} aria-invalid="true" aria-describedby="tgl-err" autofocus{% endif %}>
+              {% if err_kolom == "tgl_kerja" %}<p class="err" id="tgl-err">{{ err_pesan }}</p>{% endif %}</div>
+          </div>
+          <fieldset class="untuk-selesai">
+            <legend class="label">Jenis pekerjaan</legend>
+            <div class="chips">
+              {% for o in jenis %}<label class="chip"><input type="radio" name="jenis" value="{{ o.kode }}"{% if o.on %} checked{% endif %}><span>{{ o.label }}</span></label>{% endfor %}
+            </div>
+            {% if err_kolom == "jenis" %}<p class="err">{{ err_pesan }}</p>{% endif %}
+          </fieldset>
+          <div class="field"><label for="t-ket">Keterangan</label>
+            <textarea id="t-ket" name="keterangan" maxlength="2000" rows="3" aria-describedby="ket-hint{% if err_kolom == "keterangan" %} ket-err{% endif %}"{% if err_kolom == "keterangan" %} aria-invalid="true" autofocus{% endif %}>{{ d.keterangan }}</textarea>
+            {% if err_kolom == "keterangan" %}<p class="err" id="ket-err">{{ err_pesan }}</p>{% endif %}
+            <p class="hint" id="ket-hint"><span class="untuk-terbuka">Opsional, misalnya "Menunggu toner datang hari Senin".</span><span class="untuk-selesai">Tulis apa yang dikerjakan. Ini juga jadi catatan Aktivitas.</span><span class="untuk-batal">Tulis alasannya, misalnya "Sama dengan tiket #11".</span> Pelapor bisa membacanya, jadi jangan tulis password atau IP address.</p></div>
+        </div>
+      </section>
+      <div class="savebar"><button class="btn btn-primary" data-busy="Menyimpan…">Simpan tiket</button></div>
+    </form>
+    {% endif %}
+
+    <section class="panel form" aria-labelledby="h-link">
+      <div class="panel-head"><h2 id="h-link">Link untuk pelapor</h2></div>
+      <div class="panel-body summary">
+        <p class="small muted">Kirim ke pelapor supaya bisa mengecek statusnya sendiri, tanpa login.</p>
+        <pre class="code" id="link">{{ link }}</pre>
+        <div><button type="button" class="btn" data-copy="#link"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#copy"/></svg><span>Salin link</span></button></div>
+      </div>
+    </section>
+
+    {% if sesi.peran == "superadmin" %}
+    <section class="panel form" aria-labelledby="g-hapus">
+      <div class="panel-body">
+        <h2 id="g-hapus">Hapus tiket</h2>
+        <p class="small muted">Untuk laporan iseng atau salah catat. Isinya tetap tersimpan di log audit.</p>
+        <form method="post" action="/tiket/{{ t.id }}/hapus" id="f-hapus"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"></form>
+        <button class="btn btn-danger" form="f-hapus" data-confirm="#dlg-hapus">Hapus tiket</button>
+      </div>
+    </section>
+    {% endif %}
+  </div>
+
+{% if sesi.peran == "superadmin" %}
+<dialog id="dlg-hapus" aria-labelledby="dlg-hapus-h">
+  <h2 id="dlg-hapus-h">Hapus tiket #{{ t.id }}?</h2>
+  <p>Tiket hilang dari daftar, link pelapornya mati, dan tidak bisa dikembalikan.{% if t.aktivitas_id.is_some() %} Aktivitasnya tetap ada.{% endif %}</p>
+  <div class="dialog-act">
+    <button type="button" class="btn" data-close>Batal</button>
+    <button type="button" class="btn btn-danger" data-confirm-ok>Hapus tiket</button>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

@@ -5,7 +5,7 @@ set -u
 umask 077
 export LC_ALL=C
 
-VERSI=1.1.0
+VERSI=1.2.0
 AKAR=${PANTAUIT_AKAR:-} # hanya untuk tes.sh: folder berisi /proc, /sys, dan /etc tiruan
 [ -n "$AKAR" ] || PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/pkg/sbin:/usr/pkg/bin
 OS=$(uname -s)
@@ -84,13 +84,16 @@ dmi() {
 
 pohon() { tr -d '\0' 2>/dev/null <"$AKAR/proc/device-tree/$1"; } # papan ARM seperti Raspberry Pi
 
+# Container dan jail melihat nomor seri mesin induknya. Kalau dikirim, keduanya jadi satu aset dan disk-nya tercatat dua kali.
+wadah() {
+    tr '\0' '\n' 2>/dev/null <"$AKAR/proc/1/environ" | grep -q '^container=' || [ "$(sysctl -n security.jail.jailed 2>/dev/null)" = 1 ]
+}
+
 seri() {
     case $OS in
         Darwin) ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformSerialNumber/ { print $4 }' ;;
         *)
-            # container dan jail melihat nomor seri mesin induknya; kalau dikirim, keduanya jadi satu aset
-            if tr '\0' '\n' 2>/dev/null <"$AKAR/proc/1/environ" | grep -q '^container='; then return; fi
-            if [ "$(sysctl -n security.jail.jailed 2>/dev/null)" = 1 ]; then return; fi
+            if wadah; then return; fi
             s=$(dmi product_serial)
             [ -n "$s" ] || s=$(pohon serial-number)
             printf '%s' "$s"
@@ -211,9 +214,15 @@ smart() {
         END { print k, t, a }'
 }
 
-baris_disk() { # model jenis kesehatan suhu aus gb
-    printf '{"model":%s,"jenis":"%s","kesehatan":"%s","suhu_c":%s,"aus_persen":%s,"total_gb":%s}\n' \
-        "$(js "${1:-Tanpa nama}")" "$2" "$3" "$(angka "$4")" "$(angka "$5")" "$(angka "$6")"
+baris_disk() { # model jenis kesehatan suhu aus gb [nomor seri]
+    if wadah; then no=; else no=${7:-}; fi
+    printf '{"model":%s,"jenis":"%s","kesehatan":"%s","suhu_c":%s,"aus_persen":%s,"total_gb":%s,"nomor_seri":%s}\n' \
+        "$(js "${1:-Tanpa nama}")" "$2" "$3" "$(angka "$4")" "$(angka "$5")" "$(angka "$6")" "$(js "$no")"
+}
+
+seri_disk_linux() { # /sys/block/sda. SATA dan SAS: halaman SCSI 0x80, isinya mulai byte kelima.
+    case ${1##*/} in mmcblk*) return ;; esac # eMMC dan kartu SD bukan komponen yang dicatat
+    cat "$1/device/serial" 2>/dev/null || tail -c +5 "$1/device/vpd_pg80" 2>/dev/null
 }
 
 disk_linux() {
@@ -239,7 +248,7 @@ disk_linux() {
         for h in "$d"/device/hwmon*/temp1_input "$d"/device/hwmon/hwmon*/temp1_input; do
             [ "$suhu" != - ] || [ ! -r "$h" ] || suhu=$(($(cat "$h") / 1000))
         done
-        baris_disk "${model:-$b}" "$jenis" "$1" "$suhu" "$3" $((sektor / 1953125)) # sektor 512 byte → GB desimal
+        baris_disk "${model:-$b}" "$jenis" "$1" "$suhu" "$3" $((sektor / 1953125)) "$(seri_disk_linux "$d" | tr -d '\0')" # sektor 512 byte → GB desimal
     done
 }
 
@@ -271,7 +280,7 @@ disk_bsd() {
         gb=$(printf '%s\n' "$info" | awk -F': *' '/^(User Capacity|Total NVM Capacity|Namespace 1 Size\/Capacity):/ { gsub(/,/, "", $2); printf "%d", $2 / 1e9; exit }')
         # shellcheck disable=SC2046
         set -- $(batas smartctl -n standby -H -A -d "$t" "$d" 2>/dev/null </dev/null | smart)
-        baris_disk "$model" "$jenis" "$1" "$2" "$3" "$gb"
+        baris_disk "$model" "$jenis" "$1" "$2" "$3" "$gb" "$(nilai 'Serial [Nn]umber')"
     done
 }
 
@@ -283,10 +292,23 @@ disk() {
     esac | larik 16
 }
 
-# Isi `dmidecode -t 17` → satu JSON per keping
+# Isi `dmidecode -t 17` → satu JSON per keping. Namanya sama dengan `nama_ram` di agent Windows: pabrikan yang tidak
+# dikenal BIOS ("Unknown", atau kode seperti "04CD") tidak ditulis.
 keping_ram() {
-    awk 'function cetak() { if (mb > 0) printf "{\"kapasitas_mb\":%d,\"kecepatan_mhz\":%s}\n", mb, (k ? k : (v ? v : "null")); mb = k = v = 0 }
+    awk 'function isi(s) {
+            sub(/^[^:]*: */, "", s); gsub(/["\\]|[^ -~]/, "", s); gsub(/  +/, " ", s); sub(/ $/, "", s)
+            return toupper(s) ~ /^(UNKNOWN|NOT SPECIFIED|NONE|DEFAULT STRING|TO BE FILLED BY O\.E\.M\.)$/ ? "" : s
+        }
+        function teks(s) { return s == "" ? "null" : "\"" substr(s, 1, 100) "\"" }
+        function cetak() {
+            if (p ~ /[0-9]/ && p ~ /^[0-9A-Fa-fx]+$/) p = ""
+            if (mb > 0) printf "{\"kapasitas_mb\":%d,\"kecepatan_mhz\":%s,\"nama\":%s,\"nomor_seri\":%s}\n", mb, (k ? k : (v ? v : "null")), teks(p (p != "" && b != "" ? " " : "") b), teks(s)
+            mb = k = v = 0; p = b = s = ""
+        }
         /^Memory Device/ { cetak() }
+        /^[ \t]+Manufacturer:/ { p = isi($0) }
+        /^[ \t]+Part Number:/ { b = isi($0) }
+        /^[ \t]+Serial Number:/ { s = isi($0) }
         /^[ \t]+Size: [0-9]/ { mb = $2 * ($3 == "TB" ? 1048576 : ($3 == "GB" ? 1024 : 1)) }
         /^[ \t]+Speed: [0-9]/ { v = $2 }
         /^[ \t]+Configured (Memory|Clock) Speed: [0-9]/ { k = $4 }

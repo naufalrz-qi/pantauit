@@ -446,11 +446,12 @@ pub async fn template_xlsx(_sesi: Sesi) -> Response {
 
 // ---------- Ekspor ----------
 
-/// Baris aset → file .xlsx: `kode_aset` lalu kolom template. Semua sel teks kecuali harga (angka, bisa dijumlah).
+/// Baris aset → file .xlsx: `kode_aset`, kolom template, lalu `sistem_operasi` dari agent (diabaikan saat diimpor). Semua sel teks kecuali harga (angka, bisa dijumlah).
 /// Kolom yang tidak boleh dilihat pelaku tidak dibuat sama sekali (FR-16).
 pub fn buat_ekspor(baris: &[aset::Baris], sesi: &Sesi) -> Result<Vec<u8>, XlsxError> {
     let kolom: Vec<(usize, &str)> = std::iter::once(KODE_ASET)
         .chain(KOLOM)
+        .chain(std::iter::once("sistem_operasi"))
         .enumerate()
         .filter(|(_, k)| match *k {
             "harga_beli" => sesi.lihat_harga,
@@ -488,6 +489,7 @@ pub fn buat_ekspor(baris: &[aset::Baris], sesi: &Sesi) -> Result<Vec<u8>, XlsxEr
             String::new(), // harga_beli, ditulis sebagai angka di bawah
             b.status_label.into(),
             o(&b.catatan),
+            o(&b.os),
         ];
         for (c, (asal, k)) in kolom.iter().enumerate() {
             if let (Some(h), "harga_beli") = (b.harga_beli, *k) {
@@ -550,7 +552,7 @@ mod tes {
             lihat_harga: true,
         };
         let klien = |nama: &str| DataKlien { nama: nama.into(), catatan: String::new(), aktif: true };
-        let cabang = |nama: &str| DataCabang { nama: nama.into(), alamat: String::new(), offset: 420, aktif: true };
+        let cabang = |nama: &str| DataCabang { nama: nama.into(), offset: 420, aktif: true, ..Default::default() };
         let klien_a = simpan_klien(&db, &admin, None, &klien("Klien A")).await.unwrap();
         let klien_b = simpan_klien(&db, &admin, None, &klien("Klien B")).await.unwrap();
         for c in ["Medan", "Binjai"] {
@@ -734,16 +736,16 @@ mod tes {
         // FR-16: Viewer tidak mendapat kolom harga dan catatan, bukan sekadar kosong
         let bos = Sesi { peran: "viewer".into(), lihat_harga: false, ..sari.clone() };
         let baris = baca_file(&buat_ekspor(&rusak, &bos).unwrap()).unwrap();
-        assert_eq!(baris[0].1.last().unwrap(), "status");
+        assert_eq!(&baris[0].1[12..], ["status", "sistem_operasi"]);
         assert!(baris.iter().all(|b| !b.1.iter().any(|s| s == "harga_beli" || s == "catatan" || s == "1250000" || s == "Baterai drop")), "{baris:?}");
-        assert_eq!(&baris[1].1[11..], ["2024-01-31", "Rusak"]);
+        assert_eq!(&baris[1].1[11..], ["2024-01-31", "Rusak", ""]);
         let file = buat_ekspor(&rusak, &sari).unwrap();
         let baris = baca_file(&file).unwrap();
         assert_eq!(baris[0].1[0], "kode_aset");
-        assert_eq!(&baris[0].1[1..], KOLOM);
+        assert_eq!((&baris[0].1[1..15], baris[0].1[15].as_str()), (&KOLOM.map(String::from)[..], "sistem_operasi"));
         assert_eq!(
             baris[1].1,
-            ["AST-000001", "Klien A", "Medan", "UPS-01", "Lainnya", "APC", "BX1200", "12345678901234", "Kasir", "UPS kasir", "", "2024-01-31", "1250000", "Rusak", "Baterai drop"]
+            ["AST-000001", "Klien A", "Medan", "UPS-01", "Lainnya", "APC", "BX1200", "12345678901234", "Kasir", "UPS kasir", "", "2024-01-31", "1250000", "Rusak", "Baterai drop", ""]
         );
         assert_eq!(baris.len(), 2);
         // EC-28: diimpor apa adanya → ditolak, tidak ada yang dobel

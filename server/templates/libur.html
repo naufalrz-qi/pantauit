@@ -1,0 +1,47 @@
+{% extends "dasar.html" %}
+{% block judul %}Hari libur{% endblock %}
+{% block isi %}
+  <header class="pagehead"><h1>Hari libur</h1></header>
+  <div class="content">
+    {% if let Some(p) = pesan %}
+    <div class="flash" data-status="ok" role="status"><p>{{ p }}</p></div>
+    {% endif %}
+    <section class="panel form" aria-labelledby="h-daftar">
+      <div class="panel-head"><h2 id="h-daftar">Yang akan datang</h2></div>
+      {% if baris.is_empty() %}
+      <p class="panel-body muted">Belum ada. Selama hari libur, aset yang mati tidak dianggap bermasalah dan tidak dikirim ke Telegram.</p>
+      {% else %}
+      <ul class="rows nama-utuh">
+        {% for l in baris %}
+        <li class="row"><span class="row-name"><span>{{ l.nama }}</span></span><span class="row-meta"><span>{{ l.tanggal() }}</span><span>{{ l.untuk() }}</span></span><form class="row-end" method="post" action="/libur/{{ l.id }}/hapus"><input type="hidden" name="csrf" value="{{ sesi.csrf }}"><button class="btn-text" aria-label="Hapus {{ l.nama }}, {{ l.tanggal() }}">Hapus</button></form></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+    <form class="form" method="post" action="/libur" data-once>
+      <input type="hidden" name="csrf" value="{{ sesi.csrf }}">
+      <section class="panel" aria-labelledby="h-tambah">
+        <div class="panel-head"><h2 id="h-tambah">Tambah hari libur</h2></div>
+        <div class="panel-body fields">
+          <div class="field"><label for="nama">Nama</label>
+            <input id="nama" name="nama" value="{{ d.nama }}" required maxlength="100" autocomplete="off" placeholder="Contoh: Idul Fitri, atau cabang tutup renovasi"{% if err_kolom == "nama" %} aria-invalid="true" aria-describedby="nama-err" autofocus{% endif %}>
+            {% if err_kolom == "nama" %}<p class="err" id="nama-err">{{ err_pesan }}</p>{% endif %}</div>
+          <div class="grid-2">
+            <div class="field"><label for="mulai">Mulai</label>
+              <input type="date" id="mulai" name="mulai" value="{{ d.mulai }}" required{% if err_kolom == "mulai" %} aria-invalid="true" aria-describedby="mulai-err" autofocus{% endif %}>
+              {% if err_kolom == "mulai" %}<p class="err" id="mulai-err">{{ err_pesan }}</p>{% endif %}</div>
+            <div class="field"><label for="selesai">Sampai <span class="opt">(kosong = sehari)</span></label>
+              <input type="date" id="selesai" name="selesai" value="{{ d.selesai }}"{% if err_kolom == "selesai" %} aria-invalid="true" aria-describedby="selesai-err" autofocus{% endif %}>
+              {% if err_kolom == "selesai" %}<p class="err" id="selesai-err">{{ err_pesan }}</p>{% endif %}</div>
+          </div>
+          <div class="field"><label for="untuk">Berlaku untuk</label>
+            <select id="untuk" name="untuk"{% if err_kolom == "untuk" %} aria-invalid="true" aria-describedby="untuk-err"{% endif %}><option value="">Semua klien</option>
+              {% for g in grup %}{% let k = format!("k{}", g.klien_id) %}<optgroup label="{{ g.klien }}"><option value="{{ k }}"{% if d.untuk == k %} selected{% endif %}>{{ g.klien }}, semua cabang</option>{% for c in g.cabang %}{% let kode = format!("c{}", c.0) %}<option value="{{ kode }}"{% if d.untuk == kode %} selected{% endif %}>{{ c.1 }}</option>{% endfor %}</optgroup>{% endfor %}
+            </select>
+            {% if err_kolom == "untuk" %}<p class="err" id="untuk-err">{{ err_pesan }}</p>{% endif %}</div>
+        </div>
+      </section>
+      <div class="savebar"><button class="btn btn-primary" data-busy="Menyimpan…">Tambah hari libur</button></div>
+    </form>
+  </div>
+{% endblock %}
