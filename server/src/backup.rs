@@ -28,7 +28,7 @@ use crate::web::{galat, gagal_server, halaman, tak_ada};
 pub const BATAS_BODY: usize = 100 * 1024 * 1024 + 64 * 1024;
 const SIMPAN_OTOMATIS: usize = 14;
 const SIMPAN_SEBELUM_RESTORE: usize = 5;
-const TIDAK_VALID: &str = "File bukan backup PantauIT yang valid";
+const TIDAK_VALID: &str = "File bukan backup Arunika Netra yang valid";
 const LEBIH_BARU: &str = "Backup ini dari versi aplikasi yang lebih baru";
 const TERLALU_BESAR: &str = "File lebih dari 100 MB. Salin ke folder backup di server, lalu pulihkan dari daftar.";
 
@@ -598,7 +598,7 @@ pub fn balasan_pemeliharaan(api: bool) -> Response {
     let mut res = if api {
         (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({ "error": "Server sedang memulihkan data" }))).into_response()
     } else {
-        galat(StatusCode::SERVICE_UNAVAILABLE, "Sedang memulihkan data", "PantauIT sedang dipulihkan dari backup. Coba lagi dalam 1 menit.")
+        galat(StatusCode::SERVICE_UNAVAILABLE, "Sedang memulihkan data", "Arunika Netra sedang dipulihkan dari backup. Coba lagi dalam 1 menit.")
     };
     res.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
     res

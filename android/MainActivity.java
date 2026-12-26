@@ -29,13 +29,13 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Pembungkus web PantauIT. Alamat server diisi pengguna saat pertama dibuka, jadi tidak ada di dalam APK. */
+/** Pembungkus web Arunika Netra. Alamat server diisi pengguna saat pertama dibuka, jadi tidak ada di dalam APK. */
 public class MainActivity extends Activity {
     private static final Pattern NAMA_FILE = Pattern.compile("filename=\"([^\"/\\\\]+)\"");
     private static final Pattern ALAMAT = Pattern.compile("(?:https://)?([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\\d{1,5})?)(?:/.*)?");
     private WebView web;
     private AlertDialog tanya;
-    /** "https://host" yang sudah terbukti PantauIT; null = belum diisi */
+    /** "https://host" yang sudah terbukti Arunika Netra; null = belum diisi */
     private String alamat;
     private ValueCallback<Uri[]> pilihFile;
 
@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
         tepi.setPadding(jarak, 0, jarak, 0);
         tepi.addView(kolom);
         AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle("Alamat server PantauIT")
+                .setTitle("Alamat server Arunika Netra")
                 .setMessage(salah == null ? "Isi alamat yang diberikan tim IT. Cukup sekali." : salah)
                 .setView(tepi)
                 .setOnCancelListener(d -> { if (alamat == null) finish(); }) // tombol kembali
@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
                 kolom.setError("Contoh: it.perusahaan.com");
                 return;
             }
-            alamat = null; // disimpan setelah halamannya terbukti PantauIT
+            alamat = null; // disimpan setelah halamannya terbukti Arunika Netra
             tanya.dismiss();
             web.loadUrl(baru);
         });
@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
 
     private void alamatSalah(String url) {
         String host = Uri.parse(url).getAuthority();
-        tanyaAlamat(host == null ? "" : host, "Server PantauIT tidak ditemukan di alamat ini. Periksa alamat dan internet HP ini.");
+        tanyaAlamat(host == null ? "" : host, "Server Arunika Netra tidak ditemukan di alamat ini. Periksa alamat dan internet HP ini.");
     }
 
     @Override
@@ -169,7 +169,7 @@ public class MainActivity extends Activity {
     }
 
     private class Halaman extends WebViewClient {
-        /** Selain alamat PantauIT, buka di aplikasi lain. */
+        /** Selain alamat Arunika Netra, buka di aplikasi lain. */
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
             Uri u = r.getUrl();
@@ -184,11 +184,11 @@ public class MainActivity extends Activity {
             return true;
         }
 
-        /** Alamat baru disimpan hanya jika judul halamannya memang PantauIT. */
+        /** Alamat baru disimpan hanya jika judul halamannya memang Arunika Netra, atau PantauIT di server sebelum 1.14.0. */
         @Override
         public void onPageFinished(WebView v, String url) {
             if (alamat != null || (tanya != null && tanya.isShowing())) return;
-            v.evaluateJavascript("document.title.endsWith('PantauIT')", ya -> {
+            v.evaluateJavascript("/(Arunika Netra|PantauIT)$/.test(document.title)", ya -> {
                 Uri u = Uri.parse(url);
                 if (alamat != null) return;
                 if (!"true".equals(ya) || !"https".equals(u.getScheme())) {

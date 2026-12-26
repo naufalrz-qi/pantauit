@@ -102,7 +102,7 @@ fn jalankan(stop: Option<oneshot::Receiver<()>>) -> Hasil {
         }
         agent::mulai_masa_tenang(); // BR-14
         let tugas = tokio::spawn(tugas_berkala(db.clone()));
-        tracing::info!("PantauIT {} jalan di http://{}", VERSI, cfg.bind_addr);
+        tracing::info!("Arunika Netra {} jalan di http://{}", VERSI, cfg.bind_addr);
         let (tx, diminta_stop) = oneshot::channel();
         let layani = axum::serve(listener, web::router(db)).with_graceful_shutdown(async move {
             match stop {
@@ -118,7 +118,7 @@ fn jalankan(stop: Option<oneshot::Receiver<()>>) -> Hasil {
             // tanpa tugas ini PC mati tidak ketahuan dan backup tidak jalan; lebih baik service dinyalakan ulang
             r = tugas => return Err(format!("Tugas berkala berhenti: {r:?}").into()),
         }
-        tracing::info!("PantauIT berhenti");
+        tracing::info!("Arunika Netra berhenti");
         Hasil::Ok(())
     });
     if let Err(e) = &hasil {

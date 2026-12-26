@@ -2,14 +2,14 @@
 <!-- Naikkan versionCode dan versionName setiap kali APK baru dibagikan. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="id.pantauit.app"
-    android:versionCode="2"
-    android:versionName="1.1.0">
+    android:versionCode="3"
+    android:versionName="1.2.0">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <!-- allowBackup mati: cookie sesi jangan ikut ke cadangan Google.
        enableOnBackInvokedCallback mati: tombol kembali lewat onBackPressed di semua versi. -->
   <application
-      android:label="PantauIT"
+      android:label="Arunika Netra"
       android:icon="@mipmap/ikon"
       android:theme="@style/Tema"
       android:allowBackup="false"

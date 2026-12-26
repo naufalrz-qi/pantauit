@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>{% block judul %}{% endblock %} · PantauIT</title>
+<title>{% block judul %}{% endblock %} · Arunika Netra</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="icon" href="/static/favicon.svg?v={{ crate::VERSI }}" type="image/svg+xml">
 <link rel="stylesheet" href="/static/css/app.css?v={{ crate::VERSI }}">
 <script src="/static/js/app.js?v={{ crate::VERSI }}" defer blocking="render"></script>
 </head>
 <body>
 <a class="skip" href="#isi">Langsung ke isi</a>
 <nav class="nav" aria-label="Menu utama">
-  <a class="brand" href="/">PantauIT</a>
+  <a class="brand" href="/"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#logo"/></svg>Arunika Netra</a>
   <ul>
     <li><a href="/"{% if menu == "beranda" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#home"/></svg>Beranda</a></li>
     <li><a href="/aset"{% if menu == "aset" %} aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#monitor"/></svg>Aset</a></li>

@@ -87,7 +87,7 @@ async fn keamanan(req: Request, next: Next) -> Response {
     let lintas_situs = req.method() == Method::POST
         && req.headers().get("sec-fetch-site").is_some_and(|v| v != "same-origin");
     if lintas_situs {
-        return galat(StatusCode::FORBIDDEN, "Permintaan ditolak", "Formulir ini harus dikirim dari halaman PantauIT sendiri.");
+        return galat(StatusCode::FORBIDDEN, "Permintaan ditolak", "Formulir ini harus dikirim dari halaman Arunika Netra sendiri.");
     }
     let statis = req.uri().path().starts_with("/static/");
     if backup::sedang_pemeliharaan() && !statis {

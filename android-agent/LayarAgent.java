@@ -59,7 +59,7 @@ public class LayarAgent extends Activity {
         if (!terdaftar && !terdaftarTampil && isi.getChildCount() > 0) return; // jangan menghapus isian yang sedang diketik
         terdaftarTampil = terdaftar;
         isi.removeAllViews();
-        teks("Agent PantauIT", 22);
+        teks("Agent Arunika Netra", 22);
         if (terdaftar) status(d);
         else form(d);
     }
@@ -71,7 +71,7 @@ public class LayarAgent extends Activity {
         alamat.setText(d.getString("alamat", ""));
         EditText kode = kolom("Kode pendaftaran cabang", InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         EditText seri = kolom("Nomor seri (opsional)", InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        teks("Isi nomor seri jika perangkat ini sudah tercatat di PantauIT, supaya ditautkan ke aset yang sama.", 13);
+        teks("Isi nomor seri jika perangkat ini sudah tercatat di Arunika Netra, supaya ditautkan ke aset yang sama.", 13);
         Button b = tombol("Daftarkan");
         TextView pesan = teks("", 15);
         b.setOnClickListener(v -> {
@@ -82,7 +82,7 @@ public class LayarAgent extends Activity {
             }
             String k = kode.getText().toString().trim();
             if (k.isEmpty()) {
-                kode.setError("Lihat di halaman cabang PantauIT");
+                kode.setError("Lihat di halaman cabang Arunika Netra");
                 return;
             }
             b.setEnabled(false);
@@ -102,7 +102,7 @@ public class LayarAgent extends Activity {
         teks("Terdaftar di " + Uri.parse(d.getString("alamat", "")).getAuthority(), 15);
         teks(d.getString("status", "Mengirim laporan pertama ..."), 15);
         if (!hematBateraiMati()) {
-            teks("Izinkan aplikasi ini berjalan di latar belakang. Tanpa izin itu, perangkat tampak mati di PantauIT saat layarnya mati.", 15);
+            teks("Izinkan aplikasi ini berjalan di latar belakang. Tanpa izin itu, perangkat tampak mati di Arunika Netra saat layarnya mati.", 15);
             tombol("Izinkan di latar belakang").setOnClickListener(v -> mintaBaterai());
         }
         tombol("Kirim laporan sekarang").setOnClickListener(v -> {
@@ -111,7 +111,7 @@ public class LayarAgent extends Activity {
         });
         tombol("Hapus pendaftaran").setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Hapus pendaftaran?")
-                .setMessage("Perangkat ini berhenti melapor ke PantauIT.")
+                .setMessage("Perangkat ini berhenti melapor ke Arunika Netra.")
                 .setPositiveButton("Hapus", (x, y) -> Lapor.berhenti(getApplicationContext()))
                 .setNegativeButton("Batal", null)
                 .show());

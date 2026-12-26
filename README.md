@@ -1,4 +1,6 @@
-# PantauIT
+# Arunika Netra
+
+Dulu bernama PantauIT. Nama service, folder instalasi, file `pantauit-*`, dan hasil build tetap memakai nama lama, supaya server dan agent yang sudah terpasang bisa di-update seperti biasa.
 
 Spesifikasi: [PRD.md](PRD.md). Desain tampilan: [design.md](design.md). Prototipe statis: `prototype/`.
 
@@ -108,7 +110,7 @@ Server mengirim kabar ke satu grup Telegram saat ada masalah baru dan saat masal
    TELEGRAM_CHAT_ID=-1001234567890
    ```
 
-Pesan "Notifikasi PantauIT aktif" masuk ke grup dalam satu menit. Kalau tidak, alasannya tampil di beranda Superadmin.
+Pesan "Notifikasi Arunika Netra aktif" masuk ke grup dalam satu menit. Kalau tidak, alasannya tampil di beranda Superadmin.
 
 - Isi pesannya nama klien, cabang, dan aset beserta aliasnya, dan lewat server Telegram. IP address dan pemakai tidak dikirim. Untuk laporan orang cabang, nama pelapor dan masalahnya ikut.
 - Yang mengirim adalah server ini. Kalau server atau internetnya sendiri yang mati, tidak ada kabar.
@@ -123,7 +125,7 @@ Pesan "Notifikasi PantauIT aktif" masuk ke grup dalam satu menit. Kalau tidak, a
 
 ## Aplikasi Android
 
-Folder `android/`: satu layar WebView yang membuka web PantauIT, jadi tampilan dan fiturnya selalu sama dengan web dan ikut berubah saat server diperbarui. Untuk Android 10 ke atas.
+Folder `android/`: satu layar WebView yang membuka web Arunika Netra, jadi tampilan dan fiturnya selalu sama dengan web dan ikut berubah saat server diperbarui. Untuk Android 10 ke atas.
 
 Bangun di komputer yang ada Android Studio-nya (SDK Platform 36, Build-Tools 36.0.0). Hasilnya `target\apk\PantauIT-<versi>.apk`:
 
@@ -132,7 +134,7 @@ powershell -ExecutionPolicy Bypass -File .\android\bangun.ps1
 ```
 
 - Unduh APK dari halaman rilis di HP, buka filenya, lalu izinkan pemasangan dari sumber itu. Saat pertama dibuka, isi alamat server (misalnya `it.domainmu.com`). Alamat tidak ada di dalam APK, jadi berikan langsung ke orang yang berhak.
-- Ganti alamat: hapus data aplikasi PantauIT di setelan HP, lalu buka lagi. Tombol "Ganti alamat" juga muncul saat server tidak bisa dihubungi.
+- Ganti alamat: hapus data aplikasi Arunika Netra di setelan HP, lalu buka lagi. Tombol "Ganti alamat" juga muncul saat server tidak bisa dihubungi.
 - APK baru hanya perlu dibuat jika isi folder `android/` berubah. Naikkan `versionCode` dan `versionName` di `AndroidManifest.xml` dulu.
 - Tanda tangannya memakai `%USERPROFILE%\.android\debug.keystore`. Simpan salinannya: tanpa file yang sama, APK baru tidak bisa menimpa yang lama.
 
@@ -145,7 +147,7 @@ Cara memasang tiap jenis perangkat ada di halaman cabang, lengkap dengan perinta
 | Windows 10/11, Server 2016+ (64-bit) | `pantauit-agent.exe`, Windows service | `agent/` |
 | Windows 7, 8, Server 2008 R2/2012, dan Windows 32-bit | `pantauit-agent.cmd`, Task Scheduler | `agent-win7/` |
 | Linux, macOS, dan BSD, termasuk Raspberry Pi, Proxmox, TrueNAS, NAS lain, dan router OpenWrt | `pantauit-agent.sh`, dijaga systemd, launchd, atau cron | `agent-unix/` |
-| HP, tablet, dan TV Android 6+ | APK "Agent PantauIT" | `android-agent/` |
+| HP, tablet, dan TV Android 6+ | APK "Agent Arunika Netra" | `android-agent/` |
 | Printer, CCTV, router | Tanpa agent, dicek lewat ping oleh [penjaga cabang](#penjaga-cabang-printer-cctv-router) | |
 
 iPhone tidak bisa dipantau.
@@ -195,7 +197,7 @@ Satu skrip `sh`, tanpa compile, jadi sama untuk Intel/AMD dan ARM. Butuh `curl`.
 
 ### Android
 
-Aplikasi ini terpisah dari aplikasi PantauIT di atas: yang ini untuk perangkat yang dipantau, bukan untuk membuka web. Yang dikirim hanya nama, model, versi Android, IP address, RAM, dan sisa penyimpanan. CPU tidak ada karena Android menutupnya untuk aplikasi biasa.
+Aplikasi ini terpisah dari aplikasi Arunika Netra di atas: yang ini untuk perangkat yang dipantau, bukan untuk membuka web. Yang dikirim hanya nama, model, versi Android, IP address, RAM, dan sisa penyimpanan. CPU tidak ada karena Android menutupnya untuk aplikasi biasa.
 
 - Bangun: `powershell -ExecutionPolicy Bypass -File .\android\bangun.ps1 -Agent`. Hasilnya `target\apk\PantauIT-Agent-<versi>.apk`; `paket.ps1` sudah menjalankannya dan menaruhnya di `/static/pantauit-agent.apk`.
 - Melapor tiap 5 menit supaya hemat baterai, dan baru dianggap mati setelah 20 menit diam.
@@ -228,8 +230,8 @@ Halaman cabang menampilkan internet yang lancar, lambat, atau putus, grafik 24 j
 
 ## Remote desktop
 
-PantauIT memakai [RustDesk](https://rustdesk.com), bukan remote buatan sendiri: tidak ada jalur kendali lewat server PantauIT, jadi server yang dibobol tidak membuka semua komputer klien.
+Arunika Netra memakai [RustDesk](https://rustdesk.com), bukan remote buatan sendiri: tidak ada jalur kendali lewat server Arunika Netra, jadi server yang dibobol tidak membuka semua komputer klien.
 
 1. Pasang RustDesk di komputer kamu dan di perangkat yang mau di-remote (Windows, Linux, macOS, Android). Atur password permanennya di perangkat itu jika perlu diakses tanpa orang.
 2. ID-nya terisi sendiri di komputer yang ada agent-nya (Windows mulai agent 1.2.0), paling lama satu jam setelah RustDesk dipasang. Untuk Android atau perangkat tanpa agent, isi **ID RustDesk** lewat Ubah aset.
-3. Buka detail aset, tekan **Buka RustDesk**, lalu isi password RustDesk perangkat itu. Password tidak disimpan di PantauIT. Viewer tidak melihat tombol ini.
+3. Buka detail aset, tekan **Buka RustDesk**, lalu isi password RustDesk perangkat itu. Password tidak disimpan di Arunika Netra. Viewer tidak melihat tombol ini.

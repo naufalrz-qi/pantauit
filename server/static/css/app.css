@@ -1,4 +1,4 @@
-/* PantauIT. Urutan: token, dasar, tata letak, komponen. Sumber: design.md. */
+/* Arunika Netra. Urutan: token, dasar, tata letak, komponen. Sumber: design.md. */
 
 :root {
   /* Warna dasar */
@@ -133,7 +133,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.93em; } /* mono tampak
 }
 @media (min-width: 1024px) {
   .nav { width: var(--sidebar); padding: var(--s4) var(--s3); }
-  .nav .brand { display: block; min-height: 0; padding: 0 var(--s3) var(--s4); color: var(--ink); font-size: var(--t-h3); font-weight: 600; }
+  .nav .brand { display: flex; min-height: 0; padding: 0 var(--s3) var(--s4); color: var(--ink); font-size: var(--t-h3); font-weight: 600; }
   .nav .brand:hover { background: none; }
   .nav a, .nav button { flex-direction: row; justify-content: flex-start; gap: var(--s3); min-height: var(--control); padding: 0 var(--s3); border-radius: var(--r-sm); font-size: var(--t-body); }
   .page { margin-left: var(--sidebar); }
@@ -507,6 +507,8 @@ dialog .field { margin-top: var(--s4); }
 /* Login dan halaman tanpa menu */
 .login { display: grid; gap: var(--s5); max-width: 360px; margin: 0 auto; padding: 15vh var(--s4) var(--s6); }
 .login h1 { font-size: var(--t-h1); }
+.merek { display: flex; align-items: center; gap: var(--s2); }
+.merek .ico { width: 32px; height: 32px; }
 .lapor { max-width: 480px; padding-top: var(--s6); }
 
 /* ===== Khusus HP ===== */

@@ -1,11 +1,11 @@
-# Pasang atau update server PantauIT sebagai Windows service.
+# Pasang atau update server Arunika Netra sebagai Windows service.
 # PowerShell sebagai Administrator, di folder hasil ekstrak paket:
 #   powershell -ExecutionPolicy Bypass -File .\pasang.ps1 -Url https://it.domainmu.com
 # Update: perintah yang sama dari paket baru, -Url boleh dikosongkan. Data dan .env tidak disentuh.
 # Folder lain: tambahkan -Folder D:\App\PantauIT. Jika sudah terpasang di tempat lain, server dan datanya dipindahkan ke situ.
 param([string]$Url, [string]$Folder)
 $ErrorActionPreference = 'Stop'
-$nama = 'PantauIT'
+$nama = 'PantauIT'   # nama lama tetap dipakai untuk service dan folder, supaya server yang sudah terpasang bisa di-update
 $akun = "NT SERVICE\$nama"   # akun khusus service ini, tanpa hak Administrator
 $utf8 = New-Object Text.UTF8Encoding $false
 
@@ -50,13 +50,13 @@ if ($Url) {
     [IO.File]::WriteAllText("$Folder\.env", ([IO.File]::ReadAllText("$Folder\.env") -replace '(?m)^URL_PUBLIK=.*?(\r?)$', "URL_PUBLIK=$Url`$1"), $utf8)
 }
 
-if (-not $service) { New-Service $nama -BinaryPathName "`"$exe`" service" -DisplayName 'PantauIT Server' -StartupType Automatic | Out-Null }
+if (-not $service) { New-Service $nama -BinaryPathName "`"$exe`" service" -StartupType Automatic | Out-Null }
 if ($pindah) {
     $r = Invoke-CimMethod -InputObject $service -MethodName Change -Arguments @{ PathName = "`"$exe`" service" }
     if ($r.ReturnValue) { throw "Lokasi service tidak bisa diubah ($($r.ReturnValue)). Server lama masih utuh di $lama." }
 }
-Jalan sc.exe config $nama obj= $akun
-Jalan sc.exe description $nama 'Server pemantauan aset dan PC PantauIT'
+Jalan sc.exe config $nama obj= $akun DisplayName= 'Arunika Netra Server'
+Jalan sc.exe description $nama 'Server pemantauan aset dan PC Arunika Netra'
 Jalan sc.exe failure $nama reset= 86400 actions= restart/5000/restart/5000/restart/60000
 Jalan sc.exe failureflag $nama 1   # gagal start (bukan hanya crash) juga dicoba lagi
 
@@ -90,6 +90,6 @@ if (-not $ok) {
     Get-ChildItem "$Folder\data\logs\*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 5
     throw "Service terpasang, tapi $alamat belum menjawab. Lihat log di $Folder\data\logs."
 }
-"PantauIT berjalan di $alamat, alamat publik $(Setelan 'URL_PUBLIK')."
+"Arunika Netra berjalan di $alamat, alamat publik $(Setelan 'URL_PUBLIK')."
 if ($pindah) { "Data sudah disalin ke $Folder. Folder lama boleh dihapus setelah kamu cek: $lama" }
 if (-not $service) { "Buat Superadmin pertama:`n  cd `"$Folder`"; .\pantauit-server.exe buat-superadmin --username admin" }

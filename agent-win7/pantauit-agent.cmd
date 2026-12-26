@@ -2,7 +2,7 @@
 @"%SystemRoot%\System32\cscript.exe" //Nologo //E:JScript "%~f0" %* & exit /b
 */
 
-// Agent PantauIT untuk Windows 7, 8, dan Windows 32-bit (FR-17), yang tidak bisa menjalankan pantauit-agent.exe.
+// Agent Arunika Netra untuk Windows 7, 8, dan Windows 32-bit (FR-17), yang tidak bisa menjalankan pantauit-agent.exe.
 // Hanya memakai bawaan Windows: cmd, JScript, WMI, WinHTTP, dan Task Scheduler. Isi laporannya sama dengan
 // agent/src/kondisi.rs; yang tidak terbaca dikirim kosong. JScript ini ES3: tanpa JSON, trim, dan indexOf di array.
 // File ini harus ASCII dengan akhiran baris CRLF.
@@ -401,7 +401,7 @@ function wajib_admin() {
 function xml_tugas() {
     function x(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
     return '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">' +
-        '<RegistrationInfo><Description>Melaporkan status dan kondisi PC ini ke PantauIT.</Description></RegistrationInfo>' +
+        '<RegistrationInfo><Description>Melaporkan status dan kondisi PC ini ke Arunika Netra.</Description></RegistrationInfo>' +
         '<Triggers><TimeTrigger><Repetition><Interval>PT1M</Interval></Repetition><StartBoundary>2020-01-01T00:00:00</StartBoundary></TimeTrigger></Triggers>' +
         '<Principals><Principal id="a"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>' +
         '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>' +
@@ -428,7 +428,7 @@ function pasang(server, kode) {
     hapus(INGATAN);
     tulis(CONFIG, 'server=' + server + '\r\ntoken=' + token + '\r\n');
     penjadwal().RegisterTask(TUGAS, xml_tugas(), 6, 'SYSTEM', null, 5).Run(null); // 6 = buat atau ganti, 5 = akun service
-    WScript.Echo('Agent terpasang dan berjalan. Dalam 2 menit PC ini tampil Online di PantauIT.');
+    WScript.Echo('Agent terpasang dan berjalan. Dalam 2 menit PC ini tampil Online di Arunika Netra.');
 }
 
 function copot() {
@@ -439,7 +439,7 @@ function copot() {
     if (fso.FolderExists(DATA)) fso.DeleteFolder(DATA, true);
     // dihapus dua detik lagi: cmd masih membaca file ini. rd tanpa /s hanya menghapus folder yang sudah kosong.
     sh.Run('"' + SYSTEM32 + 'cmd.exe" /c ""' + SYSTEM32 + 'ping.exe" -n 3 127.0.0.1 >nul & del "' + PROGRAM + '" & rd "' + FOLDER + '""', 0, false);
-    WScript.Echo('Agent dihapus dari PC ini. Cabut juga tokennya di halaman aset PantauIT.');
+    WScript.Echo('Agent dihapus dari PC ini. Cabut juga tokennya di halaman aset Arunika Netra.');
 }
 
 function utama(a) {

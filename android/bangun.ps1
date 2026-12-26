@@ -1,4 +1,4 @@
-# Bangun APK PantauIT langsung dengan alat Android SDK, tanpa Gradle. Hasil: target\apk\PantauIT-<versi>.apk
+# Bangun APK Arunika Netra langsung dengan alat Android SDK, tanpa Gradle. Hasil: target\apk\PantauIT-<versi>.apk
 # Dengan -Agent: agent pemantau dari folder android-agent\. Hasil: target\apk\PantauIT-Agent-<versi>.apk
 # Alamat server tidak ada di dalam APK: diisi pengguna saat pertama dibuka. Jadi APK-nya aman dibagikan ke umum.
 param([switch]$Agent)

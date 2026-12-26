@@ -1,10 +1,10 @@
-# PRD: PantauIT (nama kerja)
+# PRD: Arunika Netra
 
 ## 0. Info Dokumen
-- Versi: 1.24
+- Versi: 1.25
 - Status: Draft
 - Pemilik: Naufal Rifqi Z
-- Terakhir diubah: 2026-12-25
+- Terakhir diubah: 2026-12-26
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
@@ -31,9 +31,10 @@
 | 1.22 | 2026-12-25 | FR-25 Tiket: masalah yang belum beres dicatat IT, atau dilaporkan orang cabang lewat link tanpa login. "Bukan helpdesk/tiket" jadi "Bukan helpdesk penuh". UF-08, BR-28, BR-29, EC-40. Laporan baru dikabarkan ke Telegram (AC-24.6). Aset yang ada di tiket tidak bisa dihapus permanen (BR-05). Masih di server 1.12.0, migration `0010`, tanpa library baru. |
 | 1.23 | 2026-12-25 | FR-26 Internet cabang dan FR-27 Cari perangkat otomatis, keduanya lewat penjaga cabang. BR-23 diperluas: penjaga juga mengukur internet dan mencari perangkat di jaringannya sendiri. BR-30, BR-31, EC-41 sampai EC-45; EC-32 diubah. Batas laporan 64 KB. Server 1.13.0, agent Windows 1.4.3, Linux/macOS/BSD 1.3.0, migration `0011`, tanpa library baru. |
 | 1.24 | 2026-12-25 | FR-27: PC penjaga tidak ikut terhitung di hasil pencariannya sendiri, dan halamannya menyebut jaringan lain di cabang itu yang tidak ikut dicari (AC-27.6, AC-27.7). EC-45 diubah. Server 1.13.1, agent tetap. |
+| 1.25 | 2026-12-26 | Nama aplikasi berubah dari PantauIT menjadi Arunika Netra, dengan logo baru (design.md 2.4) dan favicon. Nama service, folder, dan file `pantauit-*` tetap. Server 1.14.0, APK 1.2.0 (menerima server dengan nama lama dan baru), APK agent 1.0.1, agent lain tetap. |
 
 ## 1. Ringkasan
-PantauIT adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), menampung laporan masalah dari cabang, dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
+Arunika Netra adalah aplikasi web untuk tim IT yang menangani beberapa klien dengan banyak cabang yang tidak berada di satu jaringan. Aplikasi ini mencatat aset (PC, laptop, server, printer, router, CCTV, HP), memantau komputer Windows lewat agent kecil yang melapor ke server setiap 60 detik (termasuk pemakaian CPU, RAM, dan disk serta kesehatan dan suhu disk), menampung laporan masalah dari cabang, dan mencatat pekerjaan IT. Aplikasi berjalan di server Windows milik sendiri, diakses lewat Cloudflare Tunnel, dan nyaman dibuka dari HP. Data disimpan di SQLite dengan backup otomatis harian serta menu backup dan restore.
 
 ## 2. Masalah & Tujuan
 ### 2.1 Masalah saat ini
@@ -159,7 +160,7 @@ Orang dari pihak klien bisa diberi akun Viewer yang dibatasi ke klien atau caban
 - Update agent otomatis; pemasangan agent massal (GPO)
 - Code signing untuk file agent
 - Halaman pengaturan (versi 1 memakai file `.env`)
-- FR-20 Remote desktop lewat PantauIT, dengan izin orang di perangkat itu (branch `remote-desktop`)
+- FR-20 Remote desktop lewat Arunika Netra, dengan izin orang di perangkat itu (branch `remote-desktop`)
 
 ### Tidak dikerjakan
 - Perintah jarak jauh, instal software jarak jauh, patch management (alasan: rumit dan berisiko tinggi jika aplikasi dibobol)
@@ -315,7 +316,7 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 - Deskripsi: Sumber restore: pilih dari daftar backup di server, atau unggah file (maksimal 100 MB karena batas Cloudflare Free). Langkah: validasi file dan jalankan migration di salinannya jika dari versi lebih lama → mode pemeliharaan (semua request lain dibalas 503) → backup data saat ini (`...-sebelum-restore.db`) → ganti isi semua tabel dengan isi backup dalam satu transaction → hapus semua sesi → catat audit `restore` → keluar mode pemeliharaan. Jika satu langkah gagal, transaction dibatalkan dan data lama utuh. File database sendiri tidak diganti. Status backup otomatis (`info_sistem`) dan catatan percobaan login tetap milik server ini. Backup tanpa Superadmin aktif ditolak sebagai tidak valid.
 - Kriteria penerimaan:
   - AC-11.1 Given Superadmin memilih backup 17 Des dan mengetik `PULIHKAN`, When restore selesai, Then file `pantauit-...-sebelum-restore.db` ada di folder backup, data sama dengan 17 Des, semua pengguna harus login ulang, dan audit `restore` tercatat.
-  - AC-11.2 Given file JPG yang diganti namanya menjadi `.db`, When diunggah, Then ditolak dengan pesan "File bukan backup PantauIT yang valid" dan data sekarang tidak berubah.
+  - AC-11.2 Given file JPG yang diganti namanya menjadi `.db`, When diunggah, Then ditolak dengan pesan "File bukan backup Arunika Netra yang valid" dan data sekarang tidak berubah.
   - AC-11.3 Given backup dengan versi skema lebih baru dari aplikasi, When diunggah, Then ditolak dengan pesan "Backup ini dari versi aplikasi yang lebih baru"; Given backup dengan versi skema lebih lama, Then diterima dan migration dijalankan.
   - AC-11.4 Given restore sedang berjalan, When agent mengirim laporan, Then dibalas 503; setelah restore selesai, laporan diterima lagi.
   - AC-11.5 Given konfirmasi diketik "pulihkan" (huruf kecil), When dikirim, Then ditolak dengan pesan "Ketik PULIHKAN untuk melanjutkan".
@@ -411,7 +412,7 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 - Peran: Superadmin, IT
 - Prioritas: Wajib
 - Terkait: FR-04, FR-15, FR-16
-- Deskripsi: Aset punya ID RustDesk opsional. Detail aset menampilkan tombol "Buka RustDesk" (`rustdesk://connection/new/<id>`) yang membuka RustDesk di komputer IT. Agent Windows 1.2.0+ dan agent Linux/macOS membaca ID itu maks 1 kali per 60 menit dan mengisi yang masih kosong; isian manual tidak ditimpa. PantauIT tidak menyimpan password RustDesk dan tidak meneruskan layar atau kendali, jadi server yang dibobol tidak membuka komputer klien.
+- Deskripsi: Aset punya ID RustDesk opsional. Detail aset menampilkan tombol "Buka RustDesk" (`rustdesk://connection/new/<id>`) yang membuka RustDesk di komputer IT. Agent Windows 1.2.0+ dan agent Linux/macOS membaca ID itu maks 1 kali per 60 menit dan mengisi yang masih kosong; isian manual tidak ditimpa. Arunika Netra tidak menyimpan password RustDesk dan tidak meneruskan layar atau kendali, jadi server yang dibobol tidak membuka komputer klien.
 - Kriteria penerimaan:
   - AC-18.1 Given ID diketik "123 456 789", When disimpan, Then tersimpan "123456789" dan tombolnya tampil di detail aset.
   - AC-18.2 Given ID "123/45", When disimpan, Then ditolak dengan pesan di kolom itu.
@@ -453,7 +454,7 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 - Peran: sistem; Superadmin, IT, Viewer (lihat)
 - Prioritas: Wajib
 - Terkait: FR-04, FR-07, FR-15
-- Deskripsi: Dari nama dan versi Windows di laporan agent, PantauIT menunjukkan sampai kapan Microsoft memberi update keamanan. Tanggalnya tampil di detail aset, yang sudah lewat dihitung di beranda dan bisa difilter di daftar aset, dan ekspor Excel berisi kolom `sistem_operasi`. Tabel tanggalnya ada di kode, diambil dari halaman Microsoft Lifecycle, dan ditambah lewat rilis saat Microsoft mengeluarkan versi baru; versi yang belum ada di tabel tidak ditandai. Perpanjangan berbayar (ESU) tidak bisa dibaca agent, jadi PC yang ikut ESU tetap ditandai.
+- Deskripsi: Dari nama dan versi Windows di laporan agent, Arunika Netra menunjukkan sampai kapan Microsoft memberi update keamanan. Tanggalnya tampil di detail aset, yang sudah lewat dihitung di beranda dan bisa difilter di daftar aset, dan ekspor Excel berisi kolom `sistem_operasi`. Tabel tanggalnya ada di kode, diambil dari halaman Microsoft Lifecycle, dan ditambah lewat rilis saat Microsoft mengeluarkan versi baru; versi yang belum ada di tabel tidak ditandai. Perpanjangan berbayar (ESU) tidak bisa dibaca agent, jadi PC yang ikut ESU tetap ditandai.
 - Kriteria penerimaan:
   - AC-22.1 Given PC Windows 10 Pro 22H2 (habis 14 Okt 2025), PC Windows 11 Pro 25H2 (sampai 12 Okt 2027), dan server Ubuntu, When beranda dibuka 25 Des 2026, Then "Windows tidak didukung" berisi 1, dan menekannya membuka daftar berisi PC Windows 10 itu saja.
 
@@ -502,7 +503,7 @@ Catatan: "Viewer (lihat)" berarti hanya melihat, sebatas klien dan cabang yang d
 - Terkait: FR-07, FR-19, FR-23, FR-24, BR-04, BR-23, BR-30, EC-01, EC-06, EC-41, EC-42, EC-43
 - Deskripsi: Penjaga cabang (FR-19) mengukur dua hal di setiap laporan, sekitar tiap menit: koneksi ke router cabangnya, dan ke dua server DNS umum di internet (8.8.8.8 dan 1.0.0.1), masing-masing 5 ping. Dari situ halaman cabang menampilkan keadaan sekarang (Lancar, Lambat, atau tidak diketahui), perkiraan sebabnya (router dan jaringan cabang, atau ISP), grafik waktu tanggap 24 jam terakhir, dan daftar gangguan beserta durasinya. Ringkasan 30 hari menghitung berapa kali dan berapa lama putus dan lambat, dipisah menurut router-nya menyala atau tidak, supaya bisa dipakai untuk komplain ke ISP. Selama putus tidak ada laporan yang bisa dikirim, jadi agent mengingat putusnya dan mengirimnya setelah tersambung lagi. Yang diukur waktu tanggap dan paket yang hilang, bukan kecepatan Mbps. Beranda menyebut cabang yang internetnya sedang lambat; cabang yang putus sudah tampil karena semua perangkatnya berhenti melapor.
 - Kriteria penerimaan:
-  - AC-26.1 Given penjaga online, When dua server di internet dan server PantauIT sama-sama tidak terjangkau, Then putus dihitung sejak ukuran pertama yang gagal, dengan keadaan router saat itu. When hanya server PantauIT yang mati, Then tidak dihitung putus.
+  - AC-26.1 Given penjaga online, When dua server di internet dan server Arunika Netra sama-sama tidak terjangkau, Then putus dihitung sejak ukuran pertama yang gagal, dengan keadaan router saat itu. When hanya server Arunika Netra yang mati, Then tidak dihitung putus.
   - AC-26.2 Given internet sedang putus, When PC penjaga atau agent-nya dinyalakan ulang, Then waktu mulai putusnya tidak hilang.
   - AC-26.3 Given laporan setelah tersambung lagi, When diterima server, Then satu gangguan tercatat dengan waktu server dan paling awal sejak laporan terakhir; laporan yang terkirim dua kali tidak mencatat dua gangguan.
   - AC-26.4 Given internet lancar, When 5 ukuran berturut-turut buruk (BR-30), Then tercatat lambat sejak ukuran buruk yang pertama; kembali lancar juga setelah 5 ukuran. Penjaga yang berhenti melapor menutup catatan lambat di ukuran terakhirnya.
@@ -923,7 +924,7 @@ Alasan backup hanya untuk Superadmin: file backup berisi data semua klien dan ha
 | EC-24 | Disk di balik RAID hardware, USB, atau mesin virtual tidak menyediakan kesehatan/suhu | Kesehatan "tidak_diketahui", suhu dan aus kosong; tidak memicu Perlu dicek (AC-14.3). Windows sering menyebut disk seperti ini "Healthy" tanpa memeriksanya, jadi penilaian sehat hanya dipercaya untuk disk SATA/NVMe langsung atau yang suhunya terbaca |
 | EC-25 | Flashdisk atau hardisk eksternal dicolok | Tidak masuk `drive[]`, jadi tidak memicu peringatan sisa ruang |
 | EC-26 | PC dengan disk Perlu dicek berhenti melapor | Tetap di Perlu dicek berdasarkan laporan terakhir, dengan waktu laporannya, sampai agent melapor lagi atau token dicabut |
-| EC-27 | Agent mendaftar dari PC yang asetnya sudah dipensiunkan | Ditolak 409 dengan pesan untuk mengaktifkan dulu asetnya di PantauIT; aset tidak dihidupkan diam-diam |
+| EC-27 | Agent mendaftar dari PC yang asetnya sudah dipensiunkan | Ditolak 409 dengan pesan untuk mengaktifkan dulu asetnya di Arunika Netra; aset tidak dihidupkan diam-diam |
 | EC-28 | File hasil ekspor diimpor lagi apa adanya, dengan harapan mengubah aset lama | Baris yang `kode_aset`-nya terisi ditolak (AC-13.11), karena impor hanya menambah aset baru (BR-19). Mengubah aset tetap lewat form |
 | EC-29 | PC rakitan: BIOS berisi "To Be Filled By O.E.M." atau "System Product Name" sebagai pabrikan/model | Isian bawaan seperti itu dianggap kosong. Jika pabrikan kosong, model juga dikosongkan karena isinya nama motherboard. Merek/model aset tidak diisi; motherboard tetap tampil di panel Spesifikasi |
 | EC-30 | Setelah update, browser masih memakai CSS lama karena proxy (misalnya Cloudflare) mengganti header cache jadi `max-age` | Alamat CSS, JS, dan ikon memuat versi server (`/static/css/app.css?v=1.4.1`), jadi tiap rilis dianggap file baru. Contoh akibat tanpa ini: kotak centang di daftar aset tertutup link baris sehingga tidak bisa dicentang |

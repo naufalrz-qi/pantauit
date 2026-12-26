@@ -107,7 +107,7 @@ public class Lapor extends BroadcastReceiver {
             boolean sama = alamat.equals(d.getString("alamat", null)); // token tidak dikirim ke server lain
             JSONObject isi = identitas(c).put("kode", kode).put("token_lama", sama ? d.getString("token_lama", null) : null);
             Balasan b = post(c, alamat + "/api/agent/daftar", null, isi);
-            if (b.kode != 201) return b.isi.has("error") ? b.isi.getString("error") : "Server PantauIT tidak ditemukan di alamat ini (HTTP " + b.kode + ")";
+            if (b.kode != 201) return b.isi.has("error") ? b.isi.getString("error") : "Server Arunika Netra tidak ditemukan di alamat ini (HTTP " + b.kode + ")";
             d.edit().putString("alamat", alamat).putString("token", b.isi.getString("token")).apply();
         } catch (IOException e) {
             return "Server tidak bisa dihubungi. Periksa alamat dan internet perangkat ini.";

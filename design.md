@@ -1,4 +1,4 @@
-# Design: PantauIT
+# Design: Arunika Netra
 
 ## 0. Info Dokumen
 - Versi: 1.8
@@ -20,7 +20,7 @@
 | 1.8 | 2026-12-25 | Halaman cabang: panel "Internet" dengan grafik 24 jam (5.12). Halaman baru "Perangkat di jaringan". Lampu status `lambat` (5.2). Beranda menyebut cabang yang internetnya lambat (PRD v1.23). |
 
 ## 1. Konsep: "warna hanya untuk status"
-PantauIT dipakai teknisi untuk satu pertanyaan utama: **perangkat mana yang bermasalah sekarang?** Karena itu tampilannya meniru lampu di rak server. Panelnya polos dan tenang, dan **lampu berwarna hanya menyala untuk status**. Semua yang lain hitam, putih, dan abu-abu, jadi mata langsung tertuju ke warna merah.
+Arunika Netra dipakai teknisi untuk satu pertanyaan utama: **perangkat mana yang bermasalah sekarang?** Karena itu tampilannya meniru lampu di rak server. Panelnya polos dan tenang, dan **lampu berwarna hanya menyala untuk status**. Semua yang lain hitam, putih, dan abu-abu, jadi mata langsung tertuju ke warna merah.
 
 Prinsip:
 1. **Warna = status.** Merah hanya untuk "Bermasalah", error, dan aksi berbahaya. Hijau hanya untuk "Online" dan pesan berhasil. Tombol, link, dan menu memakai warna tinta, bukan warna merek.
@@ -59,6 +59,11 @@ Status tidak pernah ditunjukkan dengan warna saja: lampu selalu disertai teks at
 - Tinta di putih 15,6:1; abu teks di putih 6,4:1 dan di kertas 5,9:1.
 - Teks hijau 5,4:1, teks merah 6,6:1, teks peringatan 6,3:1 di putih; semuanya ≥ 4,8:1 di atas latar tipisnya masing-masing.
 - Lampu dan border input ≥ 3:1 di semua latar (syarat untuk elemen non-teks).
+
+### 2.4 Logo
+Monitor dengan fajar di garis horizon ("arunika" = cahaya matahari pagi, "netra" = mata).
+- Di menu dan halaman login: `icons.svg#logo`, satu warna mengikuti teks (tinta), supaya warna tetap hanya untuk status.
+- Di ikon aplikasi Android (`ikon_depan.xml`) dan `favicon.svg`: latar tinta, garis putih, matahari `#F5A623`. Warna ini tidak dipakai di dalam halaman.
 
 ## 3. Huruf
 - **Atkinson Hyperlegible Next** untuk semua teks, berat 400 dan 600.
@@ -285,8 +290,8 @@ Ringkasan saja. Daftar perangkat ada di halaman Aset; angka di sini tautannya. S
 Muat satu layar 1280x800 untuk 5 cabang. Jika angkanya lebih dari empat, semuanya pindah ke bawah bar status supaya bar-nya tidak terjepit. Tablet: Cabang di kiri, dua panel lain bertumpuk di kanan.
 ```
 +-----------+--------------------------------------------------+
-| PantauIT  | Beranda                          Semua klien v   |
-|           | 18 bermasalah di 5 cabang    | 79   25   15   25 |
+| Arunika   | Beranda                          Semua klien v   |
+| Netra     | 18 bermasalah di 5 cabang    | 79   25   15   25 |
 | Beranda   | [###|==============|///////] | aset dicek rusak  |
 | Aset      | 18 Bermasalah  0 ... 35 ...  |                   |
 | Tiket     |                                                  |
@@ -356,7 +361,7 @@ Di desktop, detail aset tampil 2 kolom: kiri Data aset + Jadwal + Komponen, kana
 ## 7. Halaman
 | Halaman | Isi utama | Aksi utama |
 |---|---|---|
-| Login | Kolom sempit (maks 360px) di tengah, tulisan "PantauIT", username, password | Masuk |
+| Login | Kolom sempit (maks 360px) di tengah, logo dan tulisan "Arunika Netra", username, password | Masuk |
 | Beranda | Bagian 6.1 dan 6.2 | – |
 | Aset | Cari + filter (di HP dilipat jadi tombol "Filter (2)" memakai `<details>`) + tombol biasa "Ekspor Excel" di baris yang sama (di HP masuk menu titik tiga), daftar baris dengan alias kecil abu-abu di samping nama (di HP di bawahnya), halaman 50 per halaman | Tambah aset; Impor CSV sebagai tombol biasa |
 | Detail aset | Bagian 6.3; tombol biasa "Duplikat" di samping "Ubah" (di HP masuk menu titik tiga) | Catat aktivitas |
@@ -448,6 +453,7 @@ server/
     js/app.js            bagian 8
     fonts/               Atkinson Hyperlegible Next 400/600, Mono 400 (.woff2)
     icons.svg            bagian 5.10
+    favicon.svg          bagian 2.4
 ```
 - Nama class CSS pendek dan jelas: `.rows`, `.row`, `.panel`, `.btn`, `.btn-primary`, `.btn-danger`, `.field`, `.led`, `.strip`, `.badge`.
 - Status ditulis lewat atribut, bukan class warna: `<span class="led" data-status="bermasalah">`. Nilainya `online`, `bermasalah`, `tidak-melapor`, `tidak-dipantau`, dan `lambat` (5.2).

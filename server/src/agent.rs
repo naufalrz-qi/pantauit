@@ -154,7 +154,7 @@ pub async fn daftar(State(db): State<SqlitePool>, headers: HeaderMap, body: Byte
         Ok(HasilDaftar::KodeSalah) => galat_api(StatusCode::FORBIDDEN, "Kode pendaftaran salah atau tidak berlaku"),
         Ok(HasilDaftar::Dibatasi) => galat_api(StatusCode::TOO_MANY_REQUESTS, "Terlalu banyak percobaan. Coba lagi 1 jam lagi."),
         Ok(HasilDaftar::AsetPensiun) => {
-            galat_api(StatusCode::CONFLICT, "Aset PC ini sudah dipensiunkan. Aktifkan dulu di PantauIT.")
+            galat_api(StatusCode::CONFLICT, "Aset PC ini sudah dipensiunkan. Aktifkan dulu di Arunika Netra.")
         }
         Err(e) => gagal_api(e),
     }

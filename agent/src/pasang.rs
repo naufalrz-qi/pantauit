@@ -142,7 +142,7 @@ pub fn install(alamat: &str, kode: &str) -> Hasil {
 
     let info = ServiceInfo {
         name: NAMA.into(),
-        display_name: "PantauIT Agent".into(),
+        display_name: "Arunika Netra Agent".into(),
         service_type: ServiceType::OWN_PROCESS,
         start_type: ServiceStartType::AutoStart,
         error_control: ServiceErrorControl::Normal,
@@ -158,7 +158,7 @@ pub fn install(alamat: &str, kode: &str) -> Hasil {
     }
     .map_err(pesan)?;
     let ulang = ServiceAction { action_type: ServiceActionType::Restart, delay: Duration::from_secs(60) };
-    s.set_description("Melaporkan status dan kondisi PC ini ke PantauIT.").map_err(pesan)?;
+    s.set_description("Melaporkan status dan kondisi PC ini ke Arunika Netra.").map_err(pesan)?;
     s.update_failure_actions(ServiceFailureActions {
         reset_period: ServiceFailureResetPeriod::After(Duration::from_secs(86_400)),
         reboot_msg: None,
@@ -168,7 +168,7 @@ pub fn install(alamat: &str, kode: &str) -> Hasil {
     .map_err(pesan)?;
     s.set_failure_actions_on_non_crash_failures(true).map_err(pesan)?;
     s.start::<&str>(&[]).map_err(pesan)?;
-    println!("Agent terpasang dan berjalan. Dalam 2 menit PC ini tampil Online di PantauIT.");
+    println!("Agent terpasang dan berjalan. Dalam 2 menit PC ini tampil Online di Arunika Netra.");
     Ok(())
 }
 
@@ -185,7 +185,7 @@ pub fn uninstall() -> Hasil {
         println!("{} sedang dipakai. Hapus file itu setelah perintah ini selesai.", exe.display());
     }
     let _ = fs::remove_dir(folder_program());
-    println!("Agent dihapus dari PC ini. Cabut juga tokennya di halaman aset PantauIT.");
+    println!("Agent dihapus dari PC ini. Cabut juga tokennya di halaman aset Arunika Netra.");
     Ok(())
 }
 

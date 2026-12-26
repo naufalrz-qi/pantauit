@@ -1,5 +1,5 @@
 #!/bin/sh
-# Agent PantauIT untuk Linux, macOS, dan BSD (FR-17). Butuh sh, awk, sed, dan curl; tidak ada yang di-compile.
+# Agent Arunika Netra untuk Linux, macOS, dan BSD (FR-17). Butuh sh, awk, sed, dan curl; tidak ada yang di-compile.
 # Isi laporannya sama dengan agent Windows (shared/src/lib.rs). Yang tidak terbaca dikirim kosong.
 set -u
 umask 077
@@ -705,7 +705,7 @@ nyalakan() {
     if [ -d /run/systemd/system ]; then
         cat >"$UNIT" <<UNIT
 [Unit]
-Description=PantauIT Agent
+Description=Arunika Netra Agent
 Wants=network-online.target
 After=network-online.target
 
@@ -766,7 +766,7 @@ pasang() { # server kode
     rm -f "$CONF" "$PUTUS"
     printf 'url = "%s/api/agent/lapor"\nheader = "Authorization: Bearer %s"\n' "$alamat" "$token" >"$CONF" || gagal "Gagal menulis $CONF"
     nyalakan || gagal "Agent terdaftar, tapi tidak bisa dijalankan otomatis. Jalankan sendiri saat boot: $PROGRAM jalankan"
-    echo "Agent terpasang dan berjalan. Dalam 2 menit perangkat ini tampil Online di PantauIT."
+    echo "Agent terpasang dan berjalan. Dalam 2 menit perangkat ini tampil Online di Arunika Netra."
 }
 
 copot() {
@@ -774,7 +774,7 @@ copot() {
     rm -f "$UNIT" "$PLIST" "$CONF" "$PUTUS" "$LOG" "$PROGRAM"
     rmdir "${CONF%/*}" 2>/dev/null
     if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
-    echo "Agent dihapus dari perangkat ini. Cabut juga tokennya di halaman aset PantauIT."
+    echo "Agent dihapus dari perangkat ini. Cabut juga tokennya di halaman aset Arunika Netra."
 }
 
 utama() {

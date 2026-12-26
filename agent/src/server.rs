@@ -60,7 +60,7 @@ pub fn daftar(server: &str, kode: &str, token_lama: Option<String>) -> Result<St
     {
         return Ok(t.token);
     }
-    // balasan bukan dari PantauIT, misalnya halaman tantangan Cloudflare (EC-14)
+    // balasan bukan dari Arunika Netra, misalnya halaman tantangan Cloudflare (EC-14)
     let pesan = serde_json::from_str::<Galat>(&isi).map_or_else(|_| "periksa alamat server dan pengaturan Cloudflare".into(), |g| g.error);
     Err(format!("Pendaftaran ditolak (HTTP {status}): {pesan}"))
 }

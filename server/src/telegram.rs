@@ -24,7 +24,7 @@ use crate::aset::{self, Baris, hitung_per_cabang, jam_lokal, sekarang};
 use crate::{agent, backup, beranda, jaringan, klien, komponen, tiket};
 
 const API: &str = "https://api.telegram.org";
-const SAPAAN: &str = "Notifikasi PantauIT aktif. Perangkat yang mati, internet cabang yang putus atau lambat, disk yang perlu dicek, komponen yang dilepas, laporan dari orang cabang, dan backup yang gagal dikabarkan ke sini.";
+const SAPAAN: &str = "Notifikasi Arunika Netra aktif. Perangkat yang mati, internet cabang yang putus atau lambat, disk yang perlu dicek, komponen yang dilepas, laporan dari orang cabang, dan backup yang gagal dikabarkan ke sini.";
 /// Baris per cabang dalam satu pesan
 const MAKS_BARIS: usize = 15;
 /// Tunggu PC lain di cabang yang sama ikut ditandai offline, supaya internet yang putus jadi satu kabar.
@@ -214,7 +214,7 @@ fn potong(mut teks: String) -> String {
     });
     if let Some((i, _)) = lewat {
         teks.truncate(teks[..i].rfind('\n').unwrap_or(i));
-        teks.push_str("\n…dan lainnya, lihat di PantauIT");
+        teks.push_str("\n…dan lainnya, lihat di Arunika Netra");
     }
     teks
 }
@@ -440,7 +440,7 @@ mod tes {
     #[test]
     fn pesan_panjang_dipotong() {
         let panjang = potong("🔴 baris\n".repeat(1000));
-        assert!(panjang.encode_utf16().count() <= 4096 && panjang.ends_with("🔴 baris\n…dan lainnya, lihat di PantauIT"));
+        assert!(panjang.encode_utf16().count() <= 4096 && panjang.ends_with("🔴 baris\n…dan lainnya, lihat di Arunika Netra"));
         assert_eq!(potong("pendek".into()), "pendek");
         assert_eq!([soal("Drive C: sisa 9%"), soal("Disk Samsung 980: 61°C"), soal("/data2 sisa 5%")], ["Drive C: sisa %", "Disk Samsung 980: °C", "/data2 sisa %"]);
     }

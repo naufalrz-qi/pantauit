@@ -1,4 +1,4 @@
-// PantauIT: perilaku kecil lewat atribut data-* (design.md bagian 8).
+// Arunika Netra: perilaku kecil lewat atribut data-* (design.md bagian 8).
 // Tanpa JS semua halaman tetap jalan; file ini hanya menambah kenyamanan.
 document.documentElement.classList.add('js');
 

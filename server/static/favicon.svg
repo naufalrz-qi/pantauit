@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 30 30" fill="none" stroke="#FFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<!-- Logo dari icons.svg#logo dengan warna ikon aplikasi (design.md 2.4) -->
+<rect x="-3" y="-3" width="30" height="30" rx="7" fill="#1C2430" stroke="none"/>
+<path d="M8.5 13.5a3.5 3.5 0 0 1 7 0z" fill="#F5A623" stroke="none"/>
+<path d="M12 6.6v1M7.3 8.6l.7.7M16.7 8.6l-.7.7" stroke="#F5A623" stroke-width="1.4"/>
+<path d="M6 13.5h12" stroke-width="1.4"/>
+<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>
+</svg>

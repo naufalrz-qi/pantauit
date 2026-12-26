@@ -1,4 +1,4 @@
-//! Agent PantauIT untuk Windows (FR-12): melaporkan status dan kondisi PC ke server tiap menit.
+//! Agent Arunika Netra untuk Windows (FR-12): melaporkan status dan kondisi PC ke server tiap menit.
 
 mod jaringan;
 mod kondisi;

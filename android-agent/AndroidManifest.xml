@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Agent PantauIT untuk HP, tablet, dan TV Android (FR-17). Naikkan versionCode dan versionName setiap kali APK baru dibagikan. -->
+<!-- Agent Arunika Netra untuk HP, tablet, dan TV Android (FR-17). Naikkan versionCode dan versionName setiap kali APK baru dibagikan. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="id.pantauit.agent"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+    android:versionCode="2"
+    android:versionName="1.0.1">
   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="36"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -18,7 +18,7 @@
   <uses-feature android:name="android.software.leanback" android:required="false"/>
   <!-- allowBackup mati: token jangan ikut pindah ke HP lain lewat cadangan Google -->
   <application
-      android:label="Agent PantauIT"
+      android:label="Agent Arunika Netra"
       android:icon="@mipmap/ikon"
       android:banner="@mipmap/ikon"
       android:theme="@style/Tema"

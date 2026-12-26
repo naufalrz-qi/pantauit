@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Masuk · PantauIT</title>
+<title>Masuk · Arunika Netra</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+<link rel="icon" href="/static/favicon.svg?v={{ crate::VERSI }}" type="image/svg+xml">
 <link rel="stylesheet" href="/static/css/app.css?v={{ crate::VERSI }}">
 <script src="/static/js/app.js?v={{ crate::VERSI }}" defer></script>
 </head>
 <body>
 <main id="isi" class="login">
-  <h1>PantauIT</h1>
+  <h1 class="merek"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg?v={{ crate::VERSI }}#logo"/></svg>Arunika Netra</h1>
   {% if let Some(pesan) = pesan %}
   <div class="flash" data-status="bad" role="alert"><p>{{ pesan }}</p></div>
   {% endif %}
